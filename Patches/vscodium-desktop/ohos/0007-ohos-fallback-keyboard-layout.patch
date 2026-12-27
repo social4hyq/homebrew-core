@@ -1,0 +1,22 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Use fallback keyboard layout data on OpenHarmony
+
+diff --git a/src/vs/platform/keyboardLayout/electron-main/keyboardLayoutMainService.ts b/src/vs/platform/keyboardLayout/electron-main/keyboardLayoutMainService.ts
+index f31cea6..1891581 100644
+--- a/src/vs/platform/keyboardLayout/electron-main/keyboardLayoutMainService.ts
++++ b/src/vs/platform/keyboardLayout/electron-main/keyboardLayoutMainService.ts
+@@ -46,6 +46,14 @@ export class KeyboardLayoutMainService extends Disposable implements INativeKeyb
+ 	}
+ 
+ 	private async _doInitialize(): Promise<void> {
++		if (platform.isOhos) {
++			this._keyboardLayoutData = {
++				keyboardMapping: {},
++				keyboardLayoutInfo: { model: '', group: 0, layout: 'us', variant: '', options: '', rules: '', isUSStandard: true },
++			};
++			return;
++		}
++
+ 		const nativeKeymapMod = await import('@vscodium/native-keymap');
+ 
+ 		this._keyboardLayoutData = readKeyboardLayoutData(nativeKeymapMod);

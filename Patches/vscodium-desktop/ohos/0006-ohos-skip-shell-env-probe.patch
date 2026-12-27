@@ -1,0 +1,27 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Skip login shell environment probing on OpenHarmony
+
+diff --git a/src/vs/platform/shell/node/shellEnv.ts b/src/vs/platform/shell/node/shellEnv.ts
+index 8f4fbf6..b041fcb 100644
+--- a/src/vs/platform/shell/node/shellEnv.ts
++++ b/src/vs/platform/shell/node/shellEnv.ts
+@@ -9,7 +9,7 @@ import { localize } from '../../../nls.js';
+ import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
+ import { toErrorMessage } from '../../../base/common/errorMessage.js';
+ import { CancellationError, isCancellationError } from '../../../base/common/errors.js';
+-import { IProcessEnvironment, isWindows, OS } from '../../../base/common/platform.js';
++import { IProcessEnvironment, isOhos, isWindows, OS } from '../../../base/common/platform.js';
+ import { generateUuid } from '../../../base/common/uuid.js';
+ import { getSystemShell } from '../../../base/node/shell.js';
+ import { NativeParsedArgs } from '../../environment/common/argv.js';
+@@ -31,8 +31,8 @@ let unixShellEnvPromise: Promise<typeof process.env> | undefined = undefined;
+  */
+ export async function getResolvedShellEnv(configurationService: IConfigurationService, logService: ILogService, args: NativeParsedArgs, env: IProcessEnvironment): Promise<typeof process.env> {
+ 
+-	// Skip if --force-disable-user-env
+-	if (args['force-disable-user-env']) {
++	// Skip on OpenHarmony (environment comes from the HAP shell) or with --force-disable-user-env
++	if (args['force-disable-user-env'] || isOhos) {
+ 		logService.trace('resolveShellEnv(): skipped (--force-disable-user-env)');
+ 
+ 		return {};

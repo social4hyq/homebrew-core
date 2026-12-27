@@ -1,0 +1,235 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Run pty host inside main process on OpenHarmony for weak-sandbox paths
+
+diff --git a/src/main.ts b/src/main.ts
+index 4879213..1b715d2 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -3,6 +3,7 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
++import './ohosRuntime.js';
+ import { enableNodeCompileCache } from './vs/base/node/nodeCompileCache.js';
+ 
+ enableNodeCompileCache('main');
+diff --git a/src/vs/platform/terminal/electron-main/electronPtyHostStarter.ts b/src/vs/platform/terminal/electron-main/electronPtyHostStarter.ts
+index 5f4401c..f765253 100644
+--- a/src/vs/platform/terminal/electron-main/electronPtyHostStarter.ts
++++ b/src/vs/platform/terminal/electron-main/electronPtyHostStarter.ts
+@@ -20,10 +20,13 @@ import { deepClone } from '../../../base/common/objects.js';
+ import { isNumber } from '../../../base/common/types.js';
+ import { IConfigurationService } from '../../configuration/common/configuration.js';
+ import { Schemas } from '../../../base/common/network.js';
++import { isOhos } from '../../../base/common/platform.js';
++import { OhosInProcessPtyHost } from './ohosInProcessPtyHost.js';
+ 
+ export class ElectronPtyHostStarter extends Disposable implements IPtyHostStarter {
+ 
+ 	private utilityProcess: UtilityProcess | undefined = undefined;
++	private ohosInProcess: OhosInProcessPtyHost | undefined;
+ 
+ 	private readonly _onRequestConnection = this._register(new Emitter<void>());
+ 	readonly onRequestConnection = this._onRequestConnection.event;
+@@ -48,6 +51,10 @@ export class ElectronPtyHostStarter extends Disposable implements IPtyHostStarte
+ 	}
+ 
+ 	start(): IPtyHostConnection {
++		if (isOhos) {
++			return this.getOhosInProcess().getConnection();
++		}
++
+ 		this.utilityProcess = new UtilityProcess(this._logService, NullTelemetryService, this._lifecycleMainService);
+ 
+ 		const inspectParams = parsePtyHostDebugPort(this._environmentMainService.args, this._environmentMainService.isBuilt);
+@@ -109,6 +116,11 @@ export class ElectronPtyHostStarter extends Disposable implements IPtyHostStarte
+ 	private _onWindowConnection(e: IpcMainEvent, nonce: string) {
+ 		this._onRequestConnection.fire();
+ 
++		if (isOhos) {
++			this.getOhosInProcess().handleWindowConnection(e, nonce);
++			return;
++		}
++
+ 		const port = this.utilityProcess!.connect();
+ 
+ 		// Check back if the requesting window meanwhile closed
+@@ -123,4 +135,11 @@ export class ElectronPtyHostStarter extends Disposable implements IPtyHostStarte
+ 
+ 		e.sender.postMessage('vscode:createPtyHostMessageChannelResult', nonce, [port]);
+ 	}
++
++	private getOhosInProcess(): OhosInProcessPtyHost {
++		if (!this.ohosInProcess) {
++			this.ohosInProcess = this._register(new OhosInProcessPtyHost(this._reconnectConstants, this._logService, this._environmentMainService.logsHome));
++		}
++		return this.ohosInProcess;
++	}
+ }
+diff --git a/src/vs/platform/terminal/electron-main/ohosInProcessPtyHost.ts b/src/vs/platform/terminal/electron-main/ohosInProcessPtyHost.ts
+new file mode 100644
+index 0000000..1a86c3a
+--- /dev/null
++++ b/src/vs/platform/terminal/electron-main/ohosInProcessPtyHost.ts
+@@ -0,0 +1,161 @@
++/*---------------------------------------------------------------------------------------------
++ *  Copyright (c) Microsoft Corporation. All rights reserved.
++ *  Licensed under the MIT License. See License.txt in the project root for license information.
++ *--------------------------------------------------------------------------------------------*/
++
++import { MessageChannelMain, MessagePortMain } from 'electron';
++import { IpcMainEvent } from 'electron';
++import { Emitter, Event } from '../../../base/common/event.js';
++import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
++import { VSBuffer } from '../../../base/common/buffer.js';
++import { URI } from '../../../base/common/uri.js';
++import { DefaultURITransformer } from '../../../base/common/uriIpc.js';
++import { ChannelClient, ChannelServer, ClientConnectionEvent, getDelayedChannel, IChannel, IChannelClient, IMessagePassingProtocol, IPCServer, ProxyChannel } from '../../../base/parts/ipc/common/ipc.js';
++import { ILogService } from '../../log/common/log.js';
++import { LoggerChannel } from '../../log/common/logIpc.js';
++import { LoggerService } from '../../log/node/loggerService.js';
++import { IReconnectConstants, TerminalIpcChannels } from '../common/terminal.js';
++import { HeartbeatService } from '../node/heartbeatService.js';
++import { IPtyHostConnection } from '../node/ptyHost.js';
++
++class MainPortProtocol implements IMessagePassingProtocol {
++
++	readonly onMessage: Event<VSBuffer>;
++
++	constructor(private readonly port: MessagePortMain) {
++		this.onMessage = Event.fromNodeEventEmitter(port, 'message', (e: { data?: unknown }) => {
++			const data = e?.data;
++			return VSBuffer.wrap(data instanceof ArrayBuffer ? new Uint8Array(data) : (data as Uint8Array));
++		});
++		port.start();
++	}
++
++	send(message: VSBuffer): void {
++		this.port.postMessage(message.buffer);
++	}
++}
++
++function createInMemoryProtocolPair(): [IMessagePassingProtocol, IMessagePassingProtocol, DisposableStore] {
++	const store = new DisposableStore();
++	const emitterA = new Emitter<VSBuffer>();
++	const emitterB = new Emitter<VSBuffer>();
++	let connected = true;
++
++	store.add(toDisposable(() => {
++		connected = false;
++		emitterA.dispose();
++		emitterB.dispose();
++	}));
++
++	const a: IMessagePassingProtocol = {
++		send: message => {
++			queueMicrotask(() => {
++				if (connected) {
++					emitterB.fire(message);
++				}
++			});
++		},
++		onMessage: emitterA.event
++	};
++
++	const b: IMessagePassingProtocol = {
++		send: message => {
++			queueMicrotask(() => {
++				if (connected) {
++					emitterA.fire(message);
++				}
++			});
++		},
++		onMessage: emitterB.event
++	};
++
++	return [a, b, store];
++}
++
++export class OhosInProcessPtyHost extends Disposable {
++
++	private readonly _client: IChannelClient;
++	private readonly _windowServer: IPCServer<string>;
++	private readonly _onClientConnect = this._register(new Emitter<ClientConnectionEvent>());
++	private readonly _ready: Promise<{ mainClient: ChannelClient; windowChannel: IChannel }>;
++	private readonly _resources = new DisposableStore();
++
++	constructor(reconnectConstants: IReconnectConstants, private readonly _logService: ILogService, private readonly _logsHome: URI) {
++		super();
++		this._register(toDisposable(() => this._resources.dispose()));
++
++		const lazyChannel = (pick: (r: { mainClient: ChannelClient; windowChannel: IChannel }) => IChannel): IChannel =>
++			getDelayedChannel(this._ready.then(pick));
++
++		this._client = {
++			getChannel: <T extends IChannel>(channelName: string): T => {
++				if (channelName === TerminalIpcChannels.PtyHost) {
++					return lazyChannel(r => r.mainClient.getChannel(TerminalIpcChannels.PtyHost)) as T;
++				}
++				if (channelName === TerminalIpcChannels.Heartbeat) {
++					return lazyChannel(r => r.mainClient.getChannel(TerminalIpcChannels.Heartbeat)) as T;
++				}
++				if (channelName === TerminalIpcChannels.Logger) {
++					return lazyChannel(r => r.mainClient.getChannel(TerminalIpcChannels.Logger)) as T;
++				}
++				return getDelayedChannel(Promise.reject(new Error(`Unknown pty channel: ${channelName}`))) as T;
++			}
++		};
++
++		this._windowServer = this._register(new IPCServer<string>(this._onClientConnect.event));
++
++		this._ready = this._initialize(reconnectConstants, this._logService, this._logsHome);
++	}
++
++	private async _initialize(reconnectConstants: IReconnectConstants, logService: ILogService, logsHome: URI) {
++		const { PtyService } = await import('../node/ptyService.js');
++		const product = (await import('../../product/common/product.js')).default;
++
++		const loggerService = this._resources.add(new LoggerService(logService.getLevel(), logsHome));
++		const heartbeatService = this._resources.add(new HeartbeatService());
++		const ptyService = this._resources.add(new PtyService(logService, { _serviceBrand: undefined, ...product }, reconnectConstants, 0));
++
++		const ptyChannel = ProxyChannel.fromService(ptyService, this._resources);
++		const heartbeatChannel = ProxyChannel.fromService(heartbeatService, this._resources);
++
++		const [serverProtocol, clientProtocol, pairStore] = createInMemoryProtocolPair();
++		this._resources.add(pairStore);
++
++		const channelServer = new ChannelServer<string>(serverProtocol, 'main');
++		channelServer.registerChannel(TerminalIpcChannels.PtyHost, ptyChannel);
++		channelServer.registerChannel(TerminalIpcChannels.Heartbeat, heartbeatChannel);
++		channelServer.registerChannel(TerminalIpcChannels.Logger, new LoggerChannel(loggerService, () => DefaultURITransformer));
++		this._resources.add(toDisposable(() => channelServer.dispose()));
++
++		const mainClient = new ChannelClient(clientProtocol);
++		this._resources.add(toDisposable(() => mainClient.dispose()));
++
++		this._windowServer.registerChannel(TerminalIpcChannels.PtyHostWindow, ptyChannel);
++		this._windowServer.registerChannel(TerminalIpcChannels.PtyHost, ptyChannel);
++
++		const windowChannel = ptyChannel as unknown as IChannel;
++		return { mainClient, windowChannel };
++	}
++
++	getConnection(): IPtyHostConnection {
++		return {
++			client: this._client,
++			store: new DisposableStore(),
++			onDidProcessExit: Event.None
++		};
++	}
++
++	handleWindowConnection(e: IpcMainEvent, nonce: string): void {
++		const { port1, port2 } = new MessageChannelMain();
++		if (e.sender.isDestroyed()) {
++			port1.close();
++			port2.close();
++			return;
++		}
++		e.sender.postMessage('vscode:createPtyHostMessageChannelResult', nonce, [port2]);
++		this._onClientConnect.fire({
++			protocol: new MainPortProtocol(port1),
++			onDidClientDisconnect: Event.fromNodeEventEmitter(port1, 'close')
++		});
++	}
++}
