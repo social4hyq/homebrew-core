@@ -2935,7 +2935,7 @@
 +        });
 +        let mut retry = Vec::new();
 +        for raw_id in found {
-+            if !super::ohos::disable_ime_key_consumption(raw_id) {
++            if !super::ohos::enable_ime_key_consumption(raw_id) {
 +                retry.push(raw_id);
 +            }
 +        }
