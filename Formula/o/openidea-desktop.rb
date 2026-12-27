@@ -11,6 +11,11 @@ class OpenideaDesktop < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "4e4588d11fb7f4e0993b5e07d1f34228c2545111a6a92abb8d9fa821decee3c8"
+  end
+
   depends_on "cmake" => :build
   depends_on "node" => :build
   depends_on "ohos-sdk" => :build
