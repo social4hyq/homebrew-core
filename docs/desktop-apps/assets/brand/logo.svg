@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Moody dark sapphire-slate glass background matching real Hybrora icons -->
+    <radialGradient id="bg12" cx="50%" cy="46%" r="68%">
+      <stop offset="0%" stop-color="#223456"/>
+      <stop offset="55%" stop-color="#1b263c"/>
+      <stop offset="100%" stop-color="#171e2d"/>
+    </radialGradient>
+    <radialGradient id="amb12" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#4ba0ff" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#1e6fff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#1e6fff" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Neon ice-blue HarmonyOS ring bloom filters -->
+    <filter id="ringOuterGlow12" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16" result="b1"/>
+      <feGaussianBlur stdDeviation="6" result="b2"/>
+      <feMerge>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="b2"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="tileGlow12" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <!-- Translucent 3D frosted glass tile gradients matching the 4 Hybrora app tints -->
+    <linearGradient id="gBlue12" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8fd0ff" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#2e83ff" stop-opacity="0.46"/>
+    </linearGradient>
+    <linearGradient id="gCoral12" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffba96" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#e06f48" stop-opacity="0.48"/>
+    </linearGradient>
+    <linearGradient id="gTeal12" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9cf2dc" stop-opacity="0.80"/>
+      <stop offset="100%" stop-color="#24a582" stop-opacity="0.46"/>
+    </linearGradient>
+    <linearGradient id="gViolet12" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#d2b5ff" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#8257f0" stop-opacity="0.48"/>
+    </linearGradient>
+    <clipPath id="sq12">
+      <rect x="0" y="0" width="512" height="512" rx="108" ry="108"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#sq12)">
+    <rect width="512" height="512" fill="url(#bg12)"/>
+    <circle cx="256" cy="256" r="245" fill="url(#amb12)"/>
+
+    <!-- Razor-thin inner rim bevel (matches real Hybrora icons) -->
+    <rect x="3" y="3" width="506" height="506" rx="105" ry="105"
+          fill="none" stroke="#a6c8ff" stroke-opacity="0.16" stroke-width="2.5"/>
+
+    <!-- Signature HarmonyOS Glowing Ice-Blue Neon Glass Ring -->
+    <g filter="url(#ringOuterGlow12)">
+      <circle cx="256" cy="256" r="192" fill="none" stroke="#2c84ff" stroke-opacity="0.65" stroke-width="22"/>
+      <circle cx="256" cy="256" r="192" fill="none" stroke="#64b8ff" stroke-opacity="0.95" stroke-width="11"/>
+      <circle cx="256" cy="256" r="192" fill="none" stroke="#e4f5ff" stroke-opacity="0.92" stroke-width="3.6"/>
+    </g>
+
+    <!-- 2x2 Frosted 3D Glass App Tiles (subtle 4 Hybrora ecosystem hues) -->
+    <g filter="url(#tileGlow12)">
+      <!-- Top-left: Blue (Antigravity / HarmonyOS) -->
+      <rect x="160" y="160" width="84" height="84" rx="22"
+            fill="url(#gBlue12)" stroke="#c5e8ff" stroke-width="3.5"/>
+      <!-- Top-right: Coral (Claude Code) -->
+      <rect x="268" y="160" width="84" height="84" rx="22"
+            fill="url(#gCoral12)" stroke="#ffdcc7" stroke-width="3.5"/>
+      <!-- Bottom-left: Teal (Codex / ChatGPT) -->
+      <rect x="160" y="268" width="84" height="84" rx="22"
+            fill="url(#gTeal12)" stroke="#ccfaee" stroke-width="3.5"/>
+      <!-- Bottom-right: Violet (Obsidian) -->
+      <rect x="268" y="268" width="84" height="84" rx="22"
+            fill="url(#gViolet12)" stroke="#eadbff" stroke-width="3.5"/>
+    </g>
+
+    <!-- Subtle top glass specular reflections on each tile -->
+    <g fill="#ffffff" fill-opacity="0.22">
+      <rect x="172" y="168" width="52" height="14" rx="7"/>
+      <rect x="280" y="168" width="52" height="14" rx="7"/>
+      <rect x="172" y="276" width="52" height="14" rx="7"/>
+      <rect x="280" y="276" width="52" height="14" rx="7"/>
+    </g>
+  </g>
+</svg>

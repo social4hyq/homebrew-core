@@ -1,0 +1,14 @@
+--- a/web_engine/src/main/ets/utils/CmdArgsHelper.ets
++++ b/web_engine/src/main/ets/utils/CmdArgsHelper.ets
+@@ -61,6 +61,11 @@
+     // The original132 BasicLoader supplies argv[0] in GetEntryArgs().
+     "--ohos-enable-hdr",
+     `--user-agent=${DESKTOP_USER_AGENT}`,
++    "--remote-debugging-address=127.0.0.1",
++    "--remote-debugging-port=9222",
++    "--remote-allow-origins=*",
++    "--no-first-run",
++    "--no-default-browser-check",
+   ];
+   private static readonly BLOCKED_ARGS_NAME: Set<string> = new Set([
+     'ozone-platform',

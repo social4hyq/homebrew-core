@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "Chromium",
+  "bundle_id": "com.social4hyq.chromium",
+  "base_hap": "libexec/chromium-desktop-unsigned.hap",
+  "module_overlay": "share/chromium-desktop/module-acl.json",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.LOCATION",
+    "ohos.permission.APPROXIMATELY_LOCATION",
+    "ohos.permission.ACCESS_CERT_MANAGER",
+    "ohos.permission.MICROPHONE",
+    "ohos.permission.CAMERA",
+    "ohos.permission.ACCESS_BIOMETRIC",
+    "ohos.permission.ACCESS_BLUETOOTH",
+    "ohos.permission.FILE_ACCESS_PERSIST",
+    "ohos.permission.PREPARE_APP_TERMINATE",
+    "ohos.permission.ACCELEROMETER",
+    "ohos.permission.GYROSCOPE",
+    "ohos.permission.SET_ABILITY_INSTANCE_INFO",
+    "ohos.permission.GET_FILE_ICON",
+    "ohos.permission.PRIVACY_WINDOW",
+    "ohos.permission.CUSTOM_SCREEN_CAPTURE",
+    "ohos.permission.LOCK_WINDOW_CURSOR",
+    "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
+    "ohos.permission.ACCESS_FIDO2_ONLINEAUTH",
+    "ohos.permission.READ_PASTEBOARD"
+  ]
+}
