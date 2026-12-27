@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 48
+  revision 49
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r56"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "71e9f2e39e98d17ad88769d76d760d5427ef514e4160ed4c63aa6141c069ba76"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r57"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "778e9632a87f5d19f3be372a3b6a55a7cca90cb39500f252b35ee3ade4503ec6"
   end
 
   depends_on "node" => [:build, :test]
@@ -102,6 +102,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/mod.json
     Resources/herdr-app-desktop/platform-source/src/badge_ohos.rs
     Resources/herdr-app-desktop/platform-source/src/bridge_auth.rs
+    Resources/herdr-app-desktop/platform-source/src/clipboard_permission.rs
     Resources/herdr-app-desktop/platform-source/src/doc_control.rs
     Resources/herdr-app-desktop/platform-source/src/harbor.rs
     Resources/herdr-app-desktop/platform-source/src/ohos_entry.rs
@@ -376,6 +377,7 @@ class HerdrAppDesktop < Formula
       ohos.permission.CUSTOM_SANDBOX
       ohos.permission.INTERNET
       ohos.permission.PREPARE_APP_TERMINATE
+      ohos.permission.READ_PASTEBOARD
       ohos.permission.SET_WINDOW_TRANSPARENT
     ], package_spec.fetch("sideload_permissions").sort
     assert_equal "personalize/prepare.cjs", descriptor.dig("personalization", "plugin")
@@ -597,6 +599,17 @@ class HerdrAppDesktop < Formula
                        "Patches/herdr-app-desktop/gpui-ohos/src_ohos_clipboard.rs.patch").read
     assert_match "native clipboard read failed", clipboard_patch
     assert_match "ClipboardReadError::Denied(message)", clipboard_patch
+    # READ_PASTEBOARD is user_grant: declaring it is not enough. The terminal
+    # paste path asks PermissionPlugin through the bridge on a denied read, and
+    # Ctrl+V (terminal.paste_image) shares the full paste path on OHOS.
+    clipboard_permission_source = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                                   "Resources/herdr-app-desktop/platform-source/src/clipboard_permission.rs").read
+    assert_match "ohos.permission.READ_PASTEBOARD", clipboard_permission_source
+    assert_match "BridgeCallOptions::for_user_interaction()", clipboard_permission_source
+    assert_match "crate::clipboard_permission::init(&app)", entry_source
+    terminal_source_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
+                             "Patches/herdr-app-desktop/ohos/src_terminal.rs.patch").read
+    assert_match "crate::clipboard_permission::request_pasteboard()", terminal_source_patch
     # ArkUI's pinch recognizer feeds GPUI PinchEvents through openharmony-ability.
     pinch_input_patch = (Pathname(__FILE__).expand_path.dirname.parent.parent/
                          "Patches/herdr-app-desktop/openharmony-ability/src_input_mod.rs.patch").read

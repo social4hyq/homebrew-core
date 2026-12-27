@@ -260,6 +260,7 @@ fn openharmony_app(app: OpenHarmonyApp) {
 
     crate::sound_ohos::init(&app);
     crate::badge_ohos::init(&app);
+    crate::clipboard_permission::init(&app);
     crate::settings::note_system_text_scale(app.config().font_size_scale as f32);
 
     let fresh = !crate::settings::path().exists();

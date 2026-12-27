@@ -32,7 +32,7 @@ diff --git a/src/terminal.rs b/src/terminal.rs
                  thumb: None,
                  track: None,
                  painted: Vec::new(),
-@@ -957,7 +963,7 @@
+@@ -957,11 +963,11 @@
                                  continue;
                              }
                          };
@@ -41,7 +41,6 @@ diff --git a/src/terminal.rs b/src/terminal.rs
                          if copies {
                              let _ = std::fs::remove_file(p);
                          }
-@@ -964,4 +970,4 @@
 -                        match out.map_err(|e| e.to_string()).and_then(|o| put_answer(&o.stdout, &o.stderr)) {
 +                        match out.and_then(|(stdout, stderr)| put_answer(&stdout, &stderr)) {
                              Ok(path) => there.push(path),
@@ -56,7 +55,7 @@ diff --git a/src/terminal.rs b/src/terminal.rs
                  }
              });
          })
-@@ -988,8 +994,40 @@
+@@ -988,22 +994,82 @@
      /// Text as a paste; copied files (Finder, a clipboard manager's image) as
      /// if dropped; an image alone (a screenshot) as Ctrl+V pastes it.
      pub fn paste(&mut self, cx: &mut Context<Self>) {
@@ -66,13 +65,22 @@ diff --git a/src/terminal.rs b/src/terminal.rs
 +            self.paste_item(&item, cx);
 +            return;
 +        }
-+        // On HarmonyOS the synchronous read is always None when clipboard access
-+        // is permission-gated. Fall back to the async read: when it finds nothing,
-+        // guide the person to Settings (a denied permission appears as empty here).
++        // On HarmonyOS the synchronous read only checks the cache. Fall back to
++        // the async read; when READ_PASTEBOARD is denied, request it at runtime
++        // through PermissionPlugin and retry once before pointing to Settings.
 +        if cfg!(target_env = "ohos") {
-+            let read = cx.read_from_clipboard_async();
 +            cx.spawn(async move |this, cx| {
-+                match read.await {
++                let read = cx.update(|app| app.read_from_clipboard_async()).await;
++                let result = if matches!(&read, Err(gpui::ClipboardReadError::Denied(_))) {
++                    if crate::clipboard_permission::request_pasteboard().await.is_ok() {
++                        cx.update(|app| app.read_from_clipboard_async()).await
++                    } else {
++                        read
++                    }
++                } else {
++                    read
++                };
++                match result {
 +                    Ok(Some(item)) => {
 +                        tracing::info!("OHOS clipboard read ok: {} entries", item.entries().len());
 +                        let _ = this.update(cx, |this, cx| this.paste_item(&item, cx));
@@ -99,7 +107,6 @@ diff --git a/src/terminal.rs b/src/terminal.rs
              self.dropped(paths, cx);
          } else if let Some(text) = item.text() {
              let bytes = self.grid.borrow().vt.paste_bytes(&text);
-@@ -996,6 +1034,21 @@
              self.send(&bytes);
 -        } else if item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(_))) {
 -            self.paste_image(cx);
@@ -123,7 +130,20 @@ diff --git a/src/terminal.rs b/src/terminal.rs
          }
      }
  
-@@ -1457,6 +1510,9 @@
+-    /// Ctrl+V: a remote image, clipboard text on Windows, or the key itself.
++    /// Ctrl+V: a remote image, full clipboard paste on OHOS and text on Windows, or the key itself.
+     pub fn paste_image(&mut self, cx: &mut Context<Self>) {
+         if self.send_image(cx) {
+             return;
+         }
++        if cfg!(all(target_os = "linux", target_env = "ohos")) {
++            self.paste(cx);
++            return;
++        }
+         let text = if cfg!(windows) { cx.read_from_clipboard().and_then(|c| c.text()) } else { None };
+         let bytes = paste_image_fallback(&mut self.grid.borrow_mut().vt, text.as_deref());
+         if let Some(bytes) = bytes {
+@@ -1457,6 +1523,9 @@
              LinkTarget::External(click) if !click.handlers.is_empty() => cx.emit(TerminalEvent::Link(click)),
              LinkTarget::External(click) => {
                  if let Some(target) = click.native {
@@ -133,7 +153,7 @@ diff --git a/src/terminal.rs b/src/terminal.rs
                      links::open(&target);
                  }
              }
-@@ -1778,12 +1834,41 @@
+@@ -1778,10 +1847,39 @@
  /// Files on the clipboard: their text is only the bare path, which an agent
  /// reads as words, not as an image to attach.
  fn copied_files(item: &ClipboardItem) -> Option<Vec<std::path::PathBuf>> {
@@ -151,8 +171,8 @@ diff --git a/src/terminal.rs b/src/terminal.rs
 +        .flatten()
 +        .collect();
 +    (!paths.is_empty()).then_some(paths)
- }
- 
++}
++
 +/// Sends one local file to the terminal's machine with `hc put --json`.
 +/// OHOS runs `hc` through the core's host channel: the HAP's own exec
 +/// environment has no core socket for the CLI to reach (or a bridge token).
@@ -174,12 +194,11 @@ diff --git a/src/terminal.rs b/src/terminal.rs
 +        let out = crate::core_bin::command().args(["put", "--json", addr]).arg(path).output().map_err(|e| e.to_string())?;
 +        Ok((out.stdout, out.stderr))
 +    }
-+}
-+
+ }
+ 
  /// The clipboard's image saved to a file of its own, for its path to be pasted.
- /// `hc put --json`'s answer: the path there, or why it refused (on stderr).
- fn put_answer(stdout: &[u8], stderr: &[u8]) -> Result<String, String> {
-@@ -1825,6 +1888,14 @@ fn image_file(item: &ClipboardItem) -> Option<std::path::PathBuf> {
+@@ -1824,7 +1922,15 @@
+         _ => "png",
      };
      let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
 -    let path = std::env::temp_dir().join(format!("herdr-paste-{stamp}.{ext}"));
@@ -195,7 +214,7 @@ diff --git a/src/terminal.rs b/src/terminal.rs
      std::fs::write(&path, bytes).ok()?;
      Some(path)
  }
-@@ -3168,6 +3253,15 @@
+@@ -3168,6 +3274,15 @@
      {
          let mut g = grid.borrow_mut();
          g.cursor_at = frame.cursor_cell.map(|(x, y)| Bounds::new(at(visual_column(x, y), y as usize), cell));
@@ -211,7 +230,7 @@ diff --git a/src/terminal.rs b/src/terminal.rs
          // As in Herdr, hide on the alternate screen and below five columns.
          g.thumb = None;
          g.track = None;
-@@ -5933,6 +6027,14 @@
+@@ -5933,6 +6048,14 @@
          };
          assert_eq!(super::copied_files(&item), Some(vec![shot]));
          assert_eq!(super::copied_files(&ClipboardItem::new_string("hello".into())), None);
