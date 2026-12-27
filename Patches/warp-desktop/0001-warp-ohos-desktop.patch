@@ -37,7 +37,7 @@
  [profile.dev]
  # Use line-tables-only to speed up dev builds. Change to `debug = true` if you
  # need full debuginfo for step-through debugging (gdb/lldb).
-@@ -585,6 +597,11 @@
+@@ -585,6 +597,13 @@
  tikv-jemallocator = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
  tikv-jemalloc-sys = { git = "https://github.com/warpdotdev/jemallocator.git", rev = "2ee30bfdf7059223b54810e4ea6c666f0a379e0b" }
  
@@ -45,6 +45,8 @@
 +candle-core = { path = "vendor/candle-core" }
 +# OHOS window dragging uses pointer screen coordinates to avoid feedback jitter.
 +winit-ohos = { path = "vendor/winit-ohos" }
++# Deliver hardware keys that the IME neither consumes nor forwards after a short delay.
++openharmony-ability = { path = "vendor/openharmony-ability" }
 +
  [patch."https://github.com/warpdotdev/warp-proto-apis.git"]
  # Uncomment for local development of warp-proto-apis

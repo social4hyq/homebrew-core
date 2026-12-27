@@ -1,0 +1,46 @@
+--- a/src/render/xcomponent.rs
++++ b/src/render/xcomponent.rs
+@@ -533,34 +533,23 @@
+     match app.keyboard_input_delivery() {
+         #[cfg(feature = "keyboard")]
+         KeyboardInputDelivery::ArkUi => {
++            // Consume physical keys before IME dispatch and forward them to the
++            // application queue directly. Otherwise Chinese IME composition turns
++            // letters into preedit and consumes Enter to commit candidates.
++            log::info!("OHOS pre-IME key delivery: hardware keys consumed before IME");
+             let pre_ime_app = app.clone();
+             let pre_ime_owner = render_owner.clone();
+-            let pending_response = Rc::new(RefCell::new(None));
+-            let pre_ime_response = pending_response.clone();
+             xcomponent_native.on_key_pre_ime(move |event| {
+                 if let Some(data) = KeyboardEventData::from_node_callback(event) {
+                     if let Some(callback) = pre_ime_app.input_callback(&pre_ime_owner) {
+-                        *pre_ime_response.borrow_mut() = Some(data.response.clone());
+-                        callback.key(data);
++                        callback.send_on_ui_thread(
++                            &pre_ime_app,
++                            InputEvent::ArkUi(ArkUiInputEvent::Key(data)),
++                        );
++                        return Some(true);
+                     }
+                 }
+                 None
+-            });
+-            xcomponent_native.on_key_event(move |event| {
+-                if let Some(input) = event.key_event() {
+-                    if let Some(callback) = on_key_event_app.input_callback(&on_key_event_owner) {
+-                        callback.after_ime();
+-                        on_key_event_app.drain_input();
+-                        if pending_response
+-                            .borrow_mut()
+-                            .take()
+-                            .is_some_and(|response| response.is_consumed())
+-                        {
+-                            input.set_consumed(true);
+-                            input.stop_propagation(true);
+-                        }
+-                    }
+-                }
+             });
+         }
+         KeyboardInputDelivery::RawXComponent => {
