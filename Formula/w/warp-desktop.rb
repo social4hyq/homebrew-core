@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 46
+  revision 47
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r50"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b0e5ef4c791ba3334d8c9100f3aa512819bcb7daaa6c5d9a196939784a7b6ee5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r51"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "55613134c211670b9c1f5ff119a3849dfa275c13bfc78a1425763f203e129ffc"
   end
 
   depends_on "cmake" => :build
@@ -53,6 +53,10 @@ class WarpDesktop < Formula
 
   patch do
     file "Patches/warp-desktop/0005-warp-ohos-default-working-dir.patch"
+  end
+
+  patch do
+    file "Patches/warp-desktop/0008-warp-ohos-shell-home.patch"
   end
 
   # The unused-resource audit requires literal tap paths.
