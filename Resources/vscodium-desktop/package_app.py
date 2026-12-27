@@ -223,6 +223,41 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
+LS_NODE_RUNTIME_FILES = [
+    "json-language-features/client/dist/node/jsonClientMain.js",
+    "css-language-features/client/dist/node/cssClientMain.js",
+    "html-language-features/client/dist/node/htmlClientMain.js",
+    "markdown-language-features/dist/extension.js",
+]
+
+LS_OPTIONS_RE = re.compile(
+    r"\{run:\{module:(?P<m>[A-Za-z_$][\w$]*),transport:(?P<t>[A-Za-z_$][\w$]*)\.TransportKind\.ipc\},"
+    r"debug:\{module:(?P=m),transport:(?P=t)\.TransportKind\.ipc,options:(?P<o>[A-Za-z_$][\w$]*)\}\}"
+)
+
+
+def patch_ls_node_runtime(app: Path) -> None:
+    for rel in LS_NODE_RUNTIME_FILES:
+        path = app / "extensions" / rel
+        text = path.read_text(encoding="utf-8")
+
+        def repl(match):
+            m, t, o = match.group("m"), match.group("t"), match.group("o")
+            return (
+                '(()=>{const fs=require("fs"),cp=require("child_process");let rt;try{'
+                'const h=(process.env.HOME||"")+"/.harmonybrew/bin/node";'
+                'rt=fs.existsSync(h)?h:cp.execFileSync("node",["-p","process.execPath"],{encoding:"utf8",timeout:5000,cwd:process.env.HOME||"/"}).trim();'
+                'if(!fs.existsSync(rt))rt=void 0}catch{}const x=rt?{runtime:rt}:{};'
+                f"return {{run:{{module:{m},transport:{t}.TransportKind.ipc,...x}},"
+                f"debug:{{module:{m},transport:{t}.TransportKind.ipc,options:{o},...x}}}}}})()"
+            )
+
+        patched, count = LS_OPTIONS_RE.subn(repl, text, count=1)
+        if count != 1:
+            raise RuntimeError(f"Expected one language client options block in {rel}, found {count}")
+        path.write_text(patched, encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--shell", type=Path, required=True)
@@ -248,6 +283,19 @@ def main():
         copy_filtered(deb_app / "node_modules", app / "node_modules")
         copy_filtered(deb_app / "node_modules.asar.unpacked", app / "node_modules")
         copy_filtered(deb_app / "extensions", app / "extensions")
+        ts_ext_js = app / "extensions/typescript-language-features/dist/extension.js"
+        ts_text = ts_ext_js.read_text(encoding="utf-8")
+        old_ts_spawn = "let l=s.currentVersion,u=RK(process.env,c,!!l),"
+        new_ts_spawn = (
+            'let l=s.currentVersion||(process.platform==="openharmony"?(()=>{try{'
+            'const c=(process.env.HOME||"")+"/.harmonybrew/bin/node";if(DL.existsSync(c))return c;'
+            'const p=IS.execFileSync("node",["-p","process.execPath"],{encoding:"utf8",timeout:5000,cwd:process.env.HOME||"/"}).trim();'
+            'return p&&DL.existsSync(p)?p:void 0}catch{return void 0}})():void 0),u=RK(process.env,c,!!l),'
+        )
+        if ts_text.count(old_ts_spawn) != 1:
+            raise RuntimeError(f"Expected one TS server spawn block, found {ts_text.count(old_ts_spawn)}")
+        ts_ext_js.write_text(ts_text.replace(old_ts_spawn, new_ts_spawn, 1), encoding="utf-8")
+        patch_ls_node_runtime(app)
         if (deb_app / "policies").is_dir():
             copy_filtered(deb_app / "policies", app / "policies")
         if (deb_app / "resources").is_dir():

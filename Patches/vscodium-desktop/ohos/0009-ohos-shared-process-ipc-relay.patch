@@ -1,0 +1,253 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Relay shared process IPC over Electron IPC on OpenHarmony
+
+--- a/src/vs/platform/sharedProcess/electron-main/sharedProcess.ts
++++ b/src/vs/platform/sharedProcess/electron-main/sharedProcess.ts
+@@ -17,6 +17,7 @@
+ import { UtilityProcess } from '../../utilityProcess/electron-main/utilityProcess.js';
+ import { NullTelemetryService } from '../../telemetry/common/telemetryUtils.js';
+ import { parseSharedProcessDebugPort } from '../../environment/node/environmentService.js';
++import { isOhos } from '../../../base/common/platform.js';
+ import { assertReturnsDefined } from '../../../base/common/types.js';
+ import { SharedProcessChannelConnection, SharedProcessRawConnection, SharedProcessLifecycle } from '../common/sharedProcess.js';
+ import { Emitter } from '../../../base/common/event.js';
+@@ -55,6 +56,14 @@
+ 		// Shared process raw connections from workbench windows
+ 		validatedIpcMain.on(SharedProcessRawConnection.request, (e, nonce: string) => this.onWindowConnection(e, nonce, SharedProcessRawConnection.response));
+ 
++		if (isOhos) {
++			validatedIpcMain.on('vscode:createSharedProcessChannelConnectionRelay', (e, nonce: string) => {
++				if (typeof nonce === 'string' && nonce.length > 0 && nonce.length < 128) {
++					this.onWindowRelayConnection(e, nonce).catch(error => this.logService.error(error));
++				}
++			});
++		}
++
+ 		// Lifecycle
+ 		this._register(this.lifecycleMainService.onWillShutdown(() => this.onWillShutdown()));
+ 	}
+@@ -89,6 +98,117 @@
+ 
+ 		// send the port back to the requesting window
+ 		e.sender.postMessage(responseChannel, nonce, [port]);
++	}
++
++	private async onWindowRelayConnection(e: IpcMainEvent, nonce: string): Promise<void> {
++		this.logService.trace('[SharedProcess] onWindowRelayConnection');
++
++		if (!this.firstWindowConnectionBarrier.isOpen()) {
++			this.firstWindowConnectionBarrier.open();
++		}
++
++		const sender = e.sender;
++		const inChannel = `vscode:sharedProcessRelay:${nonce}:in`;
++		const outChannel = `vscode:sharedProcessRelay:${nonce}:out`;
++		const closeChannel = `vscode:sharedProcessRelay:${nonce}:close`;
++
++		const toUint8Array = (data: unknown): Uint8Array => {
++			if (Array.isArray(data)) {
++				return Uint8Array.from(data as number[]);
++			}
++			if (data && typeof data === 'object') {
++				if (ArrayBuffer.isView(data)) {
++					const view = data as ArrayBufferView;
++					return new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice();
++				}
++				const obj = data as Record<string, unknown>;
++				if (Array.isArray(obj.data)) {
++					return Uint8Array.from(obj.data as number[]);
++				}
++				if (typeof obj.byteLength === 'number' && (obj as { constructor?: { name?: string } }).constructor?.name === 'ArrayBuffer') {
++					return new Uint8Array(data as ArrayBuffer).slice();
++				}
++				const keys = Object.keys(obj);
++				if (keys.length > 0 && keys.every(k => /^\d+$/.test(k))) {
++					return Uint8Array.from(keys.map(Number).sort((a, b) => a - b).map(i => Number(obj[String(i)])));
++				}
++			}
++			throw new Error('Unexpected shared process relay payload');
++		};
++
++		let port: MessagePortMain | undefined = undefined;
++		const pendingIn: Uint8Array[] = [];
++		let disposed = false;
++
++		const onData = (ev: IpcMainEvent, data: unknown) => {
++			if (disposed || ev.sender.id !== sender.id) {
++				return;
++			}
++			try {
++				const bytes = toUint8Array(data);
++				if (port) {
++					port.postMessage(bytes);
++				} else {
++					pendingIn.push(bytes);
++				}
++			} catch (error) {
++				this.logService.error(error);
++			}
++		};
++		const cleanup = () => {
++			if (disposed) {
++				return;
++			}
++			disposed = true;
++			validatedIpcMain.removeListener(inChannel, onData);
++			validatedIpcMain.removeListener(closeChannel, onClose);
++			sender.removeListener('destroyed', cleanup);
++			if (port) {
++				port.removeListener('message', onPortMessage);
++				try { port.close(); } catch { /* ignore */ }
++			}
++		};
++		const onClose = (ev: IpcMainEvent) => {
++			if (ev.sender.id === sender.id) {
++				cleanup();
++			}
++		};
++		const onPortMessage = (event: { data: unknown }) => {
++			if (disposed || sender.isDestroyed()) {
++				return;
++			}
++			try {
++				sender.send(outChannel, toUint8Array(event.data));
++			} catch (error) {
++				this.logService.error(error);
++			}
++		};
++
++		validatedIpcMain.on(inChannel, onData);
++		validatedIpcMain.on(closeChannel, onClose);
++		sender.once('destroyed', cleanup);
++		this._register({ dispose: cleanup });
++
++		try {
++			await this.whenReady();
++			if (disposed || sender.isDestroyed()) {
++				cleanup();
++				return;
++			}
++			port = await this.connect(SharedProcessChannelConnection.response);
++			if (disposed || sender.isDestroyed()) {
++				cleanup();
++				return;
++			}
++			port.on('message', onPortMessage);
++			port.start();
++			for (const bytes of pendingIn.splice(0)) {
++				port.postMessage(bytes);
++			}
++		} catch (error) {
++			this.logService.error(error);
++			cleanup();
++		}
+ 	}
+ 
+ 	private onWillShutdown(): void {
+--- a/src/vs/workbench/services/sharedProcess/electron-browser/sharedProcessService.ts
++++ b/src/vs/workbench/services/sharedProcess/electron-browser/sharedProcessService.ts
+@@ -3,7 +3,11 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
+-import { Client as MessagePortClient } from '../../../../base/parts/ipc/common/ipc.mp.js';
++import { Client as MessagePortClient, MessagePort as IpcMessagePort } from '../../../../base/parts/ipc/common/ipc.mp.js';
++import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
++import type { IpcRendererEvent } from '../../../../base/parts/sandbox/electron-browser/electronTypes.js';
++import { generateUuid } from '../../../../base/common/uuid.js';
++import { isOhos } from '../../../../base/common/platform.js';
+ import { IChannel, IServerChannel, getDelayedChannel } from '../../../../base/parts/ipc/common/ipc.js';
+ import { ILogService } from '../../../../platform/log/common/log.js';
+ import { Disposable } from '../../../../base/common/lifecycle.js';
+@@ -12,6 +16,80 @@
+ import { mark } from '../../../../base/common/performance.js';
+ import { Barrier, timeout } from '../../../../base/common/async.js';
+ import { acquirePort } from '../../../../base/parts/ipc/electron-browser/ipc.mp.js';
++
++
++class SharedProcessRelayPort implements IpcMessagePort {
++	private readonly listeners = new Set<(this: IpcMessagePort, e: MessageEvent) => unknown>();
++	private readonly buffer: MessageEvent[] = [];
++	private started = false;
++	private closed = false;
++
++	constructor(private readonly nonce: string) {
++		ipcRenderer.on(this.outChannel, this.ipcListener);
++		ipcRenderer.send('vscode:createSharedProcessChannelConnectionRelay', nonce);
++	}
++
++	private get inChannel(): string { return `vscode:sharedProcessRelay:${this.nonce}:in`; }
++	private get outChannel(): string { return `vscode:sharedProcessRelay:${this.nonce}:out`; }
++	private get closeChannel(): string { return `vscode:sharedProcessRelay:${this.nonce}:close`; }
++
++	private readonly ipcListener = (_event: IpcRendererEvent, ...args: unknown[]) => {
++		const data = args[0];
++		const bytes = data instanceof Uint8Array
++			? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
++			: data instanceof ArrayBuffer
++				? new Uint8Array(data)
++				: new Uint8Array(data as number[]);
++		const event = { data: bytes } as MessageEvent;
++		if (this.started) {
++			for (const listener of [...this.listeners]) {
++				listener.call(this, event);
++			}
++		} else {
++			this.buffer.push(event);
++		}
++	};
++
++	addEventListener(type: 'message', listener: (this: IpcMessagePort, e: MessageEvent) => unknown): void {
++		if (type === 'message') {
++			this.listeners.add(listener);
++		}
++	}
++
++	removeEventListener(type: 'message', listener: (this: IpcMessagePort, e: MessageEvent) => unknown): void {
++		if (type === 'message') {
++			this.listeners.delete(listener);
++		}
++	}
++
++	postMessage(message: Uint8Array): void {
++		if (!this.closed) {
++			ipcRenderer.send(this.inChannel, message);
++		}
++	}
++
++	start(): void {
++		if (this.started || this.closed) {
++			return;
++		}
++		this.started = true;
++		for (const event of this.buffer.splice(0)) {
++			for (const listener of [...this.listeners]) {
++				listener.call(this, event);
++			}
++		}
++	}
++
++	close(): void {
++		if (this.closed) {
++			return;
++		}
++		this.closed = true;
++		ipcRenderer.removeListener(this.outChannel, this.ipcListener);
++		ipcRenderer.send(this.closeChannel);
++		this.listeners.clear();
++	}
++}
+ 
+ export class SharedProcessService extends Disposable implements ISharedProcessService {
+ 
+@@ -41,6 +119,10 @@
+ 		// timeout to be safe against possible deadlocks.
+ 
+ 		await Promise.race([this.restoredBarrier.wait(), timeout(2000)]);
++
++		if (isOhos) {
++			return this._register(new MessagePortClient(new SharedProcessRelayPort(generateUuid()), `window:${this.windowId}`));
++		}
+ 
+ 		// Acquire a message port connected to the shared process
+ 		mark('code/willConnectSharedProcess');

@@ -104,6 +104,7 @@ class VscodiumDesktop < Formula
     Patches/vscodium-desktop/ohos/0006-ohos-skip-shell-env-probe.patch
     Patches/vscodium-desktop/ohos/0007-ohos-fallback-keyboard-layout.patch
     Patches/vscodium-desktop/ohos/0008-ohos-in-process-pty-host.patch
+    Patches/vscodium-desktop/ohos/0009-ohos-shared-process-ipc-relay.patch
   ].freeze
 
   NATIVE_ADDON_FILES = {
