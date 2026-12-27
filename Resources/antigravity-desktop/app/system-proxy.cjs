@@ -1,5 +1,6 @@
 'use strict';
 
+const { spawnSync } = require('node:child_process');
 const net = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -74,4 +75,29 @@ async function resolveProxyEnvironment({ env = {}, systemProxy = null, probeLoca
   return {};
 }
 
-module.exports = { readSystemProxy, proxyEnvironment, resolveProxyEnvironment, localProxyReachable };
+
+function localProxyReachableSync(port) {
+  try {
+    const result = spawnSync('/usr/bin/curl', [
+      '--noproxy', '*', '-s', '-o', '/dev/null', '--connect-timeout', '1', '--max-time', '1',
+      `http://127.0.0.1:${port}/`,
+    ], { timeout: 1500, stdio: 'ignore' });
+    return result.status === 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+function resolveProxyEnvironmentSync({ env = {}, probeLocalSync = localProxyReachableSync } = {}) {
+  const envProxy = env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy;
+  if (envProxy) {
+    const fromEnv = proxyEnvironment(envProxy);
+    if (Object.keys(fromEnv).length) return fromEnv;
+  }
+  try {
+    if (probeLocalSync(7890)) return proxyEnvironment('http://127.0.0.1:7890');
+  } catch (_) { /* ignore local probe errors */ }
+  return {};
+}
+
+module.exports = { readSystemProxy, proxyEnvironment, resolveProxyEnvironment, resolveProxyEnvironmentSync, localProxyReachable };
