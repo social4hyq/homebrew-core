@@ -44,6 +44,13 @@ CATEGORY_ORDER = [
     ("compat", "非官方兼容层（不含原厂安装包）", "仅提供运行兼容外壳，不包含原厂专有安装包；用户需自行从官方渠道获取并导入合法组件。"),
     ("pending", "暂未提供安装包", "仅作资料收录与官方链接，当前不提供可侧载 .app 安装包。"),
 ]
+CATEGORY_SHORT_LABELS = {
+    "self": "自有应用",
+    "oss": "社区移植",
+    "compat": "兼容层",
+    "pending": "待收录",
+}
+SORT_KEYS = ("default", "recent", "popular", "release")
 
 
 def _analytics_html():
@@ -70,6 +77,7 @@ DOWNLOAD_TRACK_JS = """
   (function () {
     var base = __COUNTER_BASE__;
     var lastRefresh = 0;
+    var loadedOnce = false;
     function fmt(n) {
       return Math.max(0, Math.trunc(Number(n) || 0)).toLocaleString('en-US');
     }
@@ -101,6 +109,9 @@ DOWNLOAD_TRACK_JS = """
             el.appendChild(strong);
             el.appendChild(document.createTextNode(' 次（AtomGit ' + fmt(s.atomgit) + ' · GitHub 镜像 ' + fmt(s.github) + '）'));
           });
+          var wasInitial = !loadedOnce;
+          loadedOnce = true;
+          window.dispatchEvent(new CustomEvent('hmapp:stats', { detail: { initial: wasInitial } }));
         })
         .catch(function () {});
     }
@@ -339,6 +350,32 @@ def load_content(root):
     return apps
 
 
+def _formula_version_candidates(text):
+    candidates = []
+    explicit = re.search(r'^\s*version\s+"([^"]+)"', text, re.MULTILINE)
+    if explicit:
+        candidates.append(explicit.group(1))
+    url_match = re.search(r'^\s*url\s+"([^"]+)"', text, re.MULTILINE)
+    if url_match:
+        url = url_match.group(1)
+        stripped_url = re.sub(r'\.(?:tar\.gz|tar\.xz|tgz|zip|asar|git)$', '', url)
+        pieces = []
+        tag = re.search(r'/(?:tags|download)/([^/]+)', stripped_url)
+        if tag:
+            pieces.append(tag.group(1))
+        pieces.extend(re.findall(r'/(\d+\.\d+(?:\.\d+)*)(?:-[^/]+)?(?=/)', stripped_url + '/'))
+        pieces.append(stripped_url.rsplit('/', 1)[-1])
+        for piece in pieces:
+            match = re.search(r'v?(\d+\.\d+(?:\.\d+)*(?:-(?:alpha|beta|rc)\.\d+)?)', piece)
+            if match:
+                candidates.append(match.group(1))
+    deduped = []
+    for value in candidates:
+        if value and value not in deduped:
+            deduped.append(value)
+    return deduped
+
+
 def discover_formulas(root):
     root = Path(root)
     content = load_content(root)
@@ -377,25 +414,57 @@ def discover_formulas(root):
             "icon_terms_url": item.get("icon_terms_url") or "",
             "has_spec": bool(spec),
             "has_content": name in content,
+            "version_candidates": _formula_version_candidates(text),
         }
     return formulas
 
 
+def _timestamp_value(value):
+    if not value:
+        return 0.0
+    try:
+        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def rank_apps(apps, sort_key):
+    ordered = sorted(apps, key=lambda a: ((a.get("name") or "").lower(), a.get("formula") or ""))
+    if sort_key == "recent":
+        ordered.sort(key=lambda a: -_timestamp_value(a.get("published_at")))
+    elif sort_key == "release":
+        ordered.sort(key=lambda a: (
+            -_timestamp_value(a.get("version_published_at") or a.get("published_at")),
+            -_timestamp_value(a.get("published_at")),
+        ))
+    elif sort_key == "popular":
+        ordered.sort(key=lambda a: (
+            -int(a.get("download_count") or 0),
+            -_timestamp_value(a.get("published_at")),
+        ))
+    return ordered
+
+
 def build_catalog(metadata_docs, formulas, download_stats=None):
-    """Pick the newest metadata document per formula and produce a catalog."""
-    latest = {}
+    """Pick the sidecar for the formula's current version when available, else newest package."""
+    grouped = {}
     for doc in metadata_docs:
         formula = doc.get("formula")
         if formula not in formulas or doc.get("schema_version") != SCHEMA_VERSION:
             continue
-        prev = latest.get(formula)
-        key = (doc.get("published_at") or "", doc.get("version") or "")
-        prev_key = ((prev or {}).get("published_at") or "", (prev or {}).get("version") or "")
-        if prev is None or key >= prev_key:
-            latest[formula] = doc
+        grouped.setdefault(formula, []).append(doc)
     apps = []
     for formula, info in formulas.items():
-        doc = latest.get(formula)
+        docs = grouped.get(formula, [])
+        if docs:
+            present_versions = {d.get("version") for d in docs}
+            preferred = next(
+                (v for v in (info.get("version_candidates") or []) if v in present_versions),
+                None,
+            )
+            if preferred is not None:
+                docs = [d for d in docs if d.get("version") == preferred]
+        doc = max(docs, key=lambda d: (d.get("published_at") or "", d.get("version") or "")) if docs else None
         entry = {
             "available": bool(doc),
             "formula": formula,
@@ -430,6 +499,7 @@ def build_catalog(metadata_docs, formulas, download_stats=None):
                 "size": doc.get("size"),
                 "sha256": doc.get("sha256"),
                 "published_at": doc.get("published_at"),
+                "version_published_at": doc.get("version_published_at") or doc.get("published_at"),
                 "atomgit_url": doc.get("atomgit_url"),
                 "github_url": doc.get("github_url"),
                 "atomgit_release_tag": doc.get("atomgit_release_tag"),
@@ -492,6 +562,8 @@ def fetch_metadata_docs(repo, token):
                     doc["github_release_tag"] = release["tag_name"]
                     doc["github_file"] = file_name
                     doc["github_url"] = release_url(GITHUB_RELEASE_BASE, release["tag_name"], file_name)
+                if not doc.get("version_published_at") and release.get("created_at"):
+                    doc["version_published_at"] = release["created_at"]
                 docs.append(doc)
         if len(releases) < 100:
             break
@@ -664,6 +736,39 @@ BASE_CSS = """
     .copy { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
     .note { padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 14px; }
     .hidden { display: none !important; }
+    .req-compact {
+      margin: 18px 0; padding: 12px 16px; border: 1.5px solid var(--req-border);
+      border-radius: 12px; background: var(--req-bg); color: var(--text);
+    }
+    .req-compact-top { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+    .req-compact h2 { margin: 0; font-size: 16px; line-height: 1.4; flex: 1; min-width: 220px; }
+    .req-compact .req-guide-link { margin: 0; font-size: 13px; }
+    .req-inline-versions { display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: baseline; margin-top: 6px; font-size: 13px; }
+    .req-inline-versions .req-value { font-size: 15px; font-weight: 800; color: var(--req-accent); margin: 0 2px; }
+    .notice-compact { margin: 12px 0; padding: 11px 14px; font-size: 13px; }
+    .notice-compact p { margin: 4px 0 0; }
+    .catalog-controls {
+      position: sticky; top: 0; z-index: 20; background: var(--bg);
+      padding: 8px 0 10px; border-bottom: 1px solid var(--line);
+    }
+    .catalog-controls .toolbar { margin: 6px 0 8px; }
+    .view-tabs, .category-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .view-tabs { gap: 6px; }
+    .seg-btn, .chip-btn {
+      display: inline-flex; align-items: center; min-height: 34px; padding: 6px 12px;
+      border-radius: 999px; border: 1px solid var(--line); background: var(--card);
+      color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .seg-btn:hover, .chip-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .seg-btn.active, .chip-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+    .category-filters { margin-top: 8px; }
+    .chip-btn { min-height: 30px; padding: 4px 11px; font-size: 12px; font-weight: 500; }
+    .sort-hint { margin-left: 6px; font-size: 12px; }
+    #app-grid > .group-head { grid-column: 1 / -1; margin: 22px 0 0; }
+    #app-grid > .group-head:first-child { margin-top: 6px; }
+    .card-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; font-size: 12px; }
+    .card-time { font-variant-numeric: tabular-nums; }
+    .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 """
 
 COPY_JS = """
@@ -681,29 +786,161 @@ COPY_JS = """
 """
 
 INDEX_JS = """
-  const input = document.getElementById('app-search');
-  const cards = Array.from(document.querySelectorAll('.card'));
-  const groups = Array.from(document.querySelectorAll('.app-group'));
-  const counter = document.getElementById('app-count');
-  if (input) {
-    input.addEventListener('input', () => {
-      const q = input.value.trim().toLowerCase();
-      let shown = 0;
-      cards.forEach(card => {
-        const hit = !q || (card.dataset.search || '').includes(q);
-        card.classList.toggle('hidden', !hit);
-        if (hit) shown++;
+  (function () {
+    var input = document.getElementById('app-search');
+    var grid = document.getElementById('app-grid');
+    var counter = document.getElementById('app-count');
+    var sortHint = document.getElementById('sort-hint');
+    if (!grid) return;
+    var cards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+    var groupHeads = Array.prototype.slice.call(grid.querySelectorAll('[data-group-head]'));
+    var sortButtons = Array.prototype.slice.call(document.querySelectorAll('[data-sort]'));
+    var categoryButtons = Array.prototype.slice.call(document.querySelectorAll('[data-category-filter]'));
+    var state = { sort: 'default', category: 'all' };
+    var popularHydrated = false;
+    var sortHints = {
+      default: '按应用类型分组展示',
+      recent: '按当前安装包最近更新或重打包时间排序',
+      popular: '按本站累计下载点击次数排序，次数相同时按最近更新排',
+      release: '按当前版本首次发布时间排序，不含同版本重打包'
+    };
+
+    function ts(iso) {
+      var t = Date.parse(iso || '');
+      return isNaN(t) ? 0 : t;
+    }
+    function dlCount(card) {
+      var strong = card.querySelector('.dl-count strong');
+      if (!strong) return 0;
+      return parseInt((strong.textContent || '0').replace(/,/g, ''), 10) || 0;
+    }
+    function fmtTime(iso) {
+      var t = ts(iso);
+      if (!t) return '';
+      var diff = Date.now() - t;
+      if (diff >= 0 && diff < 60 * 1000) return '刚刚';
+      if (diff >= 0 && diff < 3600 * 1000) return Math.floor(diff / 60000) + ' 分钟前';
+      if (diff >= 0 && diff < 24 * 3600 * 1000) return Math.floor(diff / 3600000) + ' 小时前';
+      if (diff >= 0 && diff < 7 * 24 * 3600 * 1000) return Math.floor(diff / 86400000) + ' 天前';
+      var d = new Date(t);
+      function pad(n) { return n < 10 ? '0' + n : '' + n; }
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+    function byName(a, b) {
+      var na = a.getAttribute('data-name') || '';
+      var nb = b.getAttribute('data-name') || '';
+      return na < nb ? -1 : (na > nb ? 1 : 0);
+    }
+    function compare(a, b) {
+      if (state.sort === 'popular') {
+        var dc = dlCount(b) - dlCount(a);
+        if (dc) return dc;
+      }
+      if (state.sort === 'release') {
+        var pr = ts(b.getAttribute('data-version-published-at')) - ts(a.getAttribute('data-version-published-at'));
+        if (pr) return pr;
+      }
+      if (state.sort !== 'default') {
+        var up = ts(b.getAttribute('data-updated-at')) - ts(a.getAttribute('data-updated-at'));
+        if (up) return up;
+      }
+      return byName(a, b);
+    }
+    function syncTime(card) {
+      var tEl = card.querySelector('time');
+      if (!tEl) return;
+      var usePub = state.sort === 'release';
+      var iso = usePub ? card.getAttribute('data-version-published-at') : card.getAttribute('data-updated-at');
+      if (!iso) return;
+      tEl.setAttribute('datetime', iso);
+      tEl.textContent = (usePub ? '发布于 ' : '更新于 ') + fmtTime(iso);
+      tEl.title = iso;
+    }
+    function applyView() {
+      var query = input ? input.value.trim().toLowerCase() : '';
+      var shown = 0;
+      groupHeads.forEach(function (head) {
+        head.classList.toggle('hidden', state.sort !== 'default');
       });
-      groups.forEach(group => {
-        const visible = group.querySelectorAll('.card:not(.hidden)').length;
-        group.classList.toggle('hidden', visible === 0);
+      cards.forEach(function (card) {
+        syncTime(card);
+        var catMatch = state.category === 'all' || card.getAttribute('data-category') === state.category;
+        var availMatch = state.sort === 'default' || card.getAttribute('data-available') === '1';
+        var qMatch = !query || (card.dataset.search || '').indexOf(query) !== -1;
+        var visible = catMatch && availMatch && qMatch;
+        card.classList.toggle('hidden', !visible);
+        if (visible) shown++;
       });
+      var ordered = [];
+      if (state.sort !== 'default') {
+        cards.slice().sort(compare).forEach(function (card) { ordered.push(card); });
+        groupHeads.forEach(function (head) { ordered.push(head); });
+      } else {
+        groupHeads.forEach(function (head) {
+          ordered.push(head);
+          var key = head.getAttribute('data-group-head');
+          cards.forEach(function (card) {
+            if (card.getAttribute('data-category') === key) ordered.push(card);
+          });
+        });
+      }
+      ordered.forEach(function (node) { grid.appendChild(node); });
       if (counter) counter.textContent = String(shown);
+      sortButtons.forEach(function (btn) {
+        var active = btn.getAttribute('data-sort') === state.sort;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      categoryButtons.forEach(function (btn) {
+        var active = btn.getAttribute('data-category-filter') === state.category;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (sortHint) sortHint.textContent = sortHints[state.sort] || '';
+    }
+    function syncHash() {
+      if (state.sort === 'default' && state.category === 'all') {
+        if (location.hash.indexOf('#sort=') === 0 || location.hash.indexOf('#cat=') === 0) {
+          history.replaceState(null, '', location.pathname + location.search);
+        }
+        return;
+      }
+      var params = new URLSearchParams();
+      if (state.sort !== 'default') params.set('sort', state.sort);
+      if (state.category !== 'all') params.set('cat', state.category);
+      history.replaceState(null, '', location.pathname + location.search + '#' + params.toString());
+    }
+    sortButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.sort = btn.getAttribute('data-sort') || 'default';
+        applyView();
+        syncHash();
+      });
     });
-  }
+    categoryButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.category = btn.getAttribute('data-category-filter') || 'all';
+        applyView();
+        syncHash();
+      });
+    });
+    if (input) input.addEventListener('input', applyView);
+    window.addEventListener('hmapp:stats', function (e) {
+      if (e && e.detail && e.detail.initial && !popularHydrated) {
+        popularHydrated = true;
+        if (state.sort === 'popular') applyView();
+      }
+    });
+    var params = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    var initialSort = params.get('sort');
+    var initialCat = params.get('cat');
+    if (['default', 'recent', 'popular', 'release'].indexOf(initialSort) !== -1) state.sort = initialSort;
+    if (initialCat && (initialCat === 'all' || groupHeads.some(function (h) { return h.getAttribute('data-group-head') === initialCat; }))) {
+      state.category = initialCat;
+    }
+    applyView();
+  })();
 """
-
-
 
 def _category_label(category):
     for key, title, _ in CATEGORY_ORDER:
@@ -741,6 +978,23 @@ def _sideload_requirements_block(guide_href="#install-guide"):
     </div>
     <p class="req-warning">低于上述任一版本，双击 .app 可能无法唤起安装器或直接安装失败。请先升级两项版本，再下载安装。</p>
     <a class="req-guide-link" href="{esc(guide_href, quote=True)}">查看完整侧载步骤与开关位置 →</a>
+  </section>"""
+
+
+def _sideload_compact_block(guide_href="#install-guide"):
+    esc = html.escape
+    return f"""
+  <section class="req-compact" id="sideload-requirements" aria-labelledby="sideload-requirements-title">
+    <div class="req-compact-top">
+      <span class="req-pill">安装前必查</span>
+      <h2 id="sideload-requirements-title">侧载安装前必查：系统与应用市场版本缺一不可</h2>
+      <a class="req-guide-link" href="{esc(guide_href, quote=True)}">完整侧载步骤 →</a>
+    </div>
+    <div class="req-inline-versions">
+      <span>HarmonyOS 系统 <strong class="req-value">≥ {esc(MIN_OS_VERSION)}</strong></span>
+      <span>应用市场 <strong class="req-value">≥ {esc(MIN_APP_GALLERY_VERSION)}</strong></span>
+      <span class="muted">两项需同时达标，并开启「允许非应用市场的应用」</span>
+    </div>
   </section>"""
 
 
@@ -785,12 +1039,18 @@ def _official_link(app):
 
 def render_index(catalog):
     esc = html.escape
-    groups = []
+    blocks = []
+    non_empty_categories = []
     for key, title, subtitle in CATEGORY_ORDER:
         members = [app for app in catalog["apps"] if app.get("category") == key]
         if not members:
             continue
-        cards = []
+        non_empty_categories.append((key, title))
+        blocks.append(f"""
+      <div class="group-head" data-group-head="{esc(key, quote=True)}">
+        <h2>{esc(title)} <span class="muted">({len(members)})</span></h2>
+        <p class="muted">{esc(subtitle)}</p>
+      </div>""")
         for app in members:
             is_available = app["available"]
             badges = []
@@ -819,36 +1079,43 @@ def render_index(catalog):
                 card_actions[1] = card_actions[1].replace('class="btn"', 'class="btn span-all"', 1)
             search_text = " ".join([
                 app.get("name") or "", app.get("formula") or "",
-                app.get("compat") or "", app.get("description") or "",
-                key,
+                str(app.get("version") or ""), app.get("compat") or "",
+                app.get("description") or "", key,
             ]).lower()
             dl_count_html = (
                 f'<div class="dl-count muted" data-dl-count-for="{esc(app["formula"], quote=True)}" '
                 f'title="按本站下载按钮点击统计，含 AtomGit 与 GitHub 镜像">'
                 f'↓ 下载 <strong>{app["download_count"]:,}</strong> 次</div>'
             ) if is_available and app.get("download_count") is not None else ""
-            cards.append(f"""
-        <article class="card{' is-unavailable' if not is_available else ''}" data-search="{esc(search_text, quote=True)}">
-          <div class="card-top">
-            {_icon_html(app)}
-            <div class="card-title">
-              <h3>{esc(app["name"])}</h3>
-              <div class="badges">{''.join(badges)}</div>
-            </div>
+            time_html = ""
+            updated_iso = app.get("published_at") or ""
+            version_iso = app.get("version_published_at") or updated_iso
+            if is_available and updated_iso:
+                time_html = (
+                    f'<span class="card-time muted"><time datetime="{esc(updated_iso, quote=True)}">'
+                    f'更新于 {esc(updated_iso[:10])}</time></span>'
+                )
+            card_meta = f'<div class="card-meta">{time_html}{dl_count_html}</div>' if (time_html or dl_count_html) else ""
+            blocks.append(f"""
+      <article class="card{' is-unavailable' if not is_available else ''}" data-category="{esc(key, quote=True)}" data-available="{'1' if is_available else '0'}" data-name="{esc((app.get('name') or '').lower(), quote=True)}" data-updated-at="{esc(updated_iso, quote=True)}" data-version-published-at="{esc(version_iso, quote=True)}" data-search="{esc(search_text, quote=True)}">
+        <div class="card-top">
+          {_icon_html(app)}
+          <div class="card-title">
+            <h3>{esc(app["name"])}</h3>
+            <div class="badges">{''.join(badges)}</div>
           </div>
-          <p class="desc">{esc(app.get("description") or "")}</p>
-          {dl_count_html}
-          <div class="actions">{''.join(card_actions)}</div>
-        </article>""")
-        groups.append(f"""
-      <section class="app-group" data-group="{esc(key, quote=True)}">
-        <div class="group-head">
-          <h2>{esc(title)} <span class="muted">({len(members)})</span></h2>
-          <p>{esc(subtitle)}</p>
         </div>
-        <div class="grid">{''.join(cards)}</div>
-      </section>""")
+        <p class="desc">{esc(app.get("description") or "")}</p>
+        {card_meta}
+        <div class="actions">{''.join(card_actions)}</div>
+      </article>""")
 
+    category_chips = []
+    for key, title in non_empty_categories:
+        label = CATEGORY_SHORT_LABELS.get(key, title)
+        category_chips.append(
+            f'<button type="button" class="chip-btn" data-category-filter="{esc(key, quote=True)}" aria-pressed="false">{esc(label)}</button>'
+        )
     available_count = sum(1 for app in catalog["apps"] if app["available"])
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -864,21 +1131,31 @@ def render_index(catalog):
     <h1>鸿蒙 PC 开发者工具与桌面应用</h1>
     <p>面向开发场景的 HarmonyOS PC 桌面工具，由 <a href="https://github.com/social4hyq/homebrew-core" target="_blank" rel="noopener noreferrer">social4hyq/homebrew-core</a> 仓库移植、适配与构建，涵盖编辑器、终端、接口调试、AI 编程工具及配套兼容层，提供已签名安装包。</p>
   </header>
-  {_sideload_requirements_block()}
-  <div class="notice strong">
+  {_sideload_compact_block()}
+  <div class="notice notice-compact">
     <strong>非官方社区项目说明</strong>
-    <p>Harmonybrew 为个人/社区维护的第三方索引站，与华为（Huawei）、Homebrew 及本页提及的任何软件原厂均无隶属、合作或官方授权关系。
-    标注「兼容层」的应用仅为运行环境外壳，不包含原厂专有安装包；用户须自行从官方渠道获取合法组件并遵守对应许可与服务条款。
-    标注「非官方社区移植」的应用由社区基于对应项目自行编译打包，与上游官方无隶属或授权关系，源码与修改说明见各详情页。</p>
+    <p>本站为第三方社区索引，与华为、Homebrew 及各软件原厂无隶属或授权关系。「兼容层」不含原厂安装包；「非官方社区移植」为社区自行编译构建，源码与修改说明见详情页。</p>
+    <p><strong>下载格式：</strong>AtomGit 直接提供 <code>.app</code>（免登录）；GitHub 镜像为 <code>.tar.xz</code>，解压后双击其中的 <code>.app</code>。</p>
   </div>
-  <div class="notice">
-    <strong>下载格式说明：</strong>AtomGit 提供可直接双击的 <code>.app</code>（免登录），GitHub 镜像因扩展名限制提供 <code>.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。安装时应用市场安装器会校验整包签名与开发者证书（DeveloperID）。
+  <div class="catalog-controls" id="catalog-controls">
+    <div class="toolbar">
+      <input id="app-search" type="search" placeholder="搜索应用、包名、版本或介绍…" aria-label="搜索应用">
+      <span class="muted">共 <strong id="app-count">{len(catalog["apps"])}</strong> 项 · {available_count} 项可下载</span>
+    </div>
+    <div class="view-tabs" role="group" aria-label="排序方式">
+      <button type="button" class="seg-btn active" data-sort="default" aria-pressed="true">默认分组</button>
+      <button type="button" class="seg-btn" data-sort="recent" aria-pressed="false">最近更新</button>
+      <button type="button" class="seg-btn" data-sort="popular" aria-pressed="false">最多下载</button>
+      <button type="button" class="seg-btn" data-sort="release" aria-pressed="false">最新发布</button>
+      <span class="sort-hint muted" id="sort-hint">按应用类型分组展示</span>
+    </div>
+    <div class="category-filters" role="group" aria-label="分类筛选">
+      <button type="button" class="chip-btn active" data-category-filter="all" aria-pressed="true">全部</button>
+      {''.join(category_chips)}
+    </div>
   </div>
-  <div class="toolbar">
-    <input id="app-search" type="search" placeholder="搜索应用、包名或介绍…" aria-label="搜索应用">
-    <span class="muted">共 <strong id="app-count">{len(catalog["apps"])}</strong> 项 · {available_count} 项可下载</span>
+  <div class="grid" id="app-grid">{''.join(blocks)}
   </div>
-  {''.join(groups)}
 
   <section class="guide" id="install-guide">
     <h2>本地安装与运行指南</h2>
@@ -951,6 +1228,10 @@ def render_index(catalog):
       <details>
         <summary>AtomGit 下载和 GitHub 镜像有什么区别？</summary>
         <p>两者内容一致。AtomGit 直接提供可双击安装的 <code>.app</code>；GitHub Release 不允许直接上传 <code>.app</code> 扩展名，因此镜像提供 <code>-app.tar.xz</code> 压缩包，解压后双击其中的 <code>.app</code> 即可。</p>
+      </details>
+      <details>
+        <summary>「最近更新」「最多下载」「最新发布」是怎么排序的？</summary>
+        <p>「最近更新」按当前安装包最近一次更新或重新打包的时间排序；「最新发布」按当前版本首次发布的时间排序，同一版本的重打包不会改变它的版本发布时间；「最多下载」按本站累计下载点击次数排序，次数相同时优先显示最近更新的应用。排序可以叠加分类筛选与关键词搜索；切到排序视图时不展示暂无安装包的条目。</p>
       </details>
 {_download_faq_html()}
       <details>
@@ -1080,7 +1361,8 @@ def render_detail(app, catalog):
         <dt>安装包</dt><dd class="mono">{esc(app.get("file") or "")}</dd>
         {github_row}
         <dt>大小</dt><dd>{esc(format_size(app.get("size")))}</dd>
-        <dt>发布时间</dt><dd>{esc((app.get("published_at") or "")[:10])}</dd>
+        <dt>版本首次发布</dt><dd>{esc((app.get("version_published_at") or app.get("published_at") or "")[:10])}</dd>
+        <dt>最近更新</dt><dd>{esc((app.get("published_at") or "")[:10])}</dd>
         <dt>Bundle ID</dt><dd class="mono">{esc(app.get("bundle_id") or "")}</dd>
       </dl>
       <div class="hash-row">
