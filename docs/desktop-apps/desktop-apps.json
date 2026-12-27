@@ -365,6 +365,24 @@
       "icon_source_url": "https://github.com/zed-industries/zed/blob/51241d4560e98778bbf56a645655652b45993e96/crates/zed/resources/app-icon.png",
       "icon_terms": "Zed 官方应用图标（未修改；商标归 Zed Industries，按官方品牌指南作社区移植标识）",
       "icon_terms_url": "https://zed.dev/brand"
+    },
+    {
+      "formula": "chromium-desktop",
+      "title": "Chromium（社区移植）",
+      "category": "oss",
+      "description": "基于开源 Chromium 158 及社区 HarmonyOS 桌面移植构建的非官方浏览器，内置本机回环 CDP 远程调试接口（127.0.0.1:9222），支持 Playwright 自动化接入。",
+      "homepage": "https://github.com/nimmi114514/chromium-desktop-ohos",
+      "homepage_label": "上游移植仓库",
+      "features": [
+        "Chromium 158 桌面多窗口/多标签浏览器",
+        "本机回环 CDP（127.0.0.1:9222），支持官方 Playwright connectOverCDP 与 launch 桥接",
+        "Developer ID 侧载 .app 或经 brew + ohos-app 安装"
+      ],
+      "install_note": "非官方社区移植构建。Developer ID 侧载 .app 直接安装；bottle 版本经 ohos-app 安装，启用 JIT/WASM 等 ACL 能力需使用带相应权限的签名 profile 并选择 acl variant。",
+      "license": "BSD-3-Clause（详见上游仓库许可条款）",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/assets/chromium-desktop/icon.svg",
+      "icon_terms": "社区移植原创绘制图标（非 Google/Chromium 官方 Logo；Chromium 名称与商标归 Google LLC）",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     }
   ]
 }
