@@ -4,6 +4,7 @@ class ChromiumDesktop < Formula
   url "https://github.com/nimmi114514/chromium-desktop-ohos/archive/refs/tags/v1.1.3.tar.gz"
   sha256 "96725c5992a1b68d03f6d07bae170e992e9c8ae9b328400a5763e852e5a866ca"
   license "BSD-3-Clause"
+  revision 1
 
   livecheck do
     url :stable
@@ -164,6 +165,10 @@ class ChromiumDesktop < Formula
       export NODE_OPTIONS="--require #{opt_pkgshare}/playwright/pw-ohos-shim.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}"
       export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
       export PW_OHOS_BUNDLE_ID="${PW_OHOS_BUNDLE_ID:-com.social4hyq.chromium}"
+      if [ "${1:-}" = "node" ]; then
+        shift
+        exec "#{formula_opt_bin("node")}/node" "$@"
+      fi
       if [ -x ./node_modules/.bin/playwright ]; then
         exec ./node_modules/.bin/playwright "$@"
       fi
@@ -222,9 +227,17 @@ class ChromiumDesktop < Formula
           --alias <alias> --store-password-ref env:<VAR> --bundle-id com.social4hyq.chromium
         ohos-app install chromium-desktop --signing-profile chromium-desktop --variant acl
 
-      Playwright (in your project after npm install -D playwright):
-        chromium-pw-setup          # writes launch shims for installed Playwright
-        chromium-pw test           # runs upstream playwright with the OHOS env shim
+      Playwright (official npm playwright / @playwright/test, unmodified):
+        cd your-project && npm install -D playwright @playwright/test
+        chromium-pw-setup                  # install launch shims for this Playwright's revisions
+        chromium-pw test                   # run @playwright/test via upstream CLI
+        chromium-pw screenshot <url> out.png
+        chromium-pw node script.js         # run a library script using chromium.launch()
+      For plain "node script.js" or IDE terminals, source the env shim first:
+        source ~/.config/chromium-desktop/pw-env.sh
+
+      chromium.launch() and the test runner use the pipe bridge (with downloads
+      relayed over CDP); connectOverCDP("http://127.0.0.1:9222") also works directly.
     EOS
   end
 
@@ -304,9 +317,25 @@ class ChromiumDesktop < Formula
     shell_stub = registry_dir/"chromium_headless_shell-2222/chrome-headless-shell-linux-arm64/chrome-headless-shell"
     assert_predicate chrome_stub, :executable?
     assert_predicate shell_stub, :executable?
-    assert_includes chrome_stub.read, (pkgshare/"playwright/pw-pipe-bridge.cjs").to_s
+    assert_includes chrome_stub.read, (opt_pkgshare/"playwright/pw-pipe-bridge.cjs").to_s
     assert_path_exists registry_dir/"ffmpeg-3333/ffmpeg-linux"
-    assert_includes env_file.read, (pkgshare/"playwright/pw-ohos-shim.cjs").to_s
+    assert_includes env_file.read, (opt_pkgshare/"playwright/pw-ohos-shim.cjs").to_s
+    assert_equal "linux", shell_output("#{bin}/chromium-pw node -p process.platform").strip
+
+    auto_proj = testpath/"auto-proj"
+    (auto_proj/"node_modules/playwright-core").mkpath
+    (auto_proj/"node_modules/playwright-core/browsers.json").write fixture_browsers.read
+    (auto_proj/"sub/dir").mkpath
+    auto_registry = testpath/"auto-registry"
+    auto_env = testpath/"auto-env.sh"
+    ENV["PLAYWRIGHT_BROWSERS_PATH"] = auto_registry.to_s
+    ENV["PW_OHOS_FFMPEG_BIN"] = fake_ffmpeg.to_s
+    cd auto_proj/"sub/dir" do
+      system bin/"chromium-pw-setup", "--env-out", auto_env.to_s
+    end
+    ENV.delete("PLAYWRIGHT_BROWSERS_PATH")
+    ENV.delete("PW_OHOS_FFMPEG_BIN")
+    assert_predicate auto_registry/"chromium-1111/chrome-linux-arm64/chrome", :executable?
 
     fake_pw_dir = testpath/"pw-bin"
     fake_pw_dir.mkpath
