@@ -1,12 +1,13 @@
 --- a/src/render/xcomponent.rs
 +++ b/src/render/xcomponent.rs
-@@ -533,34 +533,23 @@
+@@ -533,34 +533,28 @@
      match app.keyboard_input_delivery() {
          #[cfg(feature = "keyboard")]
          KeyboardInputDelivery::ArkUi => {
 +            // Consume physical keys before IME dispatch and forward them to the
-+            // application queue directly. Otherwise Chinese IME composition turns
-+            // letters into preedit and consumes Enter to commit candidates.
++            // application queue directly. Note ArkUI's C OnKeyPreIme bridge reads
++            // keyEvent.isConsumed/stopPropagation (not returnNumberValue), so set
++            // them via OH_ArkUI_KeyEvent_SetConsumed/StopPropagation explicitly.
 +            log::info!("OHOS pre-IME key delivery: hardware keys consumed before IME");
              let pre_ime_app = app.clone();
              let pre_ime_owner = render_owner.clone();
@@ -21,6 +22,10 @@
 +                            &pre_ime_app,
 +                            InputEvent::ArkUi(ArkUiInputEvent::Key(data)),
 +                        );
++                        if let Some(input) = event.key_event() {
++                            input.set_consumed(true);
++                            input.stop_propagation(true);
++                        }
 +                        return Some(true);
                      }
                  }
