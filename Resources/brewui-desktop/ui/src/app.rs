@@ -287,6 +287,8 @@ pub struct BrewUi {
     pub desktop_selected: String,
     pub desktop_query: String,
     pub desktop_scope: usize,
+    pub desktop_category: usize,
+    pub desktop_sort: usize,
     pub pending_desktop_uninstall: String,
     pub desktop_diagnosis: String,
     pub desktop_diagnosis_target: String,
@@ -457,6 +459,8 @@ impl BrewUi {
             desktop_selected: String::new(),
             desktop_query: String::new(),
             desktop_scope: 0,
+            desktop_category: 0,
+            desktop_sort: 0,
             pending_desktop_uninstall: String::new(),
             desktop_diagnosis: String::new(),
             desktop_diagnosis_target: String::new(),
@@ -2849,7 +2853,36 @@ impl BrewUi {
     }
 
     pub fn filtered_desktop(&self) -> Vec<DesktopApp> {
-        filtered_desktop_apps(&self.desktop_apps, &self.desktop_query, self.desktop_scope)
+        filtered_desktop_apps(
+            &self.desktop_apps,
+            &self.desktop_query,
+            self.desktop_scope,
+            self.desktop_category,
+            self.desktop_sort,
+        )
+    }
+
+    pub fn open_sideload_download(
+        &mut self,
+        id: &str,
+        url: &str,
+        source: &'static str,
+        cx: &mut Context<BrewUi>,
+    ) {
+        let report = self
+            .desktop_apps
+            .iter_mut()
+            .find(|app| app.id == id)
+            .and_then(|app| app.sideload.as_mut())
+            .map(|sideload| {
+                sideload.download_count = Some(sideload.download_count.unwrap_or(0) + 1);
+                (sideload.formula.clone(), sideload.version.clone())
+            });
+        if let Some((formula, version)) = report {
+            host::report_sideload_download(formula, version, source);
+        }
+        cx.open_url(url);
+        cx.notify();
     }
 
     pub fn filtered_discover(&self) -> Vec<CataloguePackage> {

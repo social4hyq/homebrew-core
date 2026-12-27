@@ -2,6 +2,7 @@
 //! Host bridge client and data parsing for the GPUI interface.
 
 pub use crate::desktop::{DesktopApp, DesktopState, SideloadApp};
+use crate::desktop::apply_download_counts;
 use crate::links;
 use crate::proxy::{self, SystemProxy};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const HOST_ADDR: &str = "127.0.0.1:19877";
 const DESKTOP_SIDELOAD_SITE: &str = "https://hybrora.com/hmapp/";
 const DESKTOP_SIDELOAD_INDEX_URL: &str = "https://hybrora.com/hmapp/index.json";
+const DESKTOP_SIDELOAD_STATS_URL: &str = "https://harmonybrew-dl.pages.dev/stats.json";
+const DESKTOP_SIDELOAD_HIT_URL: &str = "https://harmonybrew-dl.pages.dev/hit";
 const DESKTOP_SIDELOAD_CACHE_AGE: Duration = Duration::from_secs(10 * 60);
 const FALLBACK_HOME: &str = "/storage/Users/currentUser";
 const SANDBOX_FILES: &str = "/data/storage/el2/base/haps/entry/files";
@@ -1072,6 +1075,22 @@ pub fn parse_sideload_catalogue(json: &str) -> Result<Vec<SideloadApp>, String> 
             },
             detail_url: resolve_sideload_url(&str_of(item, "detail_url")),
             published_at: str_of(item, "published_at"),
+            version_published_at: {
+                let version_published_at = str_of(item, "version_published_at");
+                if version_published_at.is_empty() {
+                    str_of(item, "published_at")
+                } else {
+                    version_published_at
+                }
+            },
+            download_count: item
+                .get("download_count")
+                .and_then(Value::as_u64)
+                .or_else(|| {
+                    item.get("download_count")
+                        .and_then(Value::as_str)
+                        .and_then(|text| text.parse().ok())
+                }),
             category: str_of(item, "category"),
             compat: str_of(item, "compat"),
             install_note: str_of(item, "install_note"),
@@ -1094,14 +1113,14 @@ fn read_cached_sideload_catalogue(cache_file: &Path) -> Option<CachedSideloadCat
     serde_json::from_str(&raw).ok()
 }
 
-fn fetch_sideload_catalogue(env: &HostEnv) -> Result<String, String> {
+fn fetch_sideload_json(env: &HostEnv, url: &str, max_time_secs: u32) -> Result<String, String> {
     let mut cmd = Command::new("/usr/bin/curl");
     cmd.args([
         "-fsSL",
         "--connect-timeout",
         "8",
         "--max-time",
-        "25",
+        &max_time_secs.to_string(),
         "--max-filesize",
         "2097152",
         "-H",
@@ -1109,7 +1128,7 @@ fn fetch_sideload_catalogue(env: &HostEnv) -> Result<String, String> {
     ]);
     let ca_args = proxy::curl_ca_args(available_ca_bundle(&env.ca_cert_file).as_deref());
     cmd.args(&ca_args);
-    cmd.arg(DESKTOP_SIDELOAD_INDEX_URL);
+    cmd.arg(url);
     apply_proxy_env(&mut cmd, &system_proxy_environment(env));
     let output = cmd.output().map_err(|e| format!("无法启动 curl：{e}"))?;
     if !output.status.success() {
@@ -1122,6 +1141,30 @@ fn fetch_sideload_catalogue(env: &HostEnv) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|error| format!("侧载应用目录编码无效：{error}"))
 }
 
+fn parse_download_stats(json: &str) -> HashMap<String, u64> {
+    let mut counts = HashMap::new();
+    if let Ok(value) = serde_json::from_str::<Value>(json)
+        && let Some(apps) = value.get("apps").and_then(Value::as_object)
+    {
+        for (name, entry) in apps {
+            if let Some(total) = entry.get("total").and_then(Value::as_u64) {
+                counts.insert(name.clone(), total);
+            }
+        }
+    }
+    counts
+}
+
+fn with_live_download_stats(env: &HostEnv, mut apps: Vec<SideloadApp>) -> Vec<SideloadApp> {
+    if let Ok(raw) = fetch_sideload_json(env, DESKTOP_SIDELOAD_STATS_URL, 8) {
+        let counts = parse_download_stats(&raw);
+        if !counts.is_empty() {
+            apply_download_counts(&mut apps, &counts);
+        }
+    }
+    apps
+}
+
 pub fn load_sideload_catalogue(env: &HostEnv, refresh: bool) -> Result<Vec<SideloadApp>, String> {
     let cache_file = env.cache_dir.join("brewui-gpui-desktop-sideload-v1.json");
     let cached = read_cached_sideload_catalogue(&cache_file);
@@ -1131,9 +1174,9 @@ pub fn load_sideload_catalogue(env: &HostEnv, refresh: bool) -> Result<Vec<Sidel
             < DESKTOP_SIDELOAD_CACHE_AGE.as_millis() as u64
         && let Ok(apps) = parse_sideload_catalogue(&cached.raw)
     {
-        return Ok(apps);
+        return Ok(with_live_download_stats(env, apps));
     }
-    match fetch_sideload_catalogue(env) {
+    match fetch_sideload_json(env, DESKTOP_SIDELOAD_INDEX_URL, 25) {
         Ok(raw) => {
             let apps = parse_sideload_catalogue(&raw)?;
             let snapshot = CachedSideloadCatalogue {
@@ -1143,12 +1186,50 @@ pub fn load_sideload_catalogue(env: &HostEnv, refresh: bool) -> Result<Vec<Sidel
             if let Ok(serialized) = serde_json::to_string(&snapshot) {
                 let _ = fs::write(&cache_file, serialized);
             }
-            Ok(apps)
+            Ok(with_live_download_stats(env, apps))
         }
         Err(error) => cached
             .and_then(|cached| parse_sideload_catalogue(&cached.raw).ok())
+            .map(|apps| with_live_download_stats(env, apps))
             .ok_or(error),
     }
+}
+
+pub fn report_sideload_download(formula: String, version: String, source: &'static str) {
+    if formula.is_empty() || version.is_empty() {
+        return;
+    }
+    thread::spawn(move || {
+        let payload = serde_json::json!({
+            "app": formula,
+            "v": version,
+            "src": source,
+        })
+        .to_string();
+        let mut cmd = Command::new("/usr/bin/curl");
+        cmd.args([
+            "-fsS",
+            "--connect-timeout",
+            "5",
+            "--max-time",
+            "10",
+            "-A",
+            "BrewUI-Sideload/0.4",
+            "-H",
+            "Content-Type: text/plain;charset=UTF-8",
+            "-X",
+            "POST",
+            "--data-binary",
+            &payload,
+            DESKTOP_SIDELOAD_HIT_URL,
+        ]);
+        if let Ok(env) = HostEnv::load() {
+            let ca_args = proxy::curl_ca_args(available_ca_bundle(&env.ca_cert_file).as_deref());
+            cmd.args(&ca_args);
+            apply_proxy_env(&mut cmd, &system_proxy_environment(&env));
+        }
+        let _ = cmd.output();
+    });
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1747,6 +1828,8 @@ mod tests {
               "atomgit_url": "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r45/brewui-desktop-0.4.0.app",
               "github_url": "https://github.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0/brewui-desktop-0.4.0-app.tar.xz",
               "published_at": "2026-12-23T16:06:23Z",
+              "version_published_at": "2026-12-12T06:37:09Z",
+              "download_count": 42,
               "features": ["Homebrew GUI", "Desktop apps"]
             }
           ]
@@ -1759,6 +1842,9 @@ mod tests {
         assert_eq!(app.name, "BrewUI");
         assert_eq!(app.version_code, 4004);
         assert_eq!(app.size, 9_674_396);
+        assert_eq!(app.published_at, "2026-12-23T16:06:23Z");
+        assert_eq!(app.version_published_at, "2026-12-12T06:37:09Z");
+        assert_eq!(app.download_count, Some(42));
         assert_eq!(
             app.detail_url,
             "https://hybrora.com/hmapp/apps/brewui-desktop.html"
@@ -1772,5 +1858,27 @@ mod tests {
     fn sideload_catalogue_rejects_unknown_schema() {
         assert!(parse_sideload_catalogue(r#"{"schema_version":2,"apps":[]}"#).is_err());
         assert!(parse_sideload_catalogue("not json").is_err());
+    }
+
+    #[test]
+    fn sideload_catalogue_falls_back_version_date_and_reads_optional_counts() {
+        let raw = r#"{
+          "schema_version": 1,
+          "apps": [
+            {
+              "formula": "demo-desktop",
+              "published_at": "2026-12-23T16:06:23Z"
+            }
+          ]
+        }"#;
+        let apps = parse_sideload_catalogue(raw).unwrap();
+        assert_eq!(apps[0].version_published_at, "2026-12-23T16:06:23Z");
+        assert_eq!(apps[0].download_count, None);
+        let counts = parse_download_stats(
+            r#"{"apps":{"demo-desktop":{"total":17,"atomgit":15,"github":2},"zero":{"total":0}}}"#,
+        );
+        assert_eq!(counts.get("demo-desktop"), Some(&17));
+        assert_eq!(counts.get("zero"), Some(&0));
+        assert!(parse_download_stats("not json").is_empty());
     }
 }

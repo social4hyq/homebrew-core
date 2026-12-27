@@ -13,6 +13,8 @@ pub struct SideloadApp {
     pub mirror_url: String,
     pub detail_url: String,
     pub published_at: String,
+    pub version_published_at: String,
+    pub download_count: Option<u64>,
     pub category: String,
     pub compat: String,
     pub install_note: String,
@@ -408,8 +410,83 @@ pub fn next_desktop_steps(
     (success && !steps.is_empty()).then_some(steps)
 }
 
-pub fn filtered_desktop_apps(apps: &[DesktopApp], query: &str, scope: usize) -> Vec<DesktopApp> {
+pub fn apply_download_counts(
+    apps: &mut [SideloadApp],
+    counts: &std::collections::HashMap<String, u64>,
+) {
+    for app in apps.iter_mut() {
+        if let Some(count) = counts.get(&app.formula) {
+            app.download_count = Some(*count);
+        }
+    }
+}
+
+fn sideload_published(app: &DesktopApp) -> &str {
+    app.sideload
+        .as_ref()
+        .map_or("", |sideload| sideload.published_at.as_str())
+}
+
+fn sideload_version_published(app: &DesktopApp) -> &str {
+    app.sideload.as_ref().map_or("", |sideload| {
+        if sideload.version_published_at.is_empty() {
+            sideload.published_at.as_str()
+        } else {
+            sideload.version_published_at.as_str()
+        }
+    })
+}
+
+fn desktop_name_order(left: &DesktopApp, right: &DesktopApp) -> std::cmp::Ordering {
+    left.name
+        .to_lowercase()
+        .cmp(&right.name.to_lowercase())
+        .then_with(|| left.id.cmp(&right.id))
+}
+
+pub fn compare_desktop_apps(
+    left: &DesktopApp,
+    right: &DesktopApp,
+    sort: usize,
+) -> std::cmp::Ordering {
+    match sort {
+        1 => sideload_published(right)
+            .cmp(sideload_published(left))
+            .then_with(|| desktop_name_order(left, right)),
+        2 => right
+            .sideload
+            .as_ref()
+            .and_then(|sideload| sideload.download_count)
+            .cmp(
+                &left
+                    .sideload
+                    .as_ref()
+                    .and_then(|sideload| sideload.download_count),
+            )
+            .then_with(|| sideload_published(right).cmp(sideload_published(left)))
+            .then_with(|| desktop_name_order(left, right)),
+        3 => sideload_version_published(right)
+            .cmp(sideload_version_published(left))
+            .then_with(|| sideload_published(right).cmp(sideload_published(left)))
+            .then_with(|| desktop_name_order(left, right)),
+        _ => desktop_name_order(left, right),
+    }
+}
+
+pub fn filtered_desktop_apps(
+    apps: &[DesktopApp],
+    query: &str,
+    scope: usize,
+    category: usize,
+    sort: usize,
+) -> Vec<DesktopApp> {
     let query = query.trim().to_lowercase();
+    let category_key = match category {
+        1 => "self",
+        2 => "oss",
+        3 => "compat",
+        _ => "",
+    };
     let mut filtered: Vec<DesktopApp> = apps
         .iter()
         .filter(|app| {
@@ -419,7 +496,13 @@ pub fn filtered_desktop_apps(apps: &[DesktopApp], query: &str, scope: usize) -> 
                 3 => app.has_update(),
                 _ => true,
             };
+            let category_matches = category_key.is_empty()
+                || app
+                    .sideload
+                    .as_ref()
+                    .is_some_and(|sideload| sideload.category == category_key);
             scope_matches
+                && category_matches
                 && (query.is_empty()
                     || app.name.to_lowercase().contains(&query)
                     || app.id.to_lowercase().contains(&query)
@@ -429,7 +512,7 @@ pub fn filtered_desktop_apps(apps: &[DesktopApp], query: &str, scope: usize) -> 
         })
         .cloned()
         .collect();
-    filtered.sort_by(|left, right| left.name.cmp(&right.name));
+    filtered.sort_by(|left, right| compare_desktop_apps(left, right, sort));
     filtered
 }
 
@@ -661,11 +744,11 @@ mod tests {
         outdated.formula_outdated = true;
         outdated.installed = Some(true);
         let apps = vec![available, delivered, installed, outdated];
-        assert_eq!(filtered_desktop_apps(&apps, "", 0).len(), 4);
-        assert_eq!(filtered_desktop_apps(&apps, "", 1).len(), 2);
-        assert_eq!(filtered_desktop_apps(&apps, "", 2).len(), 2);
-        assert_eq!(filtered_desktop_apps(&apps, "", 3).len(), 1);
-        let found = filtered_desktop_apps(&apps, "editor", 0);
+        assert_eq!(filtered_desktop_apps(&apps, "", 0, 0, 0).len(), 4);
+        assert_eq!(filtered_desktop_apps(&apps, "", 1, 0, 0).len(), 2);
+        assert_eq!(filtered_desktop_apps(&apps, "", 2, 0, 0).len(), 2);
+        assert_eq!(filtered_desktop_apps(&apps, "", 3, 0, 0).len(), 1);
+        let found = filtered_desktop_apps(&apps, "editor", 0, 0, 0);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "available-desktop");
     }
@@ -736,5 +819,152 @@ mod tests {
         assert_eq!(merged[0].name, "BrewUI");
         assert_eq!(merged[0].primary_action(), None);
         assert!(merged[0].complete_uninstall_steps().is_empty());
+    }
+
+    fn catalogued(
+        formula: &str,
+        published_at: &str,
+        version_published_at: &str,
+        download_count: Option<u64>,
+        category: &str,
+    ) -> DesktopApp {
+        let mut desktop = app(&format!("social4hyq/core/{formula}"));
+        desktop.name = formula.to_string();
+        desktop.sideload = Some(SideloadApp {
+            available: true,
+            formula: formula.to_string(),
+            published_at: published_at.to_string(),
+            version_published_at: version_published_at.to_string(),
+            download_count,
+            category: category.to_string(),
+            ..SideloadApp::default()
+        });
+        desktop
+    }
+
+    fn names(apps: &[DesktopApp]) -> Vec<&str> {
+        apps.iter().map(|app| app.name.as_str()).collect()
+    }
+
+    #[test]
+    fn sideload_sorts_match_hmapp_ordering_semantics() {
+        let apps = vec![
+            catalogued(
+                "repackaged",
+                "2026-12-26T02:00:00Z",
+                "2026-12-12T06:00:00Z",
+                Some(5),
+                "oss",
+            ),
+            catalogued(
+                "brand-new",
+                "2026-12-27T02:00:00Z",
+                "2026-12-27T01:00:00Z",
+                Some(2),
+                "self",
+            ),
+            catalogued(
+                "popular",
+                "2026-12-20T02:00:00Z",
+                "2026-12-01T06:00:00Z",
+                Some(30),
+                "compat",
+            ),
+            app("social4hyq/core/local-only"),
+        ];
+        assert_eq!(
+            names(&filtered_desktop_apps(&apps, "", 0, 0, 1)),
+            vec!["brand-new", "repackaged", "popular", "local-only"]
+        );
+        assert_eq!(
+            names(&filtered_desktop_apps(&apps, "", 0, 0, 2)),
+            vec!["popular", "repackaged", "brand-new", "local-only"]
+        );
+        assert_eq!(
+            names(&filtered_desktop_apps(&apps, "", 0, 0, 3)),
+            vec!["brand-new", "repackaged", "popular", "local-only"]
+        );
+        assert_eq!(
+            names(&filtered_desktop_apps(&apps, "", 0, 0, 0)),
+            vec!["brand-new", "local-only", "popular", "repackaged"]
+        );
+    }
+
+    #[test]
+    fn popular_ties_break_by_update_and_unknown_counts_stay_last() {
+        let apps = vec![
+            catalogued(
+                "older-high",
+                "2026-12-20T00:00:00Z",
+                "2026-12-20T00:00:00Z",
+                Some(10),
+                "oss",
+            ),
+            catalogued(
+                "newer-high",
+                "2026-12-25T00:00:00Z",
+                "2026-12-25T00:00:00Z",
+                Some(10),
+                "oss",
+            ),
+            catalogued(
+                "zero-count",
+                "2026-12-26T00:00:00Z",
+                "2026-12-26T00:00:00Z",
+                Some(0),
+                "oss",
+            ),
+            catalogued(
+                "uncounted",
+                "2026-12-27T00:00:00Z",
+                "2026-12-27T00:00:00Z",
+                None,
+                "oss",
+            ),
+        ];
+        assert_eq!(
+            names(&filtered_desktop_apps(&apps, "", 0, 0, 2)),
+            vec!["newer-high", "older-high", "zero-count", "uncounted"]
+        );
+    }
+
+    #[test]
+    fn download_stats_override_counts_and_category_combines_with_scope_and_search() {
+        let mut first = catalogued(
+            "alpha-desktop",
+            "2026-12-27T00:00:00Z",
+            "2026-12-20T00:00:00Z",
+            Some(3),
+            "self",
+        );
+        first.formula_installed = true;
+        first.installed = Some(true);
+        first.formula_outdated = true;
+        first.desc = "Editor".into();
+        let mut second = catalogued(
+            "beta-desktop",
+            "2026-12-26T00:00:00Z",
+            "2026-12-26T00:00:00Z",
+            Some(3),
+            "oss",
+        );
+        second.formula_installed = true;
+        second.installed = Some(true);
+        second.desc = "Editor".into();
+        let mut apps = vec![first, second];
+        let mut counts = std::collections::HashMap::new();
+        counts.insert("alpha-desktop".to_string(), 42);
+        apps[0].sideload.as_mut().unwrap().download_count = Some(42);
+        let mut sideloads: Vec<SideloadApp> =
+            apps.iter().filter_map(|app| app.sideload.clone()).collect();
+        apply_download_counts(&mut sideloads, &counts);
+        assert_eq!(sideloads[0].download_count, Some(42));
+        assert_eq!(sideloads[1].download_count, Some(3));
+        assert_eq!(
+            names(&filtered_desktop_apps(&apps, "editor", 3, 1, 0)),
+            vec!["alpha-desktop"]
+        );
+        assert!(filtered_desktop_apps(&apps, "editor", 3, 2, 0).is_empty());
+        assert!(filtered_desktop_apps(&apps, "editor", 3, 3, 0).is_empty());
     }
 }
