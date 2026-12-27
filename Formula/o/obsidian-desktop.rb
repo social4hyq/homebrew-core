@@ -1,16 +1,15 @@
 class ObsidianDesktop < Formula
   desc "Hybrora OBN compatibility shell for user-imported Obsidian"
   homepage "https://obsidian.md"
-  url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian-1.15.1.asar.gz"
-  sha256 "3f6808c14204063349d5a7a59b9f2f637958063fa85eeebe767e13e06d314c0f"
+  url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/obsidian-1.16.2.asar.gz"
+  sha256 "f0e41f71c74476dee38cd2f10cdf9b69b27e2c2482885007acd9cb8f749aa7f0"
   # Obsidian is proprietary; the HAP also bundles the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 45
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r49"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "848ba6b4a3d729ca24dfec69a84aa7690f0ac6eff925652e04fbe540dd49f985"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.16.2-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5f639b00737b90b1f9375bb71dbeed83f7290b1604b4d1924147e28b66608e56"
   end
 
   depends_on "gnu-tar" => :build
