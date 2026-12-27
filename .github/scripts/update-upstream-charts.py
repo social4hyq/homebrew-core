@@ -2,7 +2,7 @@
 """Regenerate README's upstream migration and tap PR statistics SVG charts.
 
 Inputs:
-- README.md's official-core migration table (rows marked with checkmark and
+- docs/upstream-migration.md's official-core migration table (rows marked with checkmark and
   packages/#formula/<name> links plus their primary MR links).
 - GitCode PR metadata for those primary MRs (migration timeline dates).
 - GitHub closed/merged PRs of social4hyq/homebrew-core plus git file history
@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-README_PATH = ROOT / "README.md"
+UPSTREAM_DOC_PATH = ROOT / "docs/upstream-migration.md"
 IMAGES_DIR = ROOT / "docs/images"
 GITHUB_REPO = "social4hyq/homebrew-core"
 GITEE_PR_URL = "https://gitcode.com/api/v5/repos/Harmonybrew/homebrew-core/pulls"
@@ -369,7 +369,7 @@ def render_tap_stats_svg(palette, cur_items, mig_items):
 
 
 def main():
-    text = README_PATH.read_text(encoding="utf-8")
+    text = UPSTREAM_DOC_PATH.read_text(encoding="utf-8")
     mig_rows = parse_migration_rows(text)
     mr_numbers = [mr for _, mr in mig_rows]
     mr_dates = fetch_primary_mr_dates(mr_numbers)
