@@ -5,11 +5,11 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 41
+  revision 42
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r44"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ac4546549005b43fbe813f8ceff99878cf722d77beb0f1efdfef7448fc82500f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r45"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef1b450294bc22e2856453fe2a0b6a811a20ecf8d439a98922e3454139f3d1a4"
   end
 
   depends_on "cmake" => :build
@@ -40,6 +40,11 @@ class WarpDesktop < Formula
   resource "winit-ohos" do
     url "https://static.crates.io/crates/winit-ohos/winit-ohos-0.31.0-beta.5.crate"
     sha256 "3ffe86822b3d7e7dcd6255a2a5de99dcdff3064690964cde3b78c87141438f9b"
+  end
+
+  resource "openharmony-ability" do
+    url "https://static.crates.io/crates/openharmony-ability/openharmony-ability-1.0.0-beta.6.crate"
+    sha256 "cb0081dff8bbb05e23d56bb0ad7e54a873887b4dc416ea3eb2d4720dc95c3dce"
   end
 
   patch do
@@ -149,6 +154,11 @@ class WarpDesktop < Formula
     resource("winit-ohos").stage do
       system "patch", "-p1", "-i", tap_root/"Patches/warp-desktop/0004-winit-ohos-window-drag.patch"
       cp_r ".", buildpath/"vendor/winit-ohos"
+    end
+    resource("openharmony-ability").stage do
+      system "patch", "-p1", "-i",
+             tap_root/"Patches/warp-desktop/0006-openharmony-ability-key-timeout.patch"
+      cp_r ".", buildpath/"vendor/openharmony-ability"
     end
     resource("bert-tiny-v3").stage do
       cp "bert_tiny_v3.onnx", buildpath/"crates/input_classifier/models/onnx/bert_tiny_v3.onnx"
@@ -444,6 +454,7 @@ class WarpDesktop < Formula
     assert_includes library.force_encoding(Encoding::BINARY), "warp-oss.log.diagnostics"
     assert_includes library.force_encoding(Encoding::BINARY),
                     "OHOS IME app key consumption enabled"
+    assert_includes library.force_encoding(Encoding::BINARY), "ime-key-resolve"
     refute_includes library.force_encoding(Encoding::BINARY),
                     "OHOS IME hardware key consumption disabled"
     assert_includes library.force_encoding(Encoding::BINARY), "OHOS Asset Store error"

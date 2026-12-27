@@ -1,0 +1,82 @@
+--- a/src/input/queue.rs
++++ b/src/input/queue.rs
+@@ -8,6 +8,9 @@
+     sync::{Arc, Mutex},
+ };
+ 
++#[cfg(any(feature = "keyboard", test))]
++const UNRESOLVED_KEY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(50);
++
+ #[derive(Clone)]
+ pub(crate) struct InputOwner {
+     name: String,
+@@ -101,7 +104,23 @@
+ 
+     #[cfg(any(feature = "keyboard", test))]
+     pub(crate) fn push_key(&self, owner: &InputOwner, value: T) -> Result<bool, &'static str> {
+-        self.push_with_kind(owner, value, InputKind::Key(Arc::new(AtomicU8::new(0))))
++        let disposition = Arc::new(AtomicU8::new(0));
++        let pending = disposition.clone();
++        let enqueued = self.push_with_kind(owner, value, InputKind::Key(disposition))?;
++        if enqueued {
++            let _ = std::thread::Builder::new()
++                .name("ime-key-resolve".to_owned())
++                .spawn(move || {
++                    std::thread::sleep(UNRESOLVED_KEY_TIMEOUT);
++                    if pending
++                        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
++                        .is_ok()
++                    {
++                        crate::waker::schedule_input_wakeup();
++                    }
++                });
++        }
++        Ok(enqueued)
+     }
+ 
+     fn push_with_kind(
+@@ -405,4 +424,26 @@
+         assert_eq!(input(queue.pop().unwrap()).1, "replacement edit");
+         assert!(queue.pop().unwrap().is_none());
+     }
++
++    #[test]
++    fn unresolved_key_falls_back_to_delivery_after_timeout() {
++        let queue = InputQueue::default();
++        let owner = queue.activate("main").unwrap();
++        queue.push_key(&owner, "enter").unwrap();
++        assert!(queue.pop().unwrap().is_none());
++        std::thread::sleep(std::time::Duration::from_millis(120));
++        assert_eq!(input(queue.pop().unwrap()), ("main".into(), "enter", Some(false)));
++        assert!(queue.pop().unwrap().is_none());
++    }
++
++    #[test]
++    fn ime_edit_before_timeout_keeps_key_consumed_without_duplicate() {
++        let queue = InputQueue::default();
++        let owner = queue.activate("main").unwrap();
++        queue.push_key(&owner, "a").unwrap();
++        queue.ime_edit(&owner).unwrap();
++        std::thread::sleep(std::time::Duration::from_millis(120));
++        assert_eq!(input(queue.pop().unwrap()), ("main".into(), "a", Some(true)));
++        assert!(queue.pop().unwrap().is_none());
++    }
+ }
+--- a/src/waker.rs
++++ b/src/waker.rs
+@@ -65,6 +65,15 @@
+     }
+ }
+ 
++pub(crate) fn schedule_input_wakeup() {
++    if let Ok(endpoint) = WAKER.read() {
++        if let Some(endpoint) = endpoint.as_ref() {
++            schedule(endpoint);
++        }
++    }
++}
++
++
+ #[derive(Clone, Default)]
+ pub struct OpenHarmonyWaker {
+     slot: Option<Arc<RwLock<Option<Arc<InputWake>>>>>,
