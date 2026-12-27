@@ -685,7 +685,7 @@ mod tests {
                 .into(),
             mirror_url: "https://github.com/social4hyq/homebrew-core/releases/download/demo.tar.xz"
                 .into(),
-            detail_url: "https://social4hyq.github.io/homebrew-core/apps/demo-desktop.html".into(),
+            detail_url: "https://hybrora.com/hmapp/apps/demo-desktop.html".into(),
             ..SideloadApp::default()
         }
     }

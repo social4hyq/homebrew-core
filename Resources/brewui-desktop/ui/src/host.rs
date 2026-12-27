@@ -16,8 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const HOST_ADDR: &str = "127.0.0.1:19877";
-const DESKTOP_SIDELOAD_SITE: &str = "https://social4hyq.github.io/homebrew-core/";
-const DESKTOP_SIDELOAD_INDEX_URL: &str = "https://social4hyq.github.io/homebrew-core/index.json";
+const DESKTOP_SIDELOAD_SITE: &str = "https://hybrora.com/hmapp/";
+const DESKTOP_SIDELOAD_INDEX_URL: &str = "https://hybrora.com/hmapp/index.json";
 const DESKTOP_SIDELOAD_CACHE_AGE: Duration = Duration::from_secs(10 * 60);
 const FALLBACK_HOME: &str = "/storage/Users/currentUser";
 const SANDBOX_FILES: &str = "/data/storage/el2/base/haps/entry/files";
@@ -1761,7 +1761,7 @@ mod tests {
         assert_eq!(app.size, 9_674_396);
         assert_eq!(
             app.detail_url,
-            "https://social4hyq.github.io/homebrew-core/apps/brewui-desktop.html"
+            "https://hybrora.com/hmapp/apps/brewui-desktop.html"
         );
         assert!(app.download_url.ends_with(".app"));
         assert!(app.mirror_url.ends_with(".tar.xz"));

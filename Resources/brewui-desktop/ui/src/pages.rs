@@ -1399,8 +1399,8 @@ impl BrewUi {
             .text_size(theme::scaled(10.0))
             .text_color(p.dim)
             .child(l10n::text(
-                "侧载通道从 social4hyq.github.io/homebrew-core 获取目录与下载链接；调试通道通过本地 Formula 和 ohos-app 部署设备。两个通道独立操作。",
-                "Sideload reads the catalogue and download links from social4hyq.github.io/homebrew-core; debug deploys via local Formula and ohos-app. The two channels operate independently.",
+                "侧载通道从 hybrora.com/hmapp 获取目录与下载链接；调试通道通过本地 Formula 和 ohos-app 部署设备。两个通道独立操作。",
+                "Sideload reads the catalogue and download links from hybrora.com/hmapp; debug deploys via local Formula and ohos-app. The two channels operate independently.",
             ));
         let mut column = div()
             .flex()
@@ -3519,9 +3519,9 @@ impl BrewUi {
         }
 
         let source = match (!app.tap.is_empty(), app.sideload.is_some()) {
-            (true, true) => format!("{} · social4hyq.github.io/homebrew-core", app.tap),
+            (true, true) => format!("{} · hybrora.com/hmapp", app.tap),
             (true, false) => app.tap.clone(),
-            (false, true) => "social4hyq.github.io/homebrew-core".to_string(),
+            (false, true) => "hybrora.com/hmapp".to_string(),
             (false, false) => "—".to_string(),
         };
         let mut info = div()
