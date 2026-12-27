@@ -209,14 +209,12 @@ pub(crate) fn is_ime_open() -> bool {
     IME_OPEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Queues a deferred assertion that the app handles hardware keys directly.
+/// Queues a deferred assertion of the app-side hardware key config flag.
 ///
-/// `OH_TextConfig_SetConsumeKeyEvents(true)` tells the system that the edit box
-/// consumes hardware keys itself so the IME framework skips them. Setting it to
-/// `false` routes letters and Enter through the IME instead, where Enter is
-/// swallowed without an IME enter callback or a key event reaching the window.
-/// Runs after winit's own IME attachment on window creation, focus gain and
-/// `Ime::Enabled`, re-attaching once so the text config callback applies `true`.
+/// `OH_TextConfig_SetConsumeKeyEvents(true)` marks the edit box as handling keys
+/// itself. This only updates the binding's in-memory configuration for winit's
+/// next attach; it never detaches or re-attaches behind winit's back because the
+/// C InputMethodController and proxy are shared per process.
 #[cfg(target_env = "ohos")]
 pub(crate) fn request_ime_key_consumption_fix(
     window_id: i64,
@@ -317,12 +315,6 @@ pub(crate) fn enable_ime_key_consumption(window_id: i64) -> bool {
         .with_ime_for(window_id, |ime| ime.set_consume_key_events(true))
         .is_err()
     {
-        return false;
-    }
-    if app.try_detach_ime_for(window_id).is_err() {
-        return false;
-    }
-    if app.try_attach_ime_for(window_id).is_err() {
         return false;
     }
     let mut state = IME_KEY_CONSUMPTION_FIX_STATE.lock();
