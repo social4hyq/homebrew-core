@@ -1,7 +1,7 @@
 diff --git a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1357,8 +1357,10 @@
+@@ -1368,8 +1368,10 @@
   "crossbeam-queue",
   "futures 0.3.34",
   "gpui",
@@ -12,21 +12,18 @@ diff --git a/Cargo.lock b/Cargo.lock
   "parking_lot",
   "rodio",
   "settings",
-@@ -10325,6 +10327,7 @@
-  "postage",
+@@ -10441,6 +10443,7 @@
   "rodio",
+  "screen_capture",
   "serde",
 + "serde_json",
   "serde_urlencoded",
   "settings",
   "simplelog",
-@@ -12259,6 +12262,19 @@
-  "tower-http 0.6.11",
-  "url",
-  "web-time",
-+]
-+
-+[[package]]
+@@ -12690,6 +12693,19 @@
+ ]
+ 
+ [[package]]
 +name = "ohos-audio-base-sys"
 +version = "0.1.0"
 +source = "git+https://github.com/ohos-rs/ohos-native-bindings.git?rev=b732254b974f5a0a85c58cd1c20744b3f32e81fd#b732254b974f5a0a85c58cd1c20744b3f32e81fd"
@@ -37,10 +34,13 @@ diff --git a/Cargo.lock b/Cargo.lock
 +source = "git+https://github.com/ohos-rs/ohos-native-bindings.git?rev=b732254b974f5a0a85c58cd1c20744b3f32e81fd#b732254b974f5a0a85c58cd1c20744b3f32e81fd"
 +dependencies = [
 + "ohos-audio-base-sys",
- ]
- 
- [[package]]
-@@ -18300,14 +18316,17 @@
++]
++
++[[package]]
+ name = "ollama"
+ version = "0.1.0"
+ dependencies = [
+@@ -18740,14 +18756,17 @@
   "log",
   "parking_lot",
   "percent-encoding",
@@ -58,15 +58,15 @@ diff --git a/Cargo.lock b/Cargo.lock
   "theme",
   "theme_settings",
   "thiserror 2.0.21",
-@@ -22808,6 +22827,7 @@
+@@ -23277,6 +23296,7 @@
+  "gpui_platform",
   "gpui_tokio",
   "hang_telemetry",
-  "http_client",
 + "http_client_tls",
   "image",
   "image_viewer",
   "input_latency_ui",
-@@ -22825,6 +22845,7 @@
+@@ -23294,6 +23314,7 @@
   "language_selector",
   "language_tools",
   "languages",

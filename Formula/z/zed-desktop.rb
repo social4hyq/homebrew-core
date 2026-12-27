@@ -1,11 +1,10 @@
 class ZedDesktop < Formula
   desc "High-performance multiplayer code editor, unsigned OHOS HAP"
   homepage "https://zed.dev"
-  url "https://github.com/zed-industries/zed/archive/3b41dc26161f439597e42a189131869c46775d8c.tar.gz"
-  version "1.33.0"
-  sha256 "0b2cc8c8edd8450d229f25804bd5f7c26043c41dd39985bad0af2f2798d825a7"
+  url "https://github.com/zed-industries/zed/archive/26894dd00047bf8ee8eeed0bfb555ea347054986.tar.gz"
+  version "1.34.0"
+  sha256 "d01cde41672afc89261b5c9e78de8b41206af134eaafac5a39e7c297fa9b8c15"
   license "GPL-3.0-or-later"
-  revision 6
 
   livecheck do
     url "https://github.com/zed-industries/zed.git"
@@ -31,8 +30,8 @@ class ZedDesktop < Formula
 
   # Zed 1.33+ extracted gpui crates into zed-industries/gpui; stage and patch it locally.
   resource "gpui" do
-    url "https://github.com/zed-industries/gpui/archive/72729192efec27c9f1072f5fba3c272dc38ee2fa.tar.gz"
-    sha256 "865b06745d9042cc6339edb96810d4816266a76bb463a63b9dc4c0c3807c0ec3"
+    url "https://github.com/zed-industries/gpui/archive/ae352876787d0f3ec39592b7ba8fc6186eb4700e.tar.gz"
+    sha256 "f1e9dfef401a2cbb7250370ea7b1cf4db72f6ec82c7d2f00e8ec3df1bdb94e3e"
 
     Dir[(patch_root/"Patches/zed-desktop/gpui/*.patch").to_s].each do |path|
       patch do

@@ -1,7 +1,7 @@
 diff --git a/zed-ohos/Cargo.toml b/zed-ohos/Cargo.toml
 new file mode 100644
-index 0000000..7afda66
 --- /dev/null
++++ b/zed-ohos/Cargo.toml
 @@ -0,0 +1,87 @@
 +[package]
 +name = "zed-ohos"
@@ -53,13 +53,13 @@ index 0000000..7afda66
 +
 +[patch."https://github.com/zed-industries/gpui"]
 +gpui = { path = "../vendor/gpui/crates/gpui" }
-+gpui_macros = { path = "../vendor/gpui/crates/gpui_macros" }
++gpui-macros = { path = "../vendor/gpui/crates/gpui_macros" }
 +gpui_platform = { path = "../vendor/gpui/crates/gpui_platform" }
 +gpui_shared_string = { path = "../vendor/gpui/crates/gpui_shared_string" }
 +gpui_util = { path = "../vendor/gpui/crates/gpui_util" }
-+http_client = { path = "../vendor/gpui/crates/http_client" }
-+refineable = { path = "../vendor/gpui/crates/refineable" }
-+sum_tree = { path = "../vendor/gpui/crates/sum_tree" }
++gpui_http_client = { path = "../vendor/gpui/crates/http_client" }
++gpui_refineable = { path = "../vendor/gpui/crates/refineable" }
++gpui_sum_tree = { path = "../vendor/gpui/crates/sum_tree" }
 +
 +[patch.crates-io]
 +# OHOS: Ability beta.5 consumes physical Enter without delivering it; use the
@@ -75,7 +75,7 @@ index 0000000..7afda66
 +# the git tree-sitter above; two instances of the crate would make grammar
 +# constants type-incompatible with `tree_sitter::Language`.
 +tree-sitter-language = { git = "https://github.com/tree-sitter/tree-sitter", rev = "80e2aa24464f4388d5436f9f13cd02bb46f0ff9c" }
-+async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "0b6d6713570af61806e1e5cb40e0f757cb93fd9d" }
++async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "38a7dba2fd347920788adf3d7b69e87b393af757" }
 +# Keep the waker identity fix until it is released: https://github.com/smol-rs/async-task/pull/108
 +async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
 +windows-capture = { git = "https://github.com/zed-industries/windows-capture.git", rev = "f0d6c1b6691db75461b732f6d5ff56eed002eeb9" }

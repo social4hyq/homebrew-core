@@ -1,0 +1,18 @@
+diff --git a/src/ohos.rs b/src/ohos.rs
+--- a/src/ohos.rs
++++ b/src/ohos.rs
+@@ -1,6 +1,5 @@
+ #[cfg(feature = "audio")]
+ mod audio;
+-mod capture_pixels;
+ mod clipboard;
+ mod credentials;
+ mod cursor_visibility;
+@@ -28,7 +27,6 @@
+ mod quad_pipeline;
+ mod raw_file_assets;
+ mod render_cache;
+-mod screen_capture;
+ #[cfg(feature = "native-input")]
+ mod scroll_input;
+ mod scroll_packet;

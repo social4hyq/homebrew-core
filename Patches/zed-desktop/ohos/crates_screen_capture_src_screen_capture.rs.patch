@@ -1,0 +1,73 @@
+diff --git a/crates/screen_capture/src/screen_capture.rs b/crates/screen_capture/src/screen_capture.rs
+--- a/crates/screen_capture/src/screen_capture.rs
++++ b/crates/screen_capture/src/screen_capture.rs
+@@ -2,8 +2,13 @@
+ 
+ #[cfg(target_os = "macos")]
+ mod macos;
+-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
++#[cfg(all(
++    any(target_os = "linux", target_os = "freebsd", target_os = "windows"),
++    not(target_env = "ohos")
++))]
+ mod scap_capture;
++#[cfg(target_env = "ohos")]
++mod ohos;
+ mod test;
+ 
+ use anyhow::Result;
+@@ -46,8 +51,13 @@
+ #[cfg(target_os = "macos")]
+ pub type PlatformScreenCaptureFrame =
+     objc2_core_foundation::CFRetained<objc2_core_video::CVImageBuffer>;
+-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
++#[cfg(all(
++    any(target_os = "linux", target_os = "freebsd", target_os = "windows"),
++    not(target_env = "ohos")
++))]
+ pub type PlatformScreenCaptureFrame = scap::frame::Frame;
++#[cfg(target_env = "ohos")]
++pub type PlatformScreenCaptureFrame = image::RgbaImage;
+ #[cfg(not(any(
+     target_os = "macos",
+     target_os = "linux",
+@@ -68,13 +78,16 @@
+     return macos::is_supported();
+     #[cfg(target_os = "windows")]
+     return true;
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(target_env = "ohos")]
++    return ohos::is_supported(cx);
++    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
+     return matches!(cx.compositor_name(), "X11" | "Wayland");
+     #[cfg(not(any(
+         target_os = "macos",
+         target_os = "linux",
+         target_os = "freebsd",
+-        target_os = "windows"
++        target_os = "windows",
++        target_env = "ohos"
+     )))]
+     return false;
+ }
+@@ -91,7 +104,9 @@
+     return macos::sources(cx);
+     #[cfg(target_os = "windows")]
+     return scap_capture::sources(cx.foreground_executor());
+-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
++    #[cfg(target_env = "ohos")]
++    return ohos::sources(cx);
++    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))]
+     return match cx.compositor_name() {
+         "X11" => scap_capture::sources(cx.foreground_executor()),
+         "Wayland" => failed_sources(anyhow::anyhow!(
+@@ -105,7 +120,8 @@
+         target_os = "macos",
+         target_os = "linux",
+         target_os = "freebsd",
+-        target_os = "windows"
++        target_os = "windows",
++        target_env = "ohos"
+     )))]
+     return failed_sources(anyhow::anyhow!(
+         "screen capture is not supported on this platform"

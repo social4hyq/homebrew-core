@@ -1,3 +1,4 @@
+diff --git a/src/ohos/wgpu_atlas.rs b/src/ohos/wgpu_atlas.rs
 --- a/src/ohos/wgpu_atlas.rs
 +++ b/src/ohos/wgpu_atlas.rs
 @@ -36,6 +36,7 @@
@@ -16,7 +17,7 @@
          }))
      }
  
-@@ -126,10 +128,55 @@
+@@ -126,17 +128,62 @@
          let Some(tile) = lock.tiles_by_key.remove(key) else {
              return;
          };
@@ -74,7 +75,6 @@
              return;
          };
  
-@@ -136,7 +183,7 @@
          if let Some(mut texture) = texture_slot.take() {
              texture.decrement_ref_count();
              if texture.is_unreferenced() {
@@ -93,3 +93,12 @@
      fn allocate(&mut self, size: Size<DevicePixels>, texture_kind: AtlasTextureKind) -> AtlasTile {
          {
              let textures = &mut self.storage[texture_kind];
+@@ -342,7 +387,7 @@
+         let allocation = self.allocator.allocate(device_size_to_etagere(size))?;
+         let tile = AtlasTile {
+             texture_id: self.id,
+-            tile_id: allocation.id.into(),
++            tile_id: gpui::TileId(allocation.id.serialize()),
+             padding: 0,
+             bounds: Bounds {
+                 origin: etagere_point_to_device(allocation.rectangle.min),

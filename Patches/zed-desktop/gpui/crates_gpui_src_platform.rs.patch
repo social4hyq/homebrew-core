@@ -1,45 +1,19 @@
 diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
-index ae10f6d..c9d3732 100644
 --- a/crates/gpui/src/platform.rs
 +++ b/crates/gpui/src/platform.rs
-@@ -21,17 +21,22 @@ mod visual_test;
+@@ -1480,6 +1480,11 @@
+     fn get_raw_handle(&self) -> windows::Win32::Foundation::HWND;
  
- #[cfg(all(
-     feature = "screen-capture",
--    any(target_os = "windows", target_os = "linux", target_os = "freebsd",)
-+    any(target_os = "windows", target_os = "linux", target_os = "freebsd",),
-+    not(target_env = "ohos")
- ))]
- pub mod scap_screen_capture;
- 
- #[cfg(all(
-     any(target_os = "windows", target_os = "linux"),
-+    not(target_env = "ohos"),
-     feature = "screen-capture"
- ))]
- pub(crate) type PlatformScreenCaptureFrame = scap::frame::Frame;
--#[cfg(not(feature = "screen-capture"))]
-+#[cfg(all(not(target_env = "ohos"), not(feature = "screen-capture")))]
- pub(crate) type PlatformScreenCaptureFrame = ();
-+// The external OHOS backend supplies RGBA frames without using scap.
-+#[cfg(target_env = "ohos")]
-+pub(crate) type PlatformScreenCaptureFrame = image::RgbaImage;
- #[cfg(all(target_os = "macos", feature = "screen-capture"))]
- pub(crate) type PlatformScreenCaptureFrame =
-     objc2_core_foundation::CFRetained<objc2_core_video::CVImageBuffer>;
-@@ -1465,6 +1470,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
-     }
-     fn request_decorations(&self, _decorations: WindowDecorations) {}
      fn show_window_menu(&self, _position: Point<Pixels>) {}
 +    /// Opens a native application menu at content-local logical coordinates.
 +    /// A missing name opens all application menus. Returns false if unsupported.
 +    fn show_app_menu(&self, _position: Point<Pixels>, _menu_name: Option<&str>) -> bool {
 +        false
 +    }
-     fn start_window_move(&self) {}
-     fn can_start_external_drag(&self) -> bool {
-         false
-@@ -2196,6 +2206,13 @@ impl PlatformInputHandler {
+ 
+     // Linux specific methods
+     fn inner_window_bounds(&self) -> WindowBounds {
+@@ -2330,6 +2335,13 @@
              .flatten()
      }
  
@@ -53,7 +27,7 @@ index ae10f6d..c9d3732 100644
      pub fn replace_text_in_range(&mut self, replacement_range: Option<Range<usize>>, text: &str) {
          self.cx
              .update(|window, cx| {
-@@ -2425,6 +2442,15 @@ pub struct UTF16Selection {
+@@ -2584,6 +2596,15 @@
      pub reversed: bool,
  }
  
@@ -69,7 +43,7 @@ index ae10f6d..c9d3732 100644
  /// GPUI's interface for native text input, IME composition, and selection.
  /// Platform backends translate their native text protocols into these operations.
  ///
-@@ -2459,6 +2485,21 @@ pub trait InputHandler: 'static {
+@@ -2618,6 +2639,21 @@
          cx: &mut App,
      ) -> Option<String>;
  

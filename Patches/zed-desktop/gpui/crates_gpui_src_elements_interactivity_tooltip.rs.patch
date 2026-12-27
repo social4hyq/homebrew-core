@@ -1,0 +1,28 @@
+diff --git a/crates/gpui/src/elements/interactivity/tooltip.rs b/crates/gpui/src/elements/interactivity/tooltip.rs
+--- a/crates/gpui/src/elements/interactivity/tooltip.rs
++++ b/crates/gpui/src/elements/interactivity/tooltip.rs
+@@ -1,6 +1,6 @@
+ use crate::{
+     AnyTooltip, AnyView, App, Bounds, DispatchPhase, EntityId, LongPressEvent, MouseDownEvent,
+-    MouseMoveEvent, Pixels, ScrollEvent, Task, TooltipId, TouchPhase, Window,
++    MouseExitEvent, MouseMoveEvent, Pixels, ScrollEvent, Task, TooltipId, TouchPhase, Window,
+ };
+ use std::{
+     cell::{Cell, RefCell},
+@@ -80,6 +80,16 @@
+ 
+     window.on_mouse_event({
+         let active_tooltip = active_tooltip.clone();
++        move |_: &MouseExitEvent, phase, window, _cx| {
++            // Native popups can take the pointer without a final move outside the trigger.
++            if phase.capture() {
++                clear_active_tooltip(&active_tooltip, window);
++            }
++        }
++    });
++
++    window.on_mouse_event({
++        let active_tooltip = active_tooltip.clone();
+         let build_tooltip = build_tooltip.clone();
+         let check_is_hovered = check_is_hovered.clone();
+         let check_is_hovered_during_prepaint = check_is_hovered_during_prepaint.clone();

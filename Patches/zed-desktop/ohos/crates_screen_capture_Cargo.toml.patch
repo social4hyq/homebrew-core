@@ -1,0 +1,19 @@
+diff --git a/crates/screen_capture/Cargo.toml b/crates/screen_capture/Cargo.toml
+--- a/crates/screen_capture/Cargo.toml
++++ b/crates/screen_capture/Cargo.toml
+@@ -19,9 +19,14 @@
+ gpui.workspace = true
+ log.workspace = true
+ 
+-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
++[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
+ scap = { workspace = true, features = ["x11"] }
+ 
++[target.'cfg(target_env = "ohos")'.dependencies]
++image.workspace = true
++ohos-init-binding = "0.1.4"
++openharmony-ability = "=1.0.0-beta.5"
++
+ [target.'cfg(target_os = "windows")'.dependencies]
+ scap.workspace = true
+ 

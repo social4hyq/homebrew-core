@@ -1,0 +1,216 @@
+diff --git a/crates/gpui/src/elements/interactivity.rs b/crates/gpui/src/elements/interactivity.rs
+--- a/crates/gpui/src/elements/interactivity.rs
++++ b/crates/gpui/src/elements/interactivity.rs
+@@ -2,7 +2,7 @@
+     ActiveTooltip, register_tooltip_mouse_handlers, set_tooltip_on_window,
+ };
+ use crate::{
+-    Action, AnyDrag, AnyElement, AnyView, App, BackGestureEvent, Bounds, ClickEvent, DispatchPhase,
++    Action, AnyDrag, AnyElement, AnyView, App, Axis, BackGestureEvent, Bounds, ClickEvent, DispatchPhase,
+     Element, ElementId, Entity, ExternalDragPayload, ExternalDragPayloadSource, FileDropEvent,
+     FocusHandle, Global, GlobalElementId, Hitbox, HitboxBehavior, HitboxId, InspectorElementId,
+     IsZero, KeyContext, KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId,
+@@ -2332,6 +2332,7 @@
+                                 |window| {
+                                     let focus_handle = self.tracked_focus_handle.clone();
+                                     let paint = |window: &mut Window| {
++                                        let mut scroll_container_id = None;
+                                         if let Some(hitbox) = hitbox {
+                                             #[cfg(debug_assertions)]
+                                             self.paint_debug_info(
+@@ -2365,7 +2366,8 @@
+                                                 window,
+                                                 cx,
+                                             );
+-                                            self.paint_scroll_listener(hitbox, &style, window, cx);
++                                            scroll_container_id = self
++                                                .paint_scroll_listener(hitbox, &style, window, cx);
+                                         }
+ 
+                                         self.paint_keyboard_listeners(window, cx);
+@@ -2385,7 +2387,14 @@
+                                             }
+                                         }
+ 
+-                                        f(&style, window, cx);
++                                        if let Some(scroll_container_id) = scroll_container_id {
++                                            window.with_scroll_container(
++                                                scroll_container_id,
++                                                |window| f(&style, window, cx),
++                                            );
++                                        } else {
++                                            f(&style, window, cx);
++                                        }
+ 
+                                         if let Some(_hitbox) = hitbox {
+                                             #[cfg(any(feature = "inspector", debug_assertions))]
+@@ -3111,77 +3120,103 @@
+         style: &Style,
+         window: &mut Window,
+         _cx: &mut App,
+-    ) {
+-        if let Some(scroll_offset) = self.scroll_offset.clone() {
+-            let ongoing_scroll = self.ongoing_scroll.clone();
+-            let overflow = style.overflow;
+-            let allow_concurrent_scroll = style.allow_concurrent_scroll;
+-            let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
+-            let line_height = window.line_height();
+-            let hitbox = hitbox.clone();
+-            let current_view = window.current_view();
+-            let scroll_max = self.scroll_max;
+-            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+-                if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
+-                    let mut scroll_offset = scroll_offset.borrow_mut();
+-                    let old_scroll_offset = *scroll_offset;
+-                    let mut delta = event.delta.pixel_delta(line_height);
+-
+-                    if restrict_scroll_to_axis
+-                        && event.delta.precise()
+-                        && let Some(ongoing_scroll) = &ongoing_scroll
+-                    {
+-                        ongoing_scroll
+-                            .borrow_mut()
+-                            .filter(&mut delta, event.touch_phase);
+-                    }
++    ) -> Option<HitboxId> {
++        let scroll_offset = self.scroll_offset.clone()?;
++        let overflow = style.overflow;
++        if overflow.x != Overflow::Scroll && overflow.y != Overflow::Scroll {
++            return None;
++        }
++
++        let scroll_container_id = hitbox.id;
++        let scroll_container = window.default_scroll_container(scroll_container_id);
++        let ongoing_scroll = self.ongoing_scroll.clone();
++        let allow_concurrent_scroll = style.allow_concurrent_scroll;
++        let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
++        let line_height = window.line_height();
++        let hitbox = hitbox.clone();
++        let current_view = window.current_view();
++        let scroll_max = self.scroll_max;
++        window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
++            if phase == DispatchPhase::Bubble
++                && hitbox.should_handle_scroll(window)
++                && window.default_scroll_container_should_handle(&scroll_container)
++            {
++                let mut scroll_offset = scroll_offset.borrow_mut();
++                let old_scroll_offset = *scroll_offset;
++                let mut delta = event.delta.pixel_delta(line_height);
++
++                if restrict_scroll_to_axis
++                    && event.delta.precise()
++                    && let Some(ongoing_scroll) = &ongoing_scroll
++                {
++                    ongoing_scroll
++                        .borrow_mut()
++                        .filter(&mut delta, event.touch_phase);
++                }
+ 
+-                    let mut delta_x = match overflow.x {
+-                        Overflow::Scroll if !delta.x.is_zero() => delta.x,
+-                        Overflow::Scroll
+-                            if !restrict_scroll_to_axis && overflow.y != Overflow::Scroll =>
+-                        {
+-                            delta.y
+-                        }
+-                        Overflow::Visible
+-                        | Overflow::Clip
+-                        | Overflow::Hidden
+-                        | Overflow::Scroll => Pixels::ZERO,
+-                    };
+-                    let mut delta_y = match overflow.y {
+-                        Overflow::Scroll if !delta.y.is_zero() => delta.y,
+-                        Overflow::Scroll
+-                            if !restrict_scroll_to_axis && overflow.x != Overflow::Scroll =>
+-                        {
+-                            delta.x
+-                        }
+-                        Overflow::Visible
+-                        | Overflow::Clip
+-                        | Overflow::Hidden
+-                        | Overflow::Scroll => Pixels::ZERO,
+-                    };
+-                    if !allow_concurrent_scroll && !delta_x.is_zero() && !delta_y.is_zero() {
+-                        if delta_x.abs() > delta_y.abs() {
+-                            delta_y = Pixels::ZERO;
+-                        } else {
+-                            delta_x = Pixels::ZERO;
+-                        }
++                if window.default_scroll_input_consumed(Axis::Horizontal) {
++                    delta.x = Pixels::ZERO;
++                }
++                if window.default_scroll_input_consumed(Axis::Vertical) {
++                    delta.y = Pixels::ZERO;
++                }
++
++                let (mut delta_x, delta_x_source) = match overflow.x {
++                    Overflow::Scroll if !delta.x.is_zero() => (delta.x, Some(Axis::Horizontal)),
++                    Overflow::Scroll
++                        if !restrict_scroll_to_axis && overflow.y != Overflow::Scroll =>
++                    {
++                        (delta.y, Some(Axis::Vertical))
+                     }
+-                    // A stationary axis may have a programmatic offset for the next layout.
+-                    if !delta_y.is_zero() {
+-                        scroll_offset.y = (scroll_offset.y + PrecisePixels::from(delta_y))
+-                            .clamp(-scroll_max.y, PrecisePixels::ZERO);
+-                    }
+-                    if !delta_x.is_zero() {
+-                        scroll_offset.x = (scroll_offset.x + PrecisePixels::from(delta_x))
+-                            .clamp(-scroll_max.x, PrecisePixels::ZERO);
++                    _ => (Pixels::ZERO, None),
++                };
++                let (mut delta_y, delta_y_source) = match overflow.y {
++                    Overflow::Scroll if !delta.y.is_zero() => (delta.y, Some(Axis::Vertical)),
++                    Overflow::Scroll
++                        if !restrict_scroll_to_axis && overflow.x != Overflow::Scroll =>
++                    {
++                        (delta.x, Some(Axis::Horizontal))
+                     }
+-                    if *scroll_offset != old_scroll_offset {
+-                        cx.notify(current_view);
++                    _ => (Pixels::ZERO, None),
++                };
++                if window.default_scroll_axis_consumed(Axis::Horizontal) {
++                    delta_x = Pixels::ZERO;
++                }
++                if window.default_scroll_axis_consumed(Axis::Vertical) {
++                    delta_y = Pixels::ZERO;
++                }
++                if !allow_concurrent_scroll && !delta_x.is_zero() && !delta_y.is_zero() {
++                    if delta_x.abs() > delta_y.abs() {
++                        delta_y = Pixels::ZERO;
++                    } else {
++                        delta_x = Pixels::ZERO;
+                     }
+                 }
+-            });
+-        }
++                // A stationary axis may have a programmatic offset for the next layout.
++                if !delta_y.is_zero() {
++                    scroll_offset.y = (scroll_offset.y + PrecisePixels::from(delta_y))
++                        .clamp(-scroll_max.y, PrecisePixels::ZERO);
++                }
++                if !delta_x.is_zero() {
++                    scroll_offset.x = (scroll_offset.x + PrecisePixels::from(delta_x))
++                        .clamp(-scroll_max.x, PrecisePixels::ZERO);
++                }
++                let consumed_x = scroll_offset.x != old_scroll_offset.x;
++                let consumed_y = scroll_offset.y != old_scroll_offset.y;
++                drop(scroll_offset);
++
++                if consumed_x && let Some(axis) = delta_x_source {
++                    window.consume_default_scroll_delta(axis, Axis::Horizontal);
++                }
++                if consumed_y && let Some(axis) = delta_y_source {
++                    window.consume_default_scroll_delta(axis, Axis::Vertical);
++                }
++                if consumed_x || consumed_y {
++                    cx.notify(current_view);
++                }
++            }
++        });
++        Some(scroll_container_id)
+     }
+ 
+     /// Compute the visual style for this element, based on the current bounds and the element's state.

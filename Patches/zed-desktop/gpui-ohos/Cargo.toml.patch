@@ -1,0 +1,21 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -10,6 +10,8 @@
+ 
+ [workspace.dependencies]
+ accesskit_ohos = { package = "accesskit_ohos_pre", version = "0.0.2", features = ["api-15"] }
++accesskit-adapter = { package = "accesskit", version = "0.24.0", features = ["serde"] }
++accesskit-fast = { package = "accesskit", version = "0.25.2", features = ["serde"] }
+ anyhow = "1"
+ bytemuck = "1"
+ crossbeam-channel = "0.5"
+@@ -88,6 +90,8 @@
+ 
+ [dependencies]
+ accesskit_ohos.workspace = true
++accesskit-adapter.workspace = true
++accesskit-fast.workspace = true
+ gpui.workspace = true
+ gpui-fast = { workspace = true, optional = true }
+ anyhow.workspace = true
