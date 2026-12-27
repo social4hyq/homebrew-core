@@ -9,7 +9,7 @@
  import { homedir, hostname } from "os";
  import type {
    CodexHookSetting,
-@@ -329,7 +329,8 @@
+@@ -331,7 +331,8 @@
    const controller = new AbortController();
    const timeout = setTimeout(() => controller.abort(), timeoutMs);
    try {
@@ -19,7 +19,7 @@
        signal: controller.signal,
      });
      if (!res.ok) return null;
-@@ -394,7 +395,8 @@
+@@ -396,7 +397,8 @@
          include_git: includeGit ? "true" : "false",
          refresh: refresh ? "true" : "false",
        });
@@ -29,7 +29,7 @@
          signal: controller.signal,
        });
        if (!res.ok) {
-@@ -453,7 +455,8 @@
+@@ -455,7 +457,8 @@
    const controller = new AbortController();
    const timer = setTimeout(() => controller.abort(), 60_000);
    try {
@@ -39,7 +39,7 @@
        method: "POST",
        headers: { "Content-Type": "application/json" },
        body: JSON.stringify(req),
-@@ -806,6 +809,7 @@
+@@ -808,6 +811,7 @@
   *   `app.asar.unpacked/`, so we swap the path segment to execute it.
   */
  function bundledCliPath(): string {
@@ -47,7 +47,7 @@
    const binName = process.platform === "win32" ? "multica.exe" : "multica";
    return join(app.getAppPath(), "resources", "bin", binName).replace(
      "app.asar",
-@@ -876,6 +880,8 @@
+@@ -878,6 +882,8 @@
        }
      }
  
@@ -56,25 +56,22 @@
      const managed = managedCliPath();
      if (existsSync(managed)) {
        const version = await probeCliBinary(managed, "managed");
-@@ -1997,7 +2003,7 @@
+@@ -2030,7 +2036,7 @@
        ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
    };
    const handleQuit = createDaemonQuitHandler({
 -    loadPrefs,
 +    loadPrefs: async () => process.platform === "openharmony" ? { autoStop: true } : loadPrefs(),
-     pause: () => {
-       desiredBeforeQuit = desiredDaemonRunning;
-       quitting = true;
-@@ -2055,7 +2061,11 @@
-         && await daemonProcessIsConfirmedAbsent(active.name));
-       return (await show(quitFailureOptions(currentLanguage(), daemonStopped))).response === 1;
+     activity: quitActivity,
+     update: () => options.updater?.quitUpdate(),
+     confirm: (activity, stopping) => show(quitConfirmationOptions(currentLanguage(), activity, stopping)),
+@@ -2098,7 +2104,8 @@
      },
--    quit: () => { stopLogTail(); app.quit(); },
-+    quit: () => {
-+      stopLogTail();
+     quit: (install) => {
+       stopLogTail();
+-      if (options.updater) options.updater.quitAfterConfirmation(install);
 +      if (process.platform === "openharmony") app.exit(0);
-+      else app.quit();
-+    },
++      else if (options.updater) options.updater.quitAfterConfirmation(install);
+       else app.quit();
+     },
    });
-   app.on("before-quit", (event) => {
-     // The Windows updater registers first and owns its pending or approved quit.

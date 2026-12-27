@@ -1,10 +1,9 @@
 class MulticaDesktop < Formula
   desc "Desktop shell for the Multica AI agent workspace (Electron HAP for OpenHarmony)"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.2.tar.gz"
-  sha256 "55a9bd465ceaee3563779002b82b61be46fb39aa6e59c6125bc656f9c3c2c114"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.4.tar.gz"
+  sha256 "dbc6400ac1c3a3e93716f62dea4d81681da686e818ba2c6f617fee334f54f2bb"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
-  revision 5
 
   livecheck do
     url :stable
@@ -80,7 +79,7 @@ class MulticaDesktop < Formula
     super
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    upstream_lock_sha = "833d42a0d43501ad01b492afde966f33f54d02771c8ac18915ee0df7ff7ad853"
+    upstream_lock_sha = "df9ec9c0215ed126bcd2895e861772017b2a828c309abd74e351ee354c37d6a7"
     if Digest::SHA256.file(buildpath/"pnpm-lock.yaml").hexdigest != upstream_lock_sha
       odie "upstream lockfile changed; regenerate the OHOS lockfile"
     end
@@ -140,7 +139,7 @@ class MulticaDesktop < Formula
     odie "pnpm lockfile missing packages or snapshots section" if packages_start.nil? || snapshots_start.nil?
     packages = lines[packages_start...snapshots_start]
                .reject { |line| line.start_with?("    deprecated: ") }.join
-    ohos_packages_sha = "8f0dd7ee0192abba8462def9b9b614f42275be4c05ced2e636ed1f58fe75dc79"
+    ohos_packages_sha = "f69a3fc9f04792ccdc1f59615a76c9226b6e36e5cec2e769083454b751e11256"
     if Digest::SHA256.hexdigest(packages) != ohos_packages_sha
       odie "OHOS pnpm resolved packages changed"
     end
@@ -182,15 +181,21 @@ class MulticaDesktop < Formula
     end
     system "node", "-e", <<~'JS', app.to_s
       const fs = require("node:fs");
+      const path = require("node:path");
       const { createRequire, builtinModules } = require("node:module");
       const root = process.argv[1];
-      const runtime = createRequire(root + "/package.json");
       for (const entry of ["main", "preload"]) {
-        const code = fs.readFileSync(root + "/out/" + entry + "/index.js", "utf8");
-        for (const match of code.matchAll(/require\(["']([^"']+)["']\)/g)) {
-          const name = match[1];
-          if (name === "electron" || name.startsWith("node:") || builtinModules.includes(name)) continue;
-          runtime.resolve(name);
+        const dir = path.join(root, "out", entry);
+        for (const name of fs.readdirSync(dir)) {
+          if (!name.endsWith(".js")) continue;
+          const file = path.join(dir, name);
+          const code = fs.readFileSync(file, "utf8");
+          const runtime = createRequire(file);
+          for (const match of code.matchAll(/require\(["']([^"']+)["']\)/g)) {
+            const target = match[1];
+            if (target === "electron" || target.startsWith("node:") || builtinModules.includes(target)) continue;
+            runtime.resolve(target);
+          }
         }
       }
     JS
