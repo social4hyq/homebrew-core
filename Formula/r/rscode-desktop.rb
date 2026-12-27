@@ -1,10 +1,9 @@
 class RscodeDesktop < Formula
   desc "GPUI-based code editor, unsigned OHOS HAP"
   homepage "https://github.com/rokartur/rscode"
-  url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.5.tar.gz"
-  sha256 "99d58c67dc9d67bff9852513ed579d6aebea936a55468e9208f78607974a4a2e"
+  url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.6.tar.gz"
+  sha256 "cd9d9a6c828cc1e5b8993d1100b367a7f4fa562cdf3261f6afb9da99062b4bcf"
   license "Apache-2.0"
-  revision 5
 
   livecheck do
     url :stable
@@ -168,7 +167,7 @@ class RscodeDesktop < Formula
     super
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    upstream_lock_sha = "5f64f907d8265a3ded24de238cae1a20541a2f29ff59b0ec36a7f7cd1f5b2d84"
+    upstream_lock_sha = "cc3cdf2307afa4e7703a36cfdf324893b3b4619ef9fbe365babde8e2f950814c"
     if Digest::SHA256.file(buildpath/"native/Cargo.lock").hexdigest != upstream_lock_sha
       odie "upstream lockfile changed; regenerate the OHOS lockfile"
     end
@@ -255,7 +254,11 @@ class RscodeDesktop < Formula
     system "bun", "build-app.ts"
 
     ndk = formula_opt_prefix("ohos-sdk")/"native"
-    ENV["OHOS_NDK_HOME"] = ndk.to_s
+    # aws-lc-sys (via rustls) and napi-build-ohos resolve their NDK paths as
+    # $OHOS_NDK_HOME/native/..., so OHOS_NDK_HOME is the SDK root; keep the
+    # native-only path in OHOS_SDK_NATIVE too.
+    ENV["OHOS_NDK_HOME"] = formula_opt_prefix("ohos-sdk").to_s
+    ENV["OHOS_SDK_NATIVE"] = ndk.to_s
     ENV.prepend_path "PATH", (ndk/"llvm/bin").to_s
     ENV["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER"] =
       (ndk/"llvm/bin/aarch64-unknown-linux-ohos-clang").to_s
