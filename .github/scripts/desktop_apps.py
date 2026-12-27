@@ -611,8 +611,18 @@ BASE_CSS = """
     a { color: var(--primary); text-decoration: none; }
     a:hover { text-decoration: underline; }
     main { max-width: 1180px; margin: 0 auto; padding: 30px 20px 56px; }
-    .hero h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.02em; }
+    .hero-brand { display: flex; gap: 16px; align-items: center; }
+    .hero-logo {
+      width: 60px; height: 60px; flex: 0 0 auto; border-radius: 14px;
+      display: block; box-shadow: 0 6px 18px rgba(10, 89, 247, 0.16);
+    }
+    .hero h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: -0.02em; line-height: 1.2; }
     .hero p { margin: 0; color: var(--muted); }
+    @media (max-width: 560px) {
+      .hero-brand { align-items: flex-start; gap: 12px; }
+      .hero-logo { width: 48px; height: 48px; border-radius: 12px; }
+      .hero h1 { font-size: 25px; }
+    }
     .notice, .panel {
       margin: 20px 0; padding: 14px 16px; background: var(--card);
       border: 1px solid var(--line); border-radius: 12px; color: var(--muted);
@@ -955,6 +965,15 @@ def _version_badge(app):
     return f"v{app.get('version')}"
 
 
+def _favicon_links(prefix=""):
+    return (
+        f'  <link rel="icon" href="{prefix}assets/desktop-apps/brand/favicon.svg" type="image/svg+xml">\n'
+        f'  <link rel="icon" href="{prefix}assets/desktop-apps/brand/favicon.ico" sizes="any">\n'
+        f'  <link rel="icon" type="image/png" sizes="32x32" href="{prefix}assets/desktop-apps/brand/favicon-32.png">\n'
+        f'  <link rel="apple-touch-icon" sizes="180x180" href="{prefix}assets/desktop-apps/brand/apple-touch-icon.png">'
+    )
+
+
 def _sideload_requirements_block(guide_href="#install-guide"):
     esc = html.escape
     return f"""
@@ -1123,13 +1142,19 @@ def render_index(catalog):
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>鸿蒙 PC 开发者工具与桌面应用</title>
+{_favicon_links()}
   <style>{BASE_CSS}</style>
 </head>
 <body>
 <main>
   <header class="hero">
-    <h1>鸿蒙 PC 开发者工具与桌面应用</h1>
-    <p>面向开发场景的 HarmonyOS PC 桌面工具，由 <a href="https://github.com/social4hyq/homebrew-core" target="_blank" rel="noopener noreferrer">social4hyq/homebrew-core</a> 仓库移植、适配与构建，涵盖编辑器、终端、接口调试、AI 编程工具及配套兼容层，提供已签名安装包。</p>
+    <div class="hero-brand">
+      <img class="hero-logo" src="assets/desktop-apps/brand/logo.svg" width="60" height="60" alt="hmapp 标志">
+      <div>
+        <h1>鸿蒙 PC 开发者工具与桌面应用</h1>
+        <p>面向开发场景的 HarmonyOS PC 桌面工具，由 <a href="https://github.com/social4hyq/homebrew-core" target="_blank" rel="noopener noreferrer">social4hyq/homebrew-core</a> 仓库移植、适配与构建，涵盖编辑器、终端、接口调试、AI 编程工具及配套兼容层，提供已签名安装包。</p>
+      </div>
+    </div>
   </header>
   {_sideload_compact_block()}
   <div class="notice notice-compact">
@@ -1387,6 +1412,7 @@ def render_detail(app, catalog):
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{esc(name)} · 鸿蒙 PC 开发者工具与桌面应用</title>
+{_favicon_links(prefix="../")}
   <style>{BASE_CSS}</style>
 </head>
 <body>
