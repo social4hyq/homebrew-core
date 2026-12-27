@@ -200,16 +200,19 @@ jobs:
             # its own since GitHub's hardening). Approving unblocks the
             # pipeline NOW; the enqueued --auto merge above fires as soon as
             # the run's required `label` job reports green.
-            # Branch filter is the SAME BUMP_BRANCH_RE allowlist as merge_pr,
-            # minus BUMP_MANUAL_RE (a person approves those runs):
-            # stale action_required runs on human branches (add-uv-formula,
-            # etc.) must stay parked — those are human review decisions.
+            # Approve CI on all bot-authored bump-* branches (including
+            # desktop HAPs): approving only runs build/test on CI, while
+            # merge_pr below still skips BUMP_MANUAL_RE so desktop PRs remain
+            # human-merged after device review. Previously desktop runs were
+            # never approved and parked forever with zero CI checks. Human
+            # branches (add-uv-formula, etc.) stay parked because they do not
+            # start with `bump-`.
             # label-formula-prs runs park the same way on bot PRs; approving
             # them keeps the PR check panel truthful (harmless if redundant).
             for wf in pr-validate.yml label-formula-prs.yml; do
               gh run list --repo "$REPO" --workflow "$wf" \
                 --status action_required --json databaseId,headBranch \
-                --jq '.[] | select(.headBranch | test("'"$BUMP_BRANCH_RE"'")) | select(.headBranch | test("'"$BUMP_MANUAL_RE"'") | not) | .databaseId' |
+                --jq '.[] | select(.headBranch | startswith("bump-")) | .databaseId' |
                 while read -r run_id; do
                   [ -n "$run_id" ] || continue
                   echo "approving action_required $wf run $run_id"

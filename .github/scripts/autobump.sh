@@ -105,10 +105,14 @@ publish_checked_branch() {
   # GitHub URLs outside this repository.
   # actions/checkout configures origin without a `.git` suffix. Match that
   # exact repository prefix so scoped credentials apply to push and fetch.
+  # --force (not --force-with-lease="$remote_ref:" which demands an absent
+  # branch): the open-PR guard above already refuses branches with an open
+  # PR, so an existing remote branch is leftover from a closed/merged PR and
+  # must be replaced rather than rejected with "stale info" forever.
   local auth_url="https://x-access-token:${GITHUB_TOKEN}@github.com/social4hyq/homebrew-core"
   if timeout 120 docker exec "$CONTAINER" git -C "$TAP_IN_CONTAINER" \
     -c "url.$auth_url.insteadOf=https://github.com/social4hyq/homebrew-core" \
-    push --force-with-lease="$remote_ref:" origin "HEAD:$remote_ref"; then
+    push --force origin "HEAD:$remote_ref"; then
     return 0
   fi
 
@@ -158,7 +162,7 @@ To bypass this guard and open an automated PR anyway, manually dispatch \`autobu
 EOF
 )
 
-  existing_num=$(gh issue list --repo social4hyq/homebrew-core --state open --limit 50 \
+  existing_num=$(gh issue list --repo social4hyq/homebrew-core --state open --limit 100 \
     --json number,title --jq --arg pfx "Upgrade $formula to " \
     '[.[] | select(.title | startswith($pfx))][0].number // empty' 2>/dev/null || true)
   if [ -n "$existing_num" ]; then
@@ -167,9 +171,14 @@ EOF
     return 0
   fi
 
-  existing_url=$(gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" --label upgrade-needed 2>/dev/null || \
-    gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" 2>/dev/null || true)
-  printf '%s\n' "$existing_url"
+  local issue_out
+  issue_out=$(gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" --label upgrade-needed 2>&1 || \
+    gh issue create --repo social4hyq/homebrew-core --title "$title" --body "$body" 2>&1 || true)
+  if [[ "$issue_out" != https://github.com/* ]]; then
+    echo "::warning::could not create upgrade issue for $formula: $issue_out"
+    issue_out=""
+  fi
+  printf '%s\n' "$issue_out"
 }
 
 CANDIDATE_FORMULAE=$(printf '%s\n' "${CANDIDATES[@]}" | cut -f1 | paste -sd' ' -)
@@ -605,7 +614,7 @@ for line in "${CANDIDATES[@]}"; do
 
   BRANCH="bump-${FORMULA}-${LATEST}"
   if ! tap_git checkout -b "$BRANCH" || \
-     ! timeout 300 docker exec -e HOMEBREW_GITHUB_API_TOKEN="$GITHUB_TOKEN" "$CONTAINER" bash -lc \
+     ! timeout 900 docker exec -e HOMEBREW_GITHUB_API_TOKEN="$GITHUB_TOKEN" "$CONTAINER" bash -lc \
        "$BREW_ENV brew bump-formula-pr --write-only --commit --no-audit --version=$LATEST $TAP/$FORMULA"; then
     echo "::warning::$FORMULA $LATEST: could not prepare the candidate"
     echo "- ⚠️ $FORMULA $LATEST: local bump failed; see job log" >> "$GITHUB_STEP_SUMMARY"
