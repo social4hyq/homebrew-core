@@ -92,8 +92,15 @@ ohos-app install snow-shot-desktop --ensure-acl
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/upstream-roadmap-dark.svg">
-  <img src="docs/images/upstream-roadmap-light.svg" alt="从本 tap 到官方 core：适配、构建、验证后合入，按月份展示 2026 年 5 月至 10 月的合入历程；详细包名与 MR 见下表。" width="960">
+  <img src="docs/images/upstream-roadmap-light.svg" alt="从本 tap 到官方 core：适配、构建、验证后合入，按月份展示 2026 年 5 月至 12 月共 19 个已合入 Formula 的迁移历程；详细包名与 MR 见下表。" width="960">
 </picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/upstream-tap-pr-stats-dark.svg">
+  <img src="docs/images/upstream-tap-pr-stats-light.svg" alt="自有 tap 共 70 个公式包（当前 tap 51 个及已迁往官方 core 的 19 个）的首次合入 PR 日期与后续更新 PR 次数统计图。" width="960">
+</picture>
+
+第一张图保留「本 tap → 官方 core」的迁移时间线（补齐 12 月的 `lunasvg` 等条目）；第二张图按公式文件在主干上的改动关联合入 PR，统计各包在自有 tap 的首次合入 PR 与后续更新 PR 次数（具体口径与特殊条目说明见图底注释）。更新迁移表后执行 `python3 .github/scripts/update-upstream-charts.py`（需设置 `GITHUB_TOKEN` 或已登录 `gh`），即可重新生成这 4 个 SVG。
 
 | Formula | 作用 | 状态 | MR |
 |---|---|---|---|
