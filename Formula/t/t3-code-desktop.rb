@@ -1,11 +1,10 @@
 class T3CodeDesktop < Formula
   desc "OpenHarmony web client for a local T3 Code server"
   homepage "https://github.com/pingdotgg/t3code"
-  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.17.tar.gz"
-  sha256 "e30678dde4d3831b7133cf6e26f00b3b90298a079a415601725c13644d5cfbd2"
+  url "https://github.com/pingdotgg/t3code/archive/refs/tags/v0.1.18.tar.gz"
+  sha256 "45d356f07dbad7db6ab1e25adcba296fa3895f819643e7ef7a8f619396209a90"
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
-  revision 7
 
   livecheck do
     url :stable
@@ -13,8 +12,8 @@ class T3CodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.17-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2b547471199535eacb488cf08d99da7dd57bb4fe465345fe76decd379e8416c0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.18-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b592e2de32d552d289e0c4d94accbbaeffba57c64a8f6d66c6ea5edb33416a25"
   end
 
   depends_on "gnu-tar" => :build
