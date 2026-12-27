@@ -6,15 +6,11 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
+  revision 1
 
   livecheck do
     url :stable
     strategy :github_latest
-  end
-
-  bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7f91c3afdce3c36f57991e99e2ec3c20c024a6b0651f3edbee748ea320378b45"
   end
 
   depends_on "bash" => :build
@@ -74,8 +70,8 @@ class VscodiumDesktop < Formula
   end
 
   resource "native-node-pty" do
-    url "https://media.githubusercontent.com/media/Xinkun-WANG/VSCode2theMoon/v1.143.1-h1.2.012/ohos_hap/electron/libs/arm64-v8a/node_modules/node-pty/build/Release/pty.node"
-    sha256 "13864593908c118b79e7d8d512e627db95ddc8ae8cb12dd21ace82661f8232ad"
+    url "https://registry.npmjs.org/@ohos-npm-ports/node-pty/-/node-pty-1.1.0-1.tgz"
+    sha256 "56620596ffa3f888844e1ab630e83dd550fc50339e62b46ced20c8b77ad73cd8"
   end
 
   # Official VSCodium release payload used for built-in extensions and pure JS modules.
@@ -102,6 +98,7 @@ class VscodiumDesktop < Formula
     Patches/vscodium-desktop/ohos/0005-ohos-update-service-registration.patch
     Patches/vscodium-desktop/ohos/0006-ohos-skip-shell-env-probe.patch
     Patches/vscodium-desktop/ohos/0007-ohos-fallback-keyboard-layout.patch
+    Patches/vscodium-desktop/ohos/0008-ohos-in-process-pty-host.patch
   ].freeze
 
   NATIVE_ADDON_FILES = {
@@ -212,12 +209,20 @@ class VscodiumDesktop < Formula
       res.fetch
       dest = native_dir/relative_path
       dest.dirname.mkpath
-      cp res.cached_download, dest
+      if resource_name == "native-node-pty"
+        pty_pkg = buildpath/"native-node-pty-pkg"
+        pty_pkg.mkpath
+        pty_member = "package/prebuilds/openharmony-arm64/pty.node"
+        system "tar", "-xf", res.cached_download.to_s, "-C", pty_pkg.to_s, pty_member
+        cp pty_pkg/"package/prebuilds/openharmony-arm64/pty.node", dest
+      else
+        cp res.cached_download, dest
+      end
     end
 
     major, minor, patch_num = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch_num).to_i / 100
+    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
+                           major: major, minor: minor, patch: patch_num).to_i / 100) + revision.to_i
     archive = resource("command-line-tools")
     archive.fetch
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"

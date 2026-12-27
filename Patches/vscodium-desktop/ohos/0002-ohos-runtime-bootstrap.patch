@@ -13,16 +13,17 @@ index d50e6df4..032cf63a 100644
  import * as path from 'node:path';
  import * as fs from 'node:fs';
  import { Buffer } from 'node:buffer';
-diff --git a/src/ohosRuntime.ts b/src/ohosRuntime.ts
+diff --git a/b/src/ohosRuntime.ts b/b/src/ohosRuntime.ts
 new file mode 100644
-index 00000000..17d23800
+index 0000000..fcc4bc5
 --- /dev/null
 +++ b/src/ohosRuntime.ts
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,169 @@
 +import * as fs from 'node:fs';
 +import * as path from 'node:path';
 +import { randomUUID } from 'node:crypto';
 +import { createRequire } from 'node:module';
++import { fileURLToPath } from 'node:url';
 +
 +const nodeRequire = createRequire(import.meta.url);
 +const os = nodeRequire('node:os') as typeof import('node:os');
@@ -100,6 +101,32 @@ index 00000000..17d23800
 +	}
 +}
 +
++function addonModuleRoots(): string[] {
++	const roots: string[] = [];
++	const push = (r: string) => { if (!roots.includes(r)) { roots.push(r); } };
++	push(HAP_NODE_MODULES);
++	push('/data/storage/el1/bundle/libs/arm64-v8a/node_modules');
++	push('/data/storage/el1/bundle/electron/libs/arm64/node_modules');
++	push('/data/storage/el1/bundle/electron/libs/arm64-v8a/node_modules');
++	const execDir = path.dirname(process.execPath || '/');
++	if (execDir.includes('libs')) {
++		push(path.join(execDir, 'node_modules'));
++	}
++	const starts = [path.dirname(fileURLToPath(import.meta.url)), process.resourcesPath || '', execDir].filter(Boolean);
++	for (const start of starts) {
++		let dir = start;
++		for (let i = 0; i < 8; i++) {
++			push(path.join(dir, 'libs/arm64/node_modules'));
++			push(path.join(dir, 'libs/arm64-v8a/node_modules'));
++			push(path.join(dir, 'node_modules'));
++			const parent = path.dirname(dir);
++			if (parent === dir) { break; }
++			dir = parent;
++		}
++	}
++	return roots;
++}
++
 +function installNativeAddonFallback(): void {
 +	const Module = nodeRequire('node:module') as {
 +		_resolveFilename: (request: string, ...args: unknown[]) => string;
@@ -112,9 +139,11 @@ index 00000000..17d23800
 +			const base = path.basename(String(request));
 +			const relative = NATIVE_ADDONS[base] ?? NATIVE_ADDONS[`${base}.node`];
 +			if (relative) {
-+				const candidate = path.join(HAP_NODE_MODULES, relative);
-+				if (fs.existsSync(candidate)) {
-+					return candidate;
++				for (const root of addonModuleRoots()) {
++					const candidate = path.join(root, relative);
++					if (fs.existsSync(candidate)) {
++						return candidate;
++					}
 +				}
 +			}
 +			throw error;
@@ -138,6 +167,10 @@ index 00000000..17d23800
 +		}
 +	}) as typeof os.userInfo;
 +}
++
++
++
++
 +
 +if (process.platform === 'openharmony') {
 +	restoreUtilityEnv();
