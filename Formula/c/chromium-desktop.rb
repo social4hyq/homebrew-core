@@ -11,6 +11,11 @@ class ChromiumDesktop < Formula
     throttle days: 1
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chromium-desktop-v1.1.3-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "793051a2641516ba88d22a995f50d755fd763444a3e5b9fd88e760386574e7bd"
+  end
+
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zip" => [:build, :test]
