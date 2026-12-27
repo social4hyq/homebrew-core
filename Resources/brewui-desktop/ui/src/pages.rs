@@ -561,11 +561,15 @@ fn desktop_version_summary(app: &DesktopApp, loading: bool) -> String {
     if let Some(sideload) = &app.sideload
         && sideload.available
     {
-        parts.push(format!(
+        let mut sideload_text = format!(
             "{} {}",
             l10n::text("侧载", "Sideload"),
             desktop_sideload_version_text(sideload)
-        ));
+        );
+        if let Some(count) = sideload.download_count {
+            sideload_text.push_str(&format!(" · ↓ {count}"));
+        }
+        parts.push(sideload_text);
     }
     if app.has_debug_channel() {
         if !app.formula_installed {
@@ -1388,6 +1392,47 @@ impl BrewUi {
                     .child(div().flex_1())
                     .child(update_index)
                     .child(refresh),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(segmented_control(
+                        this.clone(),
+                        "desktop-sort",
+                        [
+                            l10n::text("默认", "Default"),
+                            l10n::text("最近更新", "Recently updated"),
+                            l10n::text("最多下载", "Most downloaded"),
+                            l10n::text("最新发布", "Latest release"),
+                        ],
+                        self.desktop_sort,
+                        p,
+                        |ui, sort, cx| {
+                            ui.desktop_sort = sort;
+                            ui.ensure_selection();
+                            cx.notify();
+                        },
+                    ))
+                    .child(segmented_control(
+                        this.clone(),
+                        "desktop-category",
+                        [
+                            l10n::text("全部分类", "All categories"),
+                            l10n::text("自有应用", "First-party"),
+                            l10n::text("社区移植", "Community ports"),
+                            l10n::text("兼容层", "Compatibility layers"),
+                        ],
+                        self.desktop_category,
+                        p,
+                        |ui, category, cx| {
+                            ui.desktop_category = category;
+                            ui.ensure_selection();
+                            cx.notify();
+                        },
+                    )),
             );
         let note = div()
             .flex_none()
@@ -1450,8 +1495,8 @@ impl BrewUi {
                     )
                 } else {
                     l10n::text(
-                        "调整搜索文字或状态筛选",
-                        "Adjust the search text or status filter",
+                        "调整搜索文字、分类或状态筛选",
+                        "Adjust the search text, category or status filter",
                     )
                 },
                 p,
@@ -1477,16 +1522,24 @@ impl BrewUi {
                                 } else {
                                     l10n::text("下载安装包", "Download package")
                                 };
+                                let source = if sideload.download_url.starts_with("https://github.com/")
+                                {
+                                    "github"
+                                } else {
+                                    "atomgit"
+                                };
                                 Some((
                                     SharedString::from(format!("desktop-sideload-download-{ix}")),
                                     SharedString::from(label),
                                     sideload.download_url.clone(),
+                                    Some(source),
                                 ))
                             } else if !sideload.detail_url.is_empty() {
                                 Some((
                                     SharedString::from(format!("desktop-sideload-detail-{ix}")),
                                     SharedString::from(l10n::text("查看详情", "Details")),
                                     sideload.detail_url.clone(),
+                                    None,
                                 ))
                             } else {
                                 None
@@ -1563,7 +1616,8 @@ impl BrewUi {
                                             .child(summary),
                                     ),
                             );
-                        if let Some((id, label, url)) = sideload_action {
+                        if let Some((id, label, url, download_source)) = sideload_action {
+                            let app_id = app.id.clone();
                             row = row.child(action_button(
                                 this_row.clone(),
                                 id,
@@ -1571,8 +1625,12 @@ impl BrewUi {
                                 BtnKind::Primary,
                                 !task_running && !desktop_loading,
                                 p,
-                                move |_ui, _window, cx| {
-                                    cx.open_url(&url);
+                                move |ui, _window, cx| {
+                                    if let Some(source) = download_source {
+                                        ui.open_sideload_download(&app_id, &url, source, cx);
+                                    } else {
+                                        cx.open_url(&url);
+                                    }
                                 },
                             ));
                         }
@@ -3590,8 +3648,20 @@ impl BrewUi {
                         p,
                     ))
                     .child(kv_row(
-                        l10n::text("发布时间", "Published"),
+                        l10n::text("版本首次发布", "Version released"),
+                        desktop_date_text(&sideload.version_published_at),
+                        p,
+                    ))
+                    .child(kv_row(
+                        l10n::text("最近更新", "Last updated"),
                         desktop_date_text(&sideload.published_at),
+                        p,
+                    ))
+                    .child(kv_row(
+                        l10n::text("下载次数", "Downloads"),
+                        sideload
+                            .download_count
+                            .map_or_else(|| "—".to_string(), |count| count.to_string()),
                         p,
                     ));
                 if !sideload.category.is_empty() {
@@ -3628,6 +3698,12 @@ impl BrewUi {
                 let mut actions = div().flex().flex_wrap().items_center().gap(px(6.0));
                 if !sideload.download_url.is_empty() {
                     let url = sideload.download_url.clone();
+                    let source = if url.starts_with("https://github.com/") {
+                        "github"
+                    } else {
+                        "atomgit"
+                    };
+                    let app_id = app.id.clone();
                     let label = if sideload.download_url.ends_with(".app") {
                         l10n::text("下载 .app", "Download .app")
                     } else {
@@ -3640,8 +3716,8 @@ impl BrewUi {
                         BtnKind::Primary,
                         true,
                         p,
-                        move |_ui, _window, cx| {
-                            cx.open_url(&url);
+                        move |ui, _window, cx| {
+                            ui.open_sideload_download(&app_id, &url, source, cx);
                         },
                     ));
                 }
@@ -3661,6 +3737,7 @@ impl BrewUi {
                 }
                 if !sideload.mirror_url.is_empty() && sideload.mirror_url != sideload.download_url {
                     let url = sideload.mirror_url.clone();
+                    let app_id = app.id.clone();
                     actions = actions.child(action_button(
                         this.clone(),
                         "desktop-inspector-sideload-mirror",
@@ -3668,8 +3745,8 @@ impl BrewUi {
                         BtnKind::Ghost,
                         true,
                         p,
-                        move |_ui, _window, cx| {
-                            cx.open_url(&url);
+                        move |ui, _window, cx| {
+                            ui.open_sideload_download(&app_id, &url, "github", cx);
                         },
                     ));
                 }
