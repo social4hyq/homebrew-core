@@ -1,0 +1,13 @@
+OHOS: adapt snow-draw-engine session caching to the Rust 1.100 atomic try_update API.
+
+--- a/crates/snow-draw-engine/src/session.rs
++++ b/crates/snow-draw-engine/src/session.rs
+@@ -105,7 +105,7 @@
+ 
+ fn reserve_session_capacity(usage: &AtomicUsize, capacity: usize) -> bool {
+     usage
+-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
++        .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+             used.checked_add(capacity)
+                 .filter(|total| *total <= SESSION_CACHE_BUDGET)
+         })
