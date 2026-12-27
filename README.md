@@ -1,6 +1,6 @@
 # social4hyq/core · 鸿蒙 PC 桌面工具与开发应用
 
-面向鸿蒙 PC（HarmonyOS PC）的 Homebrew 第三方 tap（对应 [Harmonybrew](https://harmonybrew.atomgit.com)，Homebrew 的鸿蒙移植）。仓库里的桌面工具软件由 `social4hyq/homebrew-core` 移植、适配并打包，经 CI 构建后发布到桌面应用站 **<https://hybrora.com/hmapp/>**。npm 包的鸿蒙适配在社区仓 [ohos-npm-ports](https://github.com/ohos-npm-ports/ohos-npm-ports)，npm 包装不上或跑不起来时先去那里找。
+面向鸿蒙 PC（HarmonyOS PC）的 Homebrew 第三方 tap（对应 [Harmonybrew](https://harmonybrew.atomgit.com)）。桌面工具由本仓库移植打包，侧载下载见 **<https://hybrora.com/hmapp/>**。npm 包的鸿蒙适配见社区仓 [ohos-npm-ports](https://github.com/ohos-npm-ports/ohos-npm-ports)。
 
 ## 快速开始
 
@@ -11,14 +11,14 @@ brew trust social4hyq/core   # 显式信任第三方 tap
 # CLI
 brew install social4hyq/core/t3-code-cli
 
-# 桌面应用：先交付 HAP，再显式签名并部署到设备（部分应用需加 --ensure-acl）
+# 桌面应用（HAP 部署到设备）
 brew install social4hyq/core/ohos-app social4hyq/core/snow-shot-desktop
 ohos-app install snow-shot-desktop --ensure-acl
 ```
 
 `brew install <name>-desktop` 只交付 HAP 和描述文件，不会自动安装到设备，具体安装命令以各 formula 的 `caveats` 为准。应用安装、升级与卸载方式见[桌面应用部署说明](docs/desktop-app-release-notes.md)。也可以在设备上安装图形界面 **BrewUI**（`brew install social4hyq/core/brewui-desktop && ohos-app install brewui-desktop`）浏览和管理侧载应用。
 
-不想安装 brew 时，可以直接从[桌面应用下载页](https://hybrora.com/hmapp/)下载已签名的 `.app`（AtomGit 直链，GitHub 镜像为 `.tar.xz` 压缩包）进行侧载安装。**侧载同时要求 HarmonyOS 系统版本 ≥ 7.0.0.130SP7 且应用市场版本 ≥ 7.10.1.300（两项缺一不可）**，并在「设置 → 隐私和安全 → 高级」开启「允许非应用市场的应用」，满足后双击 `.app` 按提示安装。下载页由 CI 根据 release 元数据自动生成，同时发布到 Cloudflare Pages（<https://hybrora.com/hmapp/>）与 GitHub Pages 镜像（<https://social4hyq.github.io/homebrew-core/>），AtomGit 与 GitHub 双源提供下载。BrewUI 读取的侧载目录地址为 <https://hybrora.com/hmapp/index.json>。
+不想安装 brew 时，可以从[桌面应用下载页](https://hybrora.com/hmapp/)下载已签名的 `.app`（GitHub 镜像为 `.tar.xz`，解压后得到 `.app`）进行侧载安装。**要求 HarmonyOS ≥ 7.0.0.130SP7 且应用市场 ≥ 7.10.1.300**，并在「设置 → 隐私和安全 → 高级」开启「允许非应用市场的应用」，然后双击 `.app` 安装。备用镜像：<https://social4hyq.github.io/homebrew-core/>；侧载目录 JSON：<https://hybrora.com/hmapp/index.json>。
 
 ## 桌面应用
 
@@ -26,7 +26,7 @@ ohos-app install snow-shot-desktop --ensure-acl
 
 ### 社区移植、封装与本仓库自研应用
 
-下列软件由社区基于对应开源项目移植/封装（非原厂官方发布），或为本仓库自研应用：
+社区非官方移植/封装，或本仓库自研：
 
 | 应用 | Formula | 说明 |
 |---|---|---|
@@ -100,8 +100,6 @@ ohos-app install snow-shot-desktop --ensure-acl
   <img src="docs/images/upstream-tap-pr-stats-light.svg" alt="自有 tap 共 70 个公式包（当前 tap 51 个及已迁往官方 core 的 19 个）的首次合入 PR 日期与后续更新 PR 次数统计图。" width="960">
 </picture>
 
-第一张图保留「本 tap → 官方 core」的迁移时间线（补齐 12 月的 `lunasvg` 等条目）；第二张图按公式文件在主干上的改动关联合入 PR，统计各包在自有 tap 的首次合入 PR 与后续更新 PR 次数（具体口径与特殊条目说明见图底注释）。更新迁移表后执行 `python3 .github/scripts/update-upstream-charts.py`（需设置 `GITHUB_TOKEN` 或已登录 `gh`），即可重新生成这 4 个 SVG。
-
 | Formula | 作用 | 状态 | MR |
 |---|---|---|---|
 | [`lazygit`](https://harmonybrew.atomgit.com/packages/#formula/lazygit) | Git 终端界面，在终端里用键盘完成暂存、提交、分支、rebase 等操作 | ✅ 已合入 | [!8586](https://gitcode.com/Harmonybrew/homebrew-core/merge_requests/8586) |
@@ -130,7 +128,7 @@ ohos-app install snow-shot-desktop --ensure-acl
 | `sshport` | 把远程开发机的服务端口映射到本机同名端口 | 无计划（内部小工具） | — |
 | `hishell-font` | 为鸿蒙 PC 终端（HiShell）安装并配置 Nerd Font | 无计划（内部小工具） | — |
 
-已合入的 Formula 名称链接到官方软件包页面；MR 栏括号内为后续修复。已下线条目仅作记录，不代表仍可安装。
+括号内 MR 为后续修复。
 
 ## 迁移说明
 

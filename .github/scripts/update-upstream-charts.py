@@ -8,6 +8,9 @@ Inputs:
 - GitHub closed/merged PRs of social4hyq/homebrew-core plus git file history
   on origin/main for per-formula first PR and update PR counts.
 
+Usage (from repo root):
+    python3 .github/scripts/update-upstream-charts.py
+
 Requires Python 3 stdlib and git. Token resolution for GitHub API:
 GITHUB_TOKEN / GH_TOKEN env var, then `gh auth token` locally.
 """
@@ -238,14 +241,7 @@ def render_roadmap_svg(palette, items):
         cards.append({"ym": ym, "y": y, "h": h, "lines": lines})
         y += h + 12
 
-    reentry_notes = []
-    if any(n == "lunasvg" for n, _ in items):
-        reentry_notes.append("注：时间线按迁移表首个 MR 的合入日期归月；lunasvg 曾于 5 月进入官方 core，后经清理于 12 月重新合入。")
-    else:
-        reentry_notes.append("注：时间线按下方迁移表各条目首个 MR 的合入日期归月。")
-    foot_lines = reentry_notes + ["数据由 .github/scripts/update-upstream-charts.py 根据下方表格与官方 MR 记录生成，详细链接见下表。"]
-    foot_y = y + 22
-    height = foot_y + len(foot_lines) * 22 + 16
+    height = y + 14
 
     p = palette
     count = len(items)
@@ -290,8 +286,6 @@ def render_roadmap_svg(palette, items):
         cy = card["y"] + 28
         out.append(f'<circle cx="63" cy="{cy}" r="19" fill="{p["green_box"]}" stroke="{p["green_line"]}"/>')
         out.append(f'<text x="63" y="{cy + 6}" text-anchor="middle" font-size="15" fill="{p["green_text"]}" font-weight="700">{esc(card["ym"][5:])}</text>')
-    for i, line in enumerate(foot_lines):
-        out.append(f'<text x="36" y="{foot_y + i * 22}" font-size="13" fill="{p["sub"]}">{esc(line)}</text>')
     out.append("</g></svg>\n")
     return "".join(out)
 
@@ -323,13 +317,10 @@ def render_tap_stats_svg(palette, cur_items, mig_items):
         y += h + 24
 
     foot_lines = [
-        "口径：按公式文件在主干上的改动关联合入 PR（含改名追溯），剔除 CI 直接 push 的 bottle 提交。",
-        "首次 PR = 该公式首个经 PR 合入的变更（早期未经 PR 直接入库的包，取首次经 PR 修改的记录）；右侧为首次 PR 之后的更新 PR 次数。",
-        "标「—」的 4 个早期包（lazygit、cryptography、hermes-agent、yazi）在 2026-06-21 本仓 GitHub 快照之前已直接贡献至官方 core，本仓主干无已合入 PR。",
-        "本图由 .github/scripts/update-upstream-charts.py 根据 GitHub 合入 PR 自动生成。",
+        "注：统计公式文件的合入 PR（不含 bottle 直接提交）；「—」为本仓主干无已合入 PR 的早期包。",
     ]
-    foot_y = y + 2
-    H = foot_y + len(foot_lines) * 22 + 18
+    foot_y = y + 4
+    H = foot_y + 26 + 14
 
     total_n = len(cur_items) + len(mig_items)
     out = [
@@ -341,9 +332,8 @@ def render_tap_stats_svg(palette, cur_items, mig_items):
         f'<text x="32" y="48" font-size="24" fill="{p["title"]}" font-weight="700">自有 tap 各 Formula 的首次 PR 与更新次数</text>',
         f'<text x="32" y="80" font-size="15" fill="{p["sub"]}">来源：GitHub social4hyq/homebrew-core 已合入 PR · 共 {total_n} 个包（当前 tap {len(cur_items)} 个 + 已迁出迁移包 {len(mig_items)} 个）</text>',
         f'<rect x="32" y="104" width="{W - 64}" height="96" rx="14" fill="{p["card_bg"]}" stroke="{p["border"]}"/>',
-        f'<text x="50" y="132" font-size="14" font-weight="700" fill="{p["title"]}">每行从左到右：名称（等宽） → 首次 PR 日期 → #首次 PR 编号 → 更新次数横条与数字</text>',
-        f'<text x="50" y="160" font-size="13.5" fill="{p["sub"]}">横条与最右数字表示「首次 PR 之后的更新 PR 次数」，所有行共用同一横条标尺。</text>',
-        f'<text x="50" y="184" font-size="13" fill="{p["sub"]}">排序：各组内按首次 PR 合入日期从早到晚排列（左列为前半部分，右列为后半部分）。</text>',
+        f'<text x="50" y="136" font-size="14" fill="{p["title"]}">列：公式名 · 首次合入 PR 日期 · #PR 号 · 首次 PR 后更新 PR 数（共用标尺横条）</text>',
+        f'<text x="50" y="172" font-size="13.5" fill="{p["sub"]}">按首次 PR 日期升序（左列为前半、右列为后半）；未统计直接 push 的 bottle 提交。</text>',
     ]
 
     for b in blocks:
