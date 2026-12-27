@@ -1,0 +1,112 @@
+--- a/crates/tauri/src/window/mod.rs
++++ b/crates/tauri/src/window/mod.rs
+@@ -2653,3 +2653,61 @@
+     crate::test_utils::assert_sync::<super::Window>();
+   }
+ }
++
++#[cfg(target_env = "ohos")]
++impl<R: Runtime> Window<R> {
++  pub fn request_user_attention(
++    &self,
++    request_type: Option<tauri_runtime::UserAttentionType>,
++  ) -> crate::Result<()> {
++    self
++      .window
++      .dispatcher
++      .request_user_attention(request_type)
++      .map_err(Into::into)
++  }
++
++  pub fn maximize(&self) -> crate::Result<()> {
++    self.window.dispatcher.maximize().map_err(Into::into)
++  }
++
++  pub fn unmaximize(&self) -> crate::Result<()> {
++    self.window.dispatcher.unmaximize().map_err(Into::into)
++  }
++
++  pub fn minimize(&self) -> crate::Result<()> {
++    self.window.dispatcher.minimize().map_err(Into::into)
++  }
++
++  pub fn unminimize(&self) -> crate::Result<()> {
++    self.window.dispatcher.unminimize().map_err(Into::into)
++  }
++
++  pub fn set_decorations(&self, decorations: bool) -> crate::Result<()> {
++    self
++      .window
++      .dispatcher
++      .set_decorations(decorations)
++      .map_err(Into::into)
++  }
++
++  pub fn set_fullscreen(&self, fullscreen: bool) -> crate::Result<()> {
++    self
++      .window
++      .dispatcher
++      .set_fullscreen(fullscreen)
++      .map_err(Into::into)
++  }
++
++  pub fn set_icon(&self, icon: crate::image::Image<'_>) -> crate::Result<()> {
++    self
++      .window
++      .dispatcher
++      .set_icon(icon.into())
++      .map_err(Into::into)
++  }
++
++  pub fn start_dragging(&self) -> crate::Result<()> {
++    self.window.dispatcher.start_dragging().map_err(Into::into)
++  }
++}
+--- a/crates/tauri/src/webview/webview_window.rs
++++ b/crates/tauri/src/webview/webview_window.rs
+@@ -2946,3 +2946,45 @@
+     Some(self.window.scene_identifier())
+   }
+ }
++
++#[cfg(target_env = "ohos")]
++impl<R: Runtime> WebviewWindow<R> {
++  pub fn request_user_attention(
++    &self,
++    request_type: Option<tauri_runtime::UserAttentionType>,
++  ) -> crate::Result<()> {
++    self.window.request_user_attention(request_type)
++  }
++
++  pub fn maximize(&self) -> crate::Result<()> {
++    self.window.maximize()
++  }
++
++  pub fn unmaximize(&self) -> crate::Result<()> {
++    self.window.unmaximize()
++  }
++
++  pub fn minimize(&self) -> crate::Result<()> {
++    self.window.minimize()
++  }
++
++  pub fn unminimize(&self) -> crate::Result<()> {
++    self.window.unminimize()
++  }
++
++  pub fn set_decorations(&self, decorations: bool) -> crate::Result<()> {
++    self.window.set_decorations(decorations)
++  }
++
++  pub fn set_fullscreen(&self, fullscreen: bool) -> crate::Result<()> {
++    self.window.set_fullscreen(fullscreen)
++  }
++
++  pub fn set_icon(&self, icon: crate::image::Image<'_>) -> crate::Result<()> {
++    self.window.set_icon(icon)
++  }
++
++  pub fn start_dragging(&self) -> crate::Result<()> {
++    self.window.start_dragging()
++  }
++}

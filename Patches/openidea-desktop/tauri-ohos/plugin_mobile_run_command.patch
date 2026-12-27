@@ -1,0 +1,21 @@
+--- a/crates/tauri/src/plugin/mobile.rs
++++ b/crates/tauri/src/plugin/mobile.rs
+@@ -271,11 +271,15 @@
+ pub(crate) fn run_command<R: Runtime, C: AsRef<str>, F: FnOnce(PluginResponse) + Send + 'static>(
+   _name: &str,
+   _handle: &AppHandle<R>,
+-  _command: C,
++  _origin: Option<&Webview<R>>,
++  command: C,
+   _payload: serde_json::Value,
+-  _handler: F,
++  handler: F,
+ ) -> Result<(), PluginInvokeError> {
+-  // TODO
++  handler(Err(serde_json::Value::String(format!(
++    "mobile plugin command {} is not implemented on OpenHarmony",
++    command.as_ref()
++  ))));
+   Ok(())
+ }
+ 

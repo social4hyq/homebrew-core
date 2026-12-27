@@ -1,0 +1,40 @@
+--- a/crates/tauri/src/protocol/mod.rs
++++ b/crates/tauri/src/protocol/mod.rs
+@@ -31,7 +31,7 @@
+ /// On Windows and Android custom protocols are served over `http(s)://{scheme}.localhost`;
+ /// everywhere else they are served over `{scheme}://localhost`.
+ pub(crate) fn origin(scheme: &str, use_https: bool) -> String {
+-  if cfg!(windows) || cfg!(target_os = "android") {
++  if cfg!(any(windows, target_os = "android", target_env = "ohos")) {
+     let http = if use_https { "https" } else { "http" };
+     format!("{http}://{scheme}.localhost")
+   } else {
+--- a/crates/tauri/src/webview/mod.rs
++++ b/crates/tauri/src/webview/mod.rs
+@@ -2136,12 +2136,12 @@
+         let scheme = current_url.scheme();
+         let protocols = self.manager().webview.uri_scheme_protocols.lock().unwrap();
+ 
+-        #[cfg(all(not(windows), not(target_os = "android")))]
++        #[cfg(all(not(windows), not(target_os = "android"), not(target_env = "ohos")))]
+         let local = protocols.contains_key(scheme);
+ 
+-        // on window and android, custom protocols are `http://<protocol-name>.path/to/route`
++        // on window, android and ohos, custom protocols are `http://<protocol-name>.localhost/...`
+         // so we check using the first part of the domain
+-        #[cfg(any(windows, target_os = "android"))]
++        #[cfg(any(windows, target_os = "android", target_env = "ohos"))]
+         let local = {
+           // the custom app origin is always https, but other protocols follow `use_https_scheme`
+           let scheme = scheme == if uses_https { "https" } else { "http" };
+--- a/crates/tauri/src/protocol/isolation.rs
++++ b/crates/tauri/src/protocol/isolation.rs
+@@ -26,7 +26,7 @@
+   window_origin: String,
+   use_https_scheme: bool,
+ ) -> UriSchemeProtocolHandler {
+-  let frame_src = if cfg!(any(windows, target_os = "android")) {
++  let frame_src = if cfg!(any(windows, target_os = "android", target_env = "ohos")) {
+     let https = if use_https_scheme { "https" } else { "http" };
+     format!("{https}://{schema}.localhost")
+   } else {

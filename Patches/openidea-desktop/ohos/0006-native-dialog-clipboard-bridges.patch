@@ -1,0 +1,237 @@
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -81,6 +81,8 @@
+ [target.'cfg(target_env = "ohos")'.dependencies]
+ napi-ohos = { version = "1.1", features = ["napi8"] }
+ napi-derive-ohos = "1.1"
++ohos-fileuri-binding = "0.2.5"
++openharmony-ability = { git = "https://github.com/harmony-contrib/openharmony-ability.git", rev = "295a276a699ba2352addc69b8cacb6acd3be6ab1" }
+ 
+ [dev-dependencies]
+ # The updater's version order (tauri-plugin-updater compares with semver).
+diff --git a/src-tauri/capabilities/default.json b/src-tauri/capabilities/default.json
+--- a/src-tauri/capabilities/default.json
++++ b/src-tauri/capabilities/default.json
+@@ -33,6 +33,17 @@
+     "core:window:allow-close",
+     "core:window:allow-set-focus",
+     "core:window:allow-unminimize",
+-    "core:window:allow-show"
++    "core:window:allow-show",
++    "core:window:allow-is-fullscreen",
++    "core:window:allow-set-fullscreen",
++    "core:window:allow-is-maximized",
++    "core:window:allow-is-minimized",
++    "core:window:allow-maximize",
++    "core:window:allow-unmaximize",
++    "core:window:allow-is-decorated",
++    "core:window:allow-set-decorations",
++    "core:window:allow-is-maximizable",
++    "core:window:allow-is-minimizable",
++    "core:window:allow-is-closable"
+   ]
+ }
+diff --git a/src-tauri/src/commands/clipboard.rs b/src-tauri/src/commands/clipboard.rs
+--- a/src-tauri/src/commands/clipboard.rs
++++ b/src-tauri/src/commands/clipboard.rs
+@@ -14,14 +14,24 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn clipboard_write_text(app: AppHandle, window: WebviewWindow, text: String) -> IdeResult<()> {
+-    #[cfg(windows)]
+-    let owner = window.hwnd().map_err(|error| ide_core::IdeError::internal(error.to_string()))?.0 as usize;
+-    #[cfg(not(windows))]
+-    let owner = {
++    #[cfg(target_env = "ohos")]
++    {
+         let _ = window;
+-        0
+-    };
+-    with_clipboard(app, move || ide_clipboard::set_text(&text, owner).map_err(ide_core::IdeError::from)).await
++        let payload = serde_json::json!({ "text": text }).to_string();
++        crate::ohos_bridge::call_helper(&app, "ohosClipboardWrite", Some(payload), 15).await?;
++        Ok(())
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        #[cfg(windows)]
++        let owner = window.hwnd().map_err(|error| ide_core::IdeError::internal(error.to_string()))?.0 as usize;
++        #[cfg(not(windows))]
++        let owner = {
++            let _ = window;
++            0
++        };
++        with_clipboard(app, move || ide_clipboard::set_text(&text, owner).map_err(ide_core::IdeError::from)).await
++    }
+ }
+ 
+ /// Copies image pixels to this computer's clipboard, including from remote project windows.
+@@ -67,7 +77,17 @@
+         .map_err(|error| IdeError::internal(format!("Cannot dispatch clipboard access to the main thread: {error}")))?;
+         Ok(rx.await.ok().flatten())
+     }
+-    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
++    #[cfg(target_env = "ohos")]
++    {
++        match crate::ohos_bridge::call_helper(&app, "ohosClipboardRead", None, 15).await {
++            Ok(raw) => Ok(serde_json::from_str::<Option<String>>(&raw).unwrap_or(None)),
++            Err(e) => {
++                tracing::warn!("OHOS clipboard read failed: {e:?}");
++                Ok(None)
++            }
++        }
++    }
++    #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_env = "ohos")))]
+     {
+         with_clipboard(app, || Ok(ide_clipboard::text())).await
+     }
+@@ -78,7 +98,17 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn clipboard_has_text(app: AppHandle) -> IdeResult<bool> {
+-    with_clipboard(app, || Ok(ide_clipboard::has_text())).await
++    #[cfg(target_env = "ohos")]
++    {
++        match crate::ohos_bridge::call_helper(&app, "ohosClipboardHasText", None, 15).await {
++            Ok(raw) => Ok(raw.trim() == "true"),
++            Err(_) => Ok(false),
++        }
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        with_clipboard(app, || Ok(ide_clipboard::has_text())).await
++    }
+ }
+ 
+ /// Absolute paths on the clipboard, empty when it holds no file list.
+diff --git a/src-tauri/src/commands/file_dialog.rs b/src-tauri/src/commands/file_dialog.rs
+--- a/src-tauri/src/commands/file_dialog.rs
++++ b/src-tauri/src/commands/file_dialog.rs
+@@ -45,7 +45,11 @@
+             .await
+             .unwrap_or(false)
+     }
+-    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
++    #[cfg(target_env = "ohos")]
++    {
++        true
++    }
++    #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_env = "ohos")))]
+     {
+         false
+     }
+@@ -75,10 +79,43 @@
+             .map_err(|e| IdeError::internal(e.to_string()))?;
+         Ok(picked.map_err(|e| IdeError::internal(e.to_string()))?.map(|paths| paths.into_iter().map(IpcPath).collect()))
+     }
+-    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
++    #[cfg(target_env = "ohos")]
++    {
++        use tauri::Manager as _;
++        let filters: Vec<serde_json::Value> = options
++            .filters
++            .iter()
++            .map(|f| serde_json::json!({ "name": f.name, "extensions": f.extensions }))
++            .collect();
++        let default_path = options
++            .default_path
++            .as_ref()
++            .map(|p| p.to_string_lossy().replace('\\', "/"));
++        let payload = serde_json::json!({
++            "title": options.title,
++            "defaultPath": default_path,
++            "directory": options.directory,
++            "multiple": options.multiple,
++            "save": options.save,
++            "filters": filters,
++        })
++        .to_string();
++        let raw =
++            crate::ohos_bridge::call_helper(window.app_handle(), "ohosPickPaths", Some(payload), 300)
++                .await?;
++        let uris: Vec<String> = serde_json::from_str(&raw)
++            .map_err(|e| IdeError::internal(format!("Invalid picker result from ArkTS: {e}")))?;
++        let mut paths = Vec::with_capacity(uris.len());
++        for uri in &uris {
++            let local = crate::ohos_bridge::uri_to_local_path(uri).map_err(IdeError::internal)?;
++            paths.push(IpcPath(local));
++        }
++        Ok(if paths.is_empty() { None } else { Some(paths) })
++    }
++    #[cfg(not(any(all(target_os = "linux", not(target_env = "ohos")), target_env = "ohos")))]
+     {
+         let _ = (window, options);
+-        Err(IdeError::unavailable("The GTK file chooser is only available on Linux"))
++        Err(IdeError::unavailable("The file chooser is unavailable on this platform"))
+     }
+ }
+ 
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -28,6 +28,8 @@
+ mod macos;
+ mod menu;
+ mod mobile;
++#[cfg(target_env = "ohos")]
++mod ohos_bridge;
+ #[cfg(target_os = "macos")]
+ mod page_swipe;
+ mod plugin_web;
+diff --git a/src-tauri/src/ohos_bridge.rs b/src-tauri/src/ohos_bridge.rs
+--- /dev/null
++++ b/src-tauri/src/ohos_bridge.rs
+@@ -0,0 +1,52 @@
++use std::path::PathBuf;
++use std::time::Duration;
++
++use ide_core::{IdeError, IdeResult};
++use percent_encoding::percent_decode_str;
++use tauri::AppHandle;
++
++pub async fn call_helper(
++    app: &AppHandle,
++    method: &'static str,
++    payload: Option<String>,
++    timeout_secs: u64,
++) -> IdeResult<String> {
++    let (tx, rx) = std::sync::mpsc::channel::<String>();
++    app.run_on_main_thread(move || {
++        if let Err(error) =
++            openharmony_ability::call_helper_promise(method, payload.as_deref(), tx.clone())
++        {
++            let _ = tx.send(format!("ERR:{error}"));
++        }
++    })
++    .map_err(|e| IdeError::internal(format!("dispatch helper {method} failed: {e}")))?;
++
++    let received = tokio::time::timeout(
++        Duration::from_secs(timeout_secs),
++        tokio::task::spawn_blocking(move || rx.recv()),
++    )
++    .await
++    .map_err(|_| IdeError::internal(format!("helper {method} timed out after {timeout_secs}s")))?
++    .map_err(|e| IdeError::internal(format!("helper {method} worker failed: {e}")))?
++    .map_err(|e| IdeError::internal(format!("helper {method} channel closed: {e}")))?;
++
++    if let Some(err) = received.strip_prefix("ERR:") {
++        return Err(IdeError::internal(format!("helper {method}: {err}")));
++    }
++    Ok(received)
++}
++
++pub fn uri_to_local_path(uri: &str) -> Result<PathBuf, String> {
++    if let Ok(path) = ohos_fileuri_binding::get_path_from_uri(uri) {
++        if !path.is_empty() {
++            return Ok(PathBuf::from(path));
++        }
++    }
++    let rest = uri
++        .strip_prefix("file://docs")
++        .ok_or_else(|| format!("Unsupported picker URI: {uri}"))?;
++    let decoded = percent_decode_str(rest)
++        .decode_utf8()
++        .map_err(|e| format!("Invalid URI encoding {uri}: {e}"))?;
++    Ok(PathBuf::from(decoded.as_ref()))
++}

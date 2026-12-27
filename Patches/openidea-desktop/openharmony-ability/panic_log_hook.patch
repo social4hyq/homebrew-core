@@ -1,0 +1,27 @@
+--- a/crates/ability/src/app.rs
++++ b/crates/ability/src/app.rs
+@@ -307,6 +307,24 @@
+ 
+ impl OpenHarmonyApp {
+     pub fn new() -> Self {
++        static PANIC_HOOK_ONCE: std::sync::Once = std::sync::Once::new();
++        PANIC_HOOK_ONCE.call_once(|| {
++            std::panic::set_hook(Box::new(|info| {
++                #[link(name = "hilog_ndk.z")]
++                unsafe extern "C" {
++                    fn OH_LOG_Print(ty: u32, level: u32, domain: u32, tag: *const std::ffi::c_char, fmt: *const std::ffi::c_char, ...) -> u16;
++                }
++                let bt = std::backtrace::Backtrace::force_capture();
++                let full = format!("OI-RUST-PANIC info={info}\nbacktrace:\n{bt}");
++                for (i, line) in full.lines().enumerate() {
++                    if let Ok(cs) = std::ffi::CString::new(format!("[{i}] {line}")) {
++                        unsafe {
++                            OH_LOG_Print(0, 6, 0x0A11, c"OIPanic".as_ptr(), c"%{public}s".as_ptr(), cs.as_ptr());
++                        }
++                    }
++                }
++            }));
++        });
+         Self {
+             #[allow(clippy::arc_with_non_send_sync)]
+             inner: Arc::new(RwLock::new(OpenHarmonyAppInner::new())),

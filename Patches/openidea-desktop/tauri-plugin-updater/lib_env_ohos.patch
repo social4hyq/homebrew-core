@@ -1,0 +1,24 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -103,12 +103,15 @@
+             builder = builder.version_comparator(|current, update| update.version != current);
+         }
+ 
+-        #[cfg(any(
+-            target_os = "linux",
+-            target_os = "dragonfly",
+-            target_os = "freebsd",
+-            target_os = "netbsd",
+-            target_os = "openbsd"
++        #[cfg(all(
++            any(
++                target_os = "linux",
++                target_os = "dragonfly",
++                target_os = "freebsd",
++                target_os = "netbsd",
++                target_os = "openbsd"
++            ),
++            not(target_env = "ohos")
+         ))]
+         {
+             let env = app.env();

@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "OpenIDEA desktop IDE"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "OpenIDEA desktop IDE"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "OpenIDEA"
+    },
+    {
+      "name": "clipboard_permission_reason",
+      "value": "Read text, files and images pasted into the editor"
+    },
+    {
+      "name": "writable_code_reason",
+      "value": "Compile and run sandboxed WebAssembly plugins"
+    }
+  ]
+}

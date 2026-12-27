@@ -1,0 +1,156 @@
+--- a/src/ohos/mod.rs
++++ b/src/ohos/mod.rs
+@@ -8,12 +8,31 @@
+ use crate::{Error, RGBA, Rect, RequestAsyncResponder, Result};
+ use cookie::Cookie;
+ use http::{Request, Response, Uri};
+-use openharmony_ability::{WebViewBuilder, WebViewStyle, Webview, native_web::WebProxyBuilder};
++use openharmony_ability::{
++  WebViewBuilder, WebViewStyle, Webview,
++  native_web::{
++    ArkWebResponse, CustomProtocolHandler, Web as NativeWeb, WebProxyBuilder,
++  },
++};
+ use raw_window_handle::HasWindowHandle;
+ 
+ use crate::util::Counter;
+ 
+ static COUNTER: Counter = Counter::new();
++
++fn is_workaround_http_uri(uri: &str, protocol: &str) -> bool {
++  uri
++    .strip_prefix("http")
++    .and_then(|rest| rest.strip_prefix("://"))
++    .and_then(|rest| rest.strip_prefix(protocol))
++    .and_then(|rest| rest.strip_prefix('.'))
++    .is_some()
++}
++
++fn revert_http_workaround(uri: &str, protocol: &str) -> String {
++  uri.replace(&format!("http://{protocol}."), &format!("{protocol}://"))
++}
++
+ 
+ pub(crate) struct InnerWebView {
+   id: String,
+@@ -127,17 +146,114 @@
+         Error::OpenHarmonyInitError(format!("Failed to add controller attach listener: {}", e))
+       })?;
+ 
+-    for (protocol, callback) in custom_protocols {
+-      let webview_id = id.clone();
++    let shared_protocols: std::collections::HashMap<_, _> = custom_protocols
++      .into_iter()
++      .map(|(k, v)| (k, std::sync::Arc::new(v)))
++      .collect();
++
++    for (protocol, callback) in &shared_protocols {
++      let cb = callback.clone();
++      let cb_label = id.clone();
+       webview
+-        .custom_protocol_async(protocol, move |_web, req, _is_on_main_frame, responder| {
+-          let responder: Box<dyn FnOnce(Response<Cow<'static, [u8]>>)> = Box::new(move |resp| {
++        .custom_protocol_async(protocol.clone(), move |_url, req, _is_on_main_frame, responder| {
++          let responder_box: Box<dyn FnOnce(Response<Cow<'static, [u8]>>)> = Box::new(move |resp| {
+             responder.respond(resp);
+           });
+-
+-          (callback)(&webview_id, req, RequestAsyncResponder { responder });
++          (cb)(cb_label.as_str(), req, RequestAsyncResponder {
++            responder: responder_box,
++          });
+         })
+         .unwrap();
++    }
++
++    {
++      let http_protocols = shared_protocols.clone();
++      let http_web_id = id.clone();
++      let handler = CustomProtocolHandler::new();
++      handler.on_request_start(move |req, req_handle| {
++        let url = req.url();
++        let Some((protocol_name, callback)) = http_protocols.iter().find(|(name, _)| {
++          is_workaround_http_uri(&url, name)
++        }) else {
++          return false;
++        };
++
++        let canonical_url = revert_http_workaround(&url, protocol_name);
++        let method = req.method();
++        let header = req.headers();
++        let request_body = req.http_body_stream();
++        let mut req_handle = Some(req_handle);
++        let cb = callback.clone();
++        let cb_web_id = http_web_id.clone();
++
++        let respond_fn = std::sync::Arc::new(move |response: Response<Cow<'static, [u8]>>, mut handle_slot: Option<openharmony_ability::native_web::ResourceHandle>| {
++          let header = response.headers();
++          let body = response.body();
++          let status = response.status();
++          let body_slice = match body {
++            Cow::Borrowed(slice) => slice,
++            Cow::Owned(vec) => vec.as_slice(),
++          };
++          let resp = ArkWebResponse::new();
++          header.iter().for_each(|(k, v)| {
++            resp.set_header(k.as_str(), v.to_str().unwrap_or_default(), true);
++          });
++          resp.set_status(status.as_u16() as _);
++          if let Some(h) = handle_slot.take() {
++            h.receive_response(resp);
++            h.receive_data(body_slice);
++            h.finish();
++          }
++        });
++
++        match request_body {
++          Some(body) => {
++            let size = body.size();
++            body.read(size as usize, move |buf| {
++              let mut builder = Request::builder().method(method.as_str()).uri(canonical_url.clone());
++              for (key, value) in header.iter() {
++                if let (Ok(hname), Ok(hval)) = (
++                  http::header::HeaderName::from_bytes(key.as_bytes()),
++                  http::header::HeaderValue::from_bytes(value.as_bytes()),
++                ) {
++                  builder = builder.header(hname, hval);
++                }
++              }
++              let request = match builder.body(buf) {
++                Ok(r) => r,
++                Err(_) => return,
++              };
++              let handle_for_cb = req_handle.take();
++              let respond_fn_once = respond_fn.clone();
++              let responder = Box::new(move |resp: Response<Cow<'static, [u8]>>| {
++                respond_fn_once(resp, handle_for_cb);
++              });
++              (cb)(cb_web_id.as_str(), request, RequestAsyncResponder { responder });
++            });
++          }
++          None => {
++            let mut builder = Request::builder().method(method.as_str()).uri(canonical_url);
++            for (key, value) in header.iter() {
++              if let (Ok(hname), Ok(hval)) = (
++                http::header::HeaderName::from_bytes(key.as_bytes()),
++                http::header::HeaderValue::from_bytes(value.as_bytes()),
++              ) {
++                builder = builder.header(hname, hval);
++              }
++            }
++            if let Ok(request) = builder.body(vec![]) {
++              let responder = Box::new(move |resp: Response<Cow<'static, [u8]>>| {
++                respond_fn(resp, req_handle.take());
++              });
++              (cb)(cb_web_id.as_str(), request, RequestAsyncResponder { responder });
++            }
++          }
++        }
++
++        true
++      });
++      let web_native = NativeWeb::new(id.clone());
++      let _ = web_native.custom_protocol("http", handler);
+     }
+ 
+     Ok(Self { id, webview })
