@@ -8,8 +8,8 @@ class ObsidianDesktop < Formula
   license :cannot_represent
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.15.1-r49"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "848ba6b4a3d729ca24dfec69a84aa7690f0ac6eff925652e04fbe540dd49f985"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.16.2-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5f639b00737b90b1f9375bb71dbeed83f7290b1604b4d1924147e28b66608e56"
   end
 
   depends_on "gnu-tar" => :build
