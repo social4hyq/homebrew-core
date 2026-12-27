@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { readSystemProxy, proxyEnvironment, resolveProxyEnvironment } = require(process.env.ANTIGRAVITY_TEST_PROXY || './system-proxy.cjs');
+const { readSystemProxy, proxyEnvironment, resolveProxyEnvironment, resolveProxyEnvironmentSync } = require(process.env.ANTIGRAVITY_TEST_PROXY || './system-proxy.cjs');
 
 test('waits for ArkTS and supplies the system proxy to the language server', async () => {
   let calls = 0;
@@ -63,6 +63,15 @@ test('resolveProxyEnvironment falls back from system to env to local proxy and p
   assert.deepEqual(none, {});
 });
 
+test('resolveProxyEnvironmentSync resolves proxy before child spawn without waiting on system bridge', () => {
+  const fromEnv = resolveProxyEnvironmentSync({ env: { HTTPS_PROXY: 'http://127.0.0.1:7891' }, probeLocalSync: () => false });
+  assert.equal(fromEnv.HTTPS_PROXY, 'http://127.0.0.1:7891');
+  const fromLocal = resolveProxyEnvironmentSync({ env: {}, probeLocalSync: (p) => p === 7890 });
+  assert.equal(fromLocal.HTTPS_PROXY, 'http://127.0.0.1:7890');
+  assert.equal(fromLocal.NO_PROXY, 'localhost,127.0.0.1,::1');
+  assert.deepEqual(resolveProxyEnvironmentSync({ env: {}, probeLocalSync: () => false }), {});
+});
+
 test('closing the Antigravity window asks before terminating its engine', async () => {
   const file = process.env.ANTIGRAVITY_TEST_PROXY
     ? path.join(path.dirname(process.env.ANTIGRAVITY_TEST_PROXY), 'antigravity-bootstrap.cjs')
@@ -96,7 +105,7 @@ test('closing the Antigravity window asks before terminating its engine', async 
       if (name === 'electron') return electron;
       if (name === 'child_process') return { spawn: () => server };
       if (name === 'fs') return { readFileSync: () => '{"home":"/host","engine":"/host/agy"}', existsSync: () => true, mkdirSync() {} };
-      if (name === './system-proxy.cjs') return { readSystemProxy, proxyEnvironment };
+      if (name === './system-proxy.cjs') return { readSystemProxy, proxyEnvironment, resolveProxyEnvironmentSync: () => ({}) };
       if (name === './quit-confirmation.cjs') return helper;
       return require(name);
     },
@@ -159,7 +168,7 @@ test('the sideloaded Hub loads from userData and clears the startup marker witho
           } };
         }
         if (name === 'original-fs') return fs;
-        if (name === './system-proxy.cjs') return { readSystemProxy: async () => null, proxyEnvironment };
+        if (name === './system-proxy.cjs') return { readSystemProxy: async () => null, proxyEnvironment, resolveProxyEnvironmentSync: () => ({}) };
         if (name === './quit-confirmation.cjs') return { createQuitConfirmation: () => ({}) };
         if (name === main) return app.emit('web-contents-created', {}, contents);
         return require(name);

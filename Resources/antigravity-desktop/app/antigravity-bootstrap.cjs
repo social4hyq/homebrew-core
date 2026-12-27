@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 let rawFs = fs;
 try { rawFs = require('original-fs'); } catch (_) { /* vm test fallback */ }
-const { readSystemProxy, proxyEnvironment, resolveProxyEnvironment } = require('./system-proxy.cjs');
+const { readSystemProxy, proxyEnvironment, resolveProxyEnvironmentSync } = require('./system-proxy.cjs');
 const { createBrowserBridge, writeXdgOpenShim } = require('./oauth-opener.cjs');
 if (typeof app.setAsDefaultProtocolClient === 'function') {
   const register = app.setAsDefaultProtocolClient.bind(app);
@@ -180,14 +180,19 @@ function launchHostedAsar() {
   }
   rawFs.writeFileSync(pending, '', { mode: 0o600 });
 
-  let cachedProxy = cfg.proxy ? proxyEnvironment(cfg.proxy) : {};
+  let cachedProxy = cfg.proxy ? proxyEnvironment(cfg.proxy) : resolveProxyEnvironmentSync({ env: process.env });
+  if (cachedProxy.HTTPS_PROXY) {
+    try { Object.assign(process.env, cachedProxy); } catch (_) {}
+    dlog('initial proxy for host: ' + cachedProxy.HTTPS_PROXY);
+  }
   if (!cfg.proxy) {
     readSystemProxy(systemPreferences)
-      .then((p) => resolveProxyEnvironment({ env: process.env, systemProxy: p }))
+      .then((p) => proxyEnvironment(p))
       .then((env) => {
-        cachedProxy = env;
-        try { Object.assign(process.env, env); } catch (_) {}
-        if (env.HTTPS_PROXY) dlog('proxy resolved for host: ' + env.HTTPS_PROXY);
+        if (Object.keys(env).length) {
+          cachedProxy = env;
+          try { Object.assign(process.env, env); } catch (_) {}
+        }
       })
       .catch(() => {});
   }
