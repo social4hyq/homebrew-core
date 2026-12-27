@@ -1,6 +1,6 @@
 # social4hyq/core · 鸿蒙 PC 桌面工具与开发应用
 
-面向鸿蒙 PC（HarmonyOS PC）的 Homebrew 第三方 tap（对应 [Harmonybrew](https://harmonybrew.atomgit.com)）。桌面工具由本仓库移植打包，侧载下载见 **<https://hybrora.com/hmapp/>**。npm 包的鸿蒙适配见社区仓 [ohos-npm-ports](https://github.com/ohos-npm-ports/ohos-npm-ports)。
+面向鸿蒙 PC（HarmonyOS PC）的第三方 Homebrew tap（基于 [Harmonybrew](https://harmonybrew.atomgit.com)），提供社区移植的桌面应用、命令行工具与鸿蒙开发工具。你可以通过 Homebrew 安装，也可以直接从 **[桌面应用下载站](https://hybrora.com/hmapp/)** 下载 `.app` 安装。npm 包的鸿蒙适配见社区仓 [ohos-npm-ports](https://github.com/ohos-npm-ports/ohos-npm-ports)。
 
 ## 快速开始
 
@@ -16,50 +16,48 @@ brew install social4hyq/core/ohos-app social4hyq/core/snow-shot-desktop
 ohos-app install snow-shot-desktop --ensure-acl
 ```
 
-`brew install <name>-desktop` 只交付 HAP 和描述文件，不会自动安装到设备，具体安装命令以各 formula 的 `caveats` 为准。应用安装、升级与卸载方式见[桌面应用部署说明](docs/desktop-app-release-notes.md)。也可以在设备上安装图形界面 **BrewUI**（`brew install social4hyq/core/brewui-desktop && ohos-app install brewui-desktop`）浏览和管理侧载应用。
+通过 Homebrew 安装桌面应用后，还需执行 `ohos-app install` 将应用部署到设备，不会自动安装；安装完成后终端会提示对应应用的安装命令。升级、卸载与签名说明见[应用部署指南](docs/desktop-app-release-notes.md)。想在设备上用图形界面管理软件，可安装 **BrewUI**（`brew install social4hyq/core/brewui-desktop && ohos-app install brewui-desktop`）。
 
-不想安装 brew 时，可以从[桌面应用下载页](https://hybrora.com/hmapp/)下载已签名的 `.app`（GitHub 镜像为 `.tar.xz`，解压后得到 `.app`）进行侧载安装。**要求 HarmonyOS ≥ 7.0.0.130SP7 且应用市场 ≥ 7.10.1.300**，并在「设置 → 隐私和安全 → 高级」开启「允许非应用市场的应用」，然后双击 `.app` 安装。备用镜像：<https://social4hyq.github.io/homebrew-core/>；侧载目录 JSON：<https://hybrora.com/hmapp/index.json>。
+不使用 Homebrew 时，直接从 [桌面应用下载站](https://hybrora.com/hmapp/) 下载已签名的 `.app` 双击安装即可（GitHub 渠道为 `.tar.xz` 压缩包，解压后得到 `.app`）。安装前请确认：**HarmonyOS ≥ 7.0.0.130SP7、应用市场 ≥ 7.10.1.300**，并已开启「设置 → 隐私和安全 → 高级 → 允许非应用市场的应用」。备用下载镜像：<https://social4hyq.github.io/homebrew-core/>。
 
 ## 桌面应用
 
-完整列表、图标、安装指南与 `.app` 下载见在线目录 **<https://hybrora.com/hmapp/>**。桌面应用分为两类：
+更多截图与安装包下载见 **[桌面应用下载站](https://hybrora.com/hmapp/)**。按安装方式分为两类：
 
-### 社区移植、封装与本仓库自研应用
+### 直接安装使用
 
-社区非官方移植/封装，或本仓库自研：
+以下应用可直接安装运行（社区非官方移植或本仓库自研）：
 
 | 应用 | Formula | 说明 |
 |---|---|---|
-| BrewUI | [`brewui-desktop`](Formula/b/brewui-desktop.rb) | Homebrew 图形界面与侧载桌面应用管理（本仓库自研） |
-| Harbor | [`harbor-desktop`](Formula/h/harbor-desktop.rb) | `ohos-systemd` 常驻托盘服务管理宿主（本仓库自研） |
-| Bruno | [`bruno-desktop`](Formula/b/bruno-desktop.rb) | API 开发与测试客户端社区移植版 |
-| DSH 社区桌面版 | [`deepseek-harness-desktop`](Formula/d/deepseek-harness-desktop.rb) | DeepSeek Harness（dsh）社区桌面封装 |
-| GenOffice | [`genoffice-desktop`](Formula/g/genoffice-desktop.rb) | Docs、Sheets、Slides、PDF 等 AI 办公套件社区移植版 |
-| Ghostty | [`ghostty-desktop`](Formula/g/ghostty-desktop.rb) | 终端模拟器社区移植版 |
-| Herdr | [`herdr-app-desktop`](Formula/h/herdr-app-desktop.rb) | 编程 Agent 会话管理终端复用器桌面移植版 |
-| Magpie | [`magpie-desktop`](Formula/m/magpie-desktop.rb) | 多模型 AI 网关桌面封装 |
-| Multica | [`multica-desktop`](Formula/m/multica-desktop.rb) | 多编程 Agent 工作区桌面封装 |
-| OpenCode | [`opencode-desktop`](Formula/o/opencode-desktop.rb) | OpenCode 编程助手社区桌面客户端 |
-| Orca | [`orca-desktop`](Formula/o/orca-desktop.rb) | 多编程 Agent 并行工作区桌面封装 |
-| RSCode | [`rscode-desktop`](Formula/r/rscode-desktop.rb) | GPUI 代码编辑器社区移植版 |
-| Snow Shot | [`snow-shot-desktop`](Formula/s/snow-shot-desktop.rb) | 截图、标注、OCR 工具社区移植版 |
-| T3 Code 社区桌面版 | [`t3-code-desktop`](Formula/t/t3-code-desktop.rb) | 基于 T3 Code 开源项目的本地 Web 客户端桌面封装 |
-| Warp | [`warp-desktop`](Formula/w/warp-desktop.rb) | Warp 终端与开发环境社区移植版（基于其公开仓库） |
-| ZCode | [`zcode-desktop`](Formula/z/zcode-desktop.rb) | ZCode 编程工具桌面封装（本地 `zcode --web` 客户端） |
-| Zed | [`zed-desktop`](Formula/z/zed-desktop.rb) | 代码编辑器与协作界面社区移植版 |
+| BrewUI | [`brewui-desktop`](Formula/b/brewui-desktop.rb) | Homebrew 图形界面与桌面应用管理（本仓库自研） |
+| Harbor | [`harbor-desktop`](Formula/h/harbor-desktop.rb) | 后台服务托盘管理工具（本仓库自研，配合 `ohos-systemd` 使用） |
+| Bruno | [`bruno-desktop`](Formula/b/bruno-desktop.rb) | API 开发与测试客户端 |
+| DSH 社区桌面版 | [`deepseek-harness-desktop`](Formula/d/deepseek-harness-desktop.rb) | DeepSeek Harness AI 编程助手 |
+| GenOffice | [`genoffice-desktop`](Formula/g/genoffice-desktop.rb) | 文档、表格、演示文稿与 PDF 办公套件 |
+| Ghostty | [`ghostty-desktop`](Formula/g/ghostty-desktop.rb) | 终端模拟器 |
+| Herdr | [`herdr-app-desktop`](Formula/h/herdr-app-desktop.rb) | 多编程 Agent 会话管理工具 |
+| Magpie | [`magpie-desktop`](Formula/m/magpie-desktop.rb) | AI 模型网关管理界面 |
+| Multica | [`multica-desktop`](Formula/m/multica-desktop.rb) | 多编程 Agent 工作区 |
+| OpenCode | [`opencode-desktop`](Formula/o/opencode-desktop.rb) | OpenCode 编程助手桌面客户端 |
+| Orca | [`orca-desktop`](Formula/o/orca-desktop.rb) | 多编程 Agent 并行工作区 |
+| RSCode | [`rscode-desktop`](Formula/r/rscode-desktop.rb) | 轻量代码编辑器 |
+| Snow Shot | [`snow-shot-desktop`](Formula/s/snow-shot-desktop.rb) | 截图、标注与 OCR 工具 |
+| T3 Code 社区桌面版 | [`t3-code-desktop`](Formula/t/t3-code-desktop.rb) | T3 Code 编程助手桌面客户端 |
+| Warp | [`warp-desktop`](Formula/w/warp-desktop.rb) | 终端与开发环境 |
+| ZCode | [`zcode-desktop`](Formula/z/zcode-desktop.rb) | ZCode 编程工具桌面客户端 |
+| Zed | [`zed-desktop`](Formula/z/zed-desktop.rb) | 代码编辑器 |
 
-### 兼容层外壳（不含原厂安装包）
+### 需自行导入官方组件（兼容层外壳）
 
-以下 formula 仅为本地运行外壳（对外名称以 Hybrora 开头），**不包含原厂安装包**；用户须自行从官方渠道获取合法组件并导入，遵守对应许可与服务条款：
+以下应用仅提供运行外壳，**不含原厂安装包**。安装后需自行从对应软件的官方渠道获取并导入组件才能使用，请遵守各软件的许可条款：
 
-| 外壳名称 | Formula | 适配的用户自行导入组件 |
+| 外壳名称 | Formula | 需自行准备导入的组件 |
 |---|---|---|
 | Hybrora AGY | [`antigravity-desktop`](Formula/a/antigravity-desktop.rb) | Google Antigravity 桌面组件 |
 | Hybrora CC | [`claude-code-desktop`](Formula/c/claude-code-desktop.rb) | Claude / Claude Desktop 桌面组件 |
 | Hybrora GPT | [`codex-desktop`](Formula/c/codex-desktop.rb) | ChatGPT 桌面组件（`chatgpt-desktop` 为其别名） |
 | Hybrora OBN | [`obsidian-desktop`](Formula/o/obsidian-desktop.rb) | Obsidian Linux 桌面组件 |
-
-桌面应用的交付模型、命名约定与维护规范见 [HAP 桌面应用 formula 规范](docs/hap-app-formulae.md)。
 
 ## CLI 应用
 
@@ -73,7 +71,9 @@ ohos-app install snow-shot-desktop --ensure-acl
 | 终端与服务 | [`brew-services`](Formula/b/brew-services.rb)、[`herdr-core`](Formula/h/herdr-core.rb)、[`ohos-systemd`](Formula/o/ohos-systemd.rb)、[`sshport`](Formula/s/sshport.rb) | `brew services` 替代、Agent 会话核心、用户态 `systemd`/`systemctl` 与 SSH 端口转发 |
 | 系统与鸿蒙开发 | [`dotnet`](Formula/d/dotnet.rb)、[`dotnet@11`](Formula/d/dotnet@11.rb)、[`ohos-hap-clt`](Formula/o/ohos-hap-clt.rb) | .NET SDK 与 HarmonyOS HAP 构建命令行工具 |
 
-`claude-code` 与 `claude-code.latest` 分别跟随 stable、latest 频道，两者不能同时安装。`zcode` 默认进入终端交互界面，`zcode --web` 启动浏览器界面；鸿蒙版的 Web 内嵌终端、浏览器自动化和屏幕捕获暂不可用。部分工具安装时可能需要联网下载官方程序，具体以对应 Formula 为准。
+- `claude-code` 与 `claude-code.latest` 分别为稳定版和最新版通道，**不能同时安装**。
+- `zcode` 默认进入终端界面，运行 `zcode --web` 打开浏览器界面；目前浏览器界面暂不支持内嵌终端、浏览器自动化和屏幕捕获。
+- 部分工具首次安装时需要联网下载上游官方程序，请按安装时提示操作。
 
 ## 开发与部署工具
 
@@ -130,9 +130,11 @@ ohos-app install snow-shot-desktop --ensure-acl
 
 括号内 MR 为后续修复。
 
-## 迁移说明
+## 改用官方 core 版本
 
-上表「已合入」的 formula，以及 `codex`、`cc-switch`、`reasonix`、`deepseek-harness`、`nvm`、`ohos-bst-light`、`node-ohos`，现已由官方 core 提供。已安装本 tap 旧版的用户，先卸载旧包，再安装官方包（以下以 bun 为例）：
+上表标记「已合入」的软件，以及 `codex`、`cc-switch`、`reasonix`、`deepseek-harness`、`nvm`、`ohos-bst-light`、`node-ohos`，现在都可以直接从 [Harmonybrew 官方 core](https://harmonybrew.atomgit.com) 安装。
+
+如果你之前安装过本 tap 的旧版本，建议先卸载本 tap 版本、再安装官方版本（以 bun 为例）：
 
 ```bash
 brew update
@@ -140,29 +142,26 @@ brew uninstall social4hyq/core/bun
 brew install bun
 ```
 
-通常官方名与旧名相同，以下几项例外：
+大部分软件切换后包名不变，下面几款名称有变化：
 
-| 本 tap 旧名 | 官方名 | 备注 |
+| 本 tap 旧包名 | 官方包名 | 使用上的变化 |
 |---|---|---|
 | `cc-switch` | [`cc-switch-cli`](https://harmonybrew.atomgit.com/packages/#formula/cc-switch-cli) | |
 | `node-ohos` | [`node`](https://harmonybrew.atomgit.com/packages/#formula/node) | |
 | `ohos-bst-light` | [`ohos-selfsign`](https://harmonybrew.atomgit.com/packages/#formula/ohos-selfsign) | 命令由 `self-sign` 改为 `selfsign` |
 
-`opencode-v1` 已停止维护；官方 `opencode` 为 v2，不是 v1 的原样替代。其余下线项与改名记录见 [docs/offline-history.md](docs/offline-history.md)。
+`opencode-v1` 已停止维护；官方 `opencode` 为 v2 版本，用法与旧版不同。其他已下线软件见[下线记录](docs/offline-history.md)。
 
 ## 已知限制
 
-鸿蒙 PC 对原生可执行文件和动态库有代码签名要求；自行编译或下载的未签名二进制可能因 `Permission denied` 无法运行。纯 JS/TS 脚本不需要二进制签名。
-
-`ohos-compat-shim` 只处理部分已知的系统调用与运行库差异，并非所有工具都会自动加载。需要诊断时可运行 `ohos-shim check`，兼容层的使用方式见其[项目说明](https://github.com/social4hyq/ohos-compat-shim)。历史限制与排查线索见 [docs/known-limitations.md](docs/known-limitations.md)；具体表现以当前系统和工具版本为准。
-
-## HAP 桌面应用 formula
-
-`*-desktop` 类 formula 的交付模型、三命令架构、目录布局（`Patches/` 与 `Resources/`）、标准骨架和命名约定见 [docs/hap-app-formulae.md](docs/hap-app-formulae.md)。发版与从旧版升级的清理顺序见 [docs/desktop-app-release-notes.md](docs/desktop-app-release-notes.md)。
+- 鸿蒙 PC 要求原生程序经过代码签名：自行编译或未签名的可执行文件可能因 `Permission denied` 无法运行（纯 JS/TS 脚本不受影响）。
+- `ohos-compat-shim` 只兼容部分系统差异，不会对所有工具自动生效。遇到兼容性报错时，可先运行 `ohos-shim check` 检查，用法见[项目说明](https://github.com/social4hyq/ohos-compat-shim)与[已知限制文档](docs/known-limitations.md)。
 
 ## 反馈与仓库
 
-问题请到 [GitHub Issues](https://github.com/social4hyq/homebrew-core/issues) 反馈，附 HarmonyOS 版本、`<工具> --version`、复现命令。本仓库以 GitHub 为唯一源头；[atomgit 同名仓库](https://atomgit.com/social4hyq/homebrew-core) 是单向镜像，只为国内更快下载 bottle，请勿向其推送或开 PR。
+遇到问题请到 [GitHub Issues](https://github.com/social4hyq/homebrew-core/issues) 反馈，附上 HarmonyOS 版本、`<工具> --version` 输出和复现命令。代码托管在 GitHub，[AtomGit 镜像仓](https://atomgit.com/social4hyq/homebrew-core) 用于加速国内软件包下载。
+
+维护与适配文档：[HAP 桌面应用规范](docs/hap-app-formulae.md) · [桌面应用部署与发版](docs/desktop-app-release-notes.md)
 
 ## 致谢
 
