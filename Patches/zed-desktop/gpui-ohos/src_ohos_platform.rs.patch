@@ -17,16 +17,26 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
  };
  use openharmony_ability_plugin_app_control::{
      AppControlBridgePlugin, RestartRequest, RestartResponse, SetColorModeRequest,
-@@ -54,7 +58,7 @@
+@@ -54,9 +58,9 @@
      Keymap, Menu, MenuItem, OperatingSystem, OwnedMenu, OwnedMenuItem, PathPromptOptions, Platform,
      PlatformDisplay, PlatformGestures, PlatformInfo, PlatformKeyboardLayout,
      PlatformKeyboardMapper, PlatformTarget, PlatformTextSystem, PlatformWindow,
 -    PriorityQueueReceiver, Result as GpuiResult, RunnableVariant, ScrollPhysics,
-+    PowerMode, PriorityQueueReceiver, Result as GpuiResult, RunnableVariant, ScrollPhysics,
-     SystemNotification, SystemNotificationResponse, Task, ThermalState, WindowAppearance,
-     WindowParams, WindowVisibility,
+-    SystemNotification, SystemNotificationResponse, Task, ThermalState, WindowAppearance,
+-    WindowParams, WindowVisibility,
++    PowerMode, PriorityQueueReceiver, RunnableVariant, ScrollPhysics, SystemNotification,
++    SystemNotificationResponse, Task, ThermalState, WindowAppearance, WindowParams,
++    WindowVisibility,
  };
-@@ -70,6 +74,98 @@
+ 
+ use super::{
+@@ -64,12 +68,103 @@
+     dispatcher::OhosDispatcher,
+     display::OhosDisplay,
+     launch::LaunchState,
+-    screen_capture,
+     text_system::OhosTextSystem,
+     wgpu_context::WgpuContext,
      window::{OhosWindow, OhosWindowContext},
  };
  
@@ -125,7 +135,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
  const FILE_ACCESS_LAUNCH_TIMEOUT: Duration = Duration::from_secs(2);
  
  struct WakeGuard<'a>(&'a OhosDispatcher);
-@@ -124,6 +220,9 @@
+@@ -124,6 +219,9 @@
      sleeping: Rc<Cell<bool>>,
      thermal_state: Rc<Cell<ThermalState>>,
      thermal_state_change: PlatformEventCallback,
@@ -135,7 +145,16 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
      system_state_events: Arc<Mutex<VecDeque<SystemStateChangedEvent>>>,
      bundle_code_dir: Arc<Mutex<Option<PathBuf>>>,
      window_stack_state: Rc<RefCell<Option<Vec<i64>>>>,
-@@ -452,6 +551,17 @@
+@@ -334,7 +432,7 @@
+                     state.actions.insert(id.clone(), action.boxed_clone());
+                     (
+                         "item",
+-                        Some(name.clone()),
++                        Some(name.to_string()),
+                         Some(!disabled),
+                         Some(*checked),
+                         None,
+@@ -452,6 +550,17 @@
                  system_state_waker.wake();
              }
          });
@@ -153,7 +172,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
  
          let file_access = Arc::new(super::file_access::FileAccess::new(
              app.base_path(),
-@@ -532,6 +642,9 @@
+@@ -532,6 +641,9 @@
              sleeping: Rc::new(Cell::new(false)),
              thermal_state: Rc::new(Cell::new(ThermalState::Nominal)),
              thermal_state_change: Rc::new(RefCell::new(None)),
@@ -163,7 +182,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
              system_state_events,
              bundle_code_dir: bundle_code_dir.clone(),
              window_stack_state: Rc::new(RefCell::new(None)),
-@@ -643,6 +756,15 @@
+@@ -643,6 +755,15 @@
                          }
                          Err(error) => warn!("Failed to enumerate OHOS displays: {error}"),
                      }
@@ -179,7 +198,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
                  })
                  .detach();
          }
-@@ -697,6 +819,7 @@
+@@ -697,6 +818,7 @@
              app.register_plugin(FilesBridgePlugin),
              app.register_plugin(NotificationBridgePlugin),
              app.register_plugin(SystemStateBridgePlugin),
@@ -187,7 +206,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
              app.register_plugin(WindowBridgePlugin),
          ] {
              if let Err(error) = result {
-@@ -1055,6 +1178,27 @@
+@@ -1055,6 +1177,27 @@
          }
      }
  
@@ -215,7 +234,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
      fn queue_notification_uri(&self, uri: &str) -> bool {
          let Ok(parsed) = Url::parse(uri) else {
              return false;
-@@ -1509,6 +1653,7 @@
+@@ -1509,6 +1652,7 @@
          self.dispatch_menu_open_events();
          self.dispatch_menu_events();
          self.dispatch_system_state_events();
@@ -223,7 +242,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
          self.dispatch_notification_responses();
  
          // Surface creation, GPU initialization, and file access restoration can finish
-@@ -1911,6 +2056,9 @@
+@@ -1911,6 +2055,9 @@
              sleeping: self.sleeping.clone(),
              thermal_state: self.thermal_state.clone(),
              thermal_state_change: self.thermal_state_change.clone(),
@@ -233,7 +252,85 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
              system_state_events: self.system_state_events.clone(),
              bundle_code_dir: self.bundle_code_dir.clone(),
              window_stack_state: self.window_stack_state.clone(),
-@@ -2837,6 +2985,7 @@
+@@ -2157,48 +2304,6 @@
+         )
+     }
+ 
+-    fn is_screen_capture_supported(&self) -> bool {
+-        if !super::device::can_i_use("SystemCapability.Multimedia.Media.AVScreenCapture") {
+-            return false;
+-        }
+-        if let Some(display) = self.primary_display.borrow().as_ref() {
+-            let (width, height, _) = display.dimensions_and_scale();
+-            if width > 0 && height > 0 {
+-                return true;
+-            }
+-        }
+-        self.app.borrow().as_ref().is_some_and(|app| {
+-            let (width, height) = app.display_size();
+-            i32::try_from(width).is_ok_and(|width| width > 0)
+-                && i32::try_from(height).is_ok_and(|height| height > 0)
+-        })
+-    }
+-
+-    fn screen_capture_sources(
+-        &self,
+-    ) -> oneshot::Receiver<GpuiResult<Vec<Rc<dyn crate::ScreenCaptureSource>>>> {
+-        let mut targets = Vec::new();
+-        if let Some(display) = self.primary_display.borrow().as_ref() {
+-            let (width, height, _) = display.dimensions_and_scale();
+-            targets.push(screen_capture::DisplayCaptureSource {
+-                display_id: display.id_raw() as u64,
+-                width,
+-                height,
+-                is_main: true,
+-            });
+-        }
+-        for display in self.other_displays.borrow().iter() {
+-            let (width, height, _) = display.dimensions_and_scale();
+-            targets.push(screen_capture::DisplayCaptureSource {
+-                display_id: display.id_raw() as u64,
+-                width,
+-                height,
+-                is_main: false,
+-            });
+-        }
+-        screen_capture::sources(targets)
+-    }
+-
+     fn open_window(
+         &self,
+         handle: AnyWindowHandle,
+@@ -2247,7 +2352,7 @@
+                     .atlas()
+                     .ok_or_else(|| anyhow::anyhow!("Primary OHOS window has no GPU atlas"))?;
+                 let scale = display.scale_factor();
+-                let bounds = options.bounds;
++                let bounds = options.window_bounds.get_bounds();
+                 let display_id = options
+                     .display_id
+                     .map(|id| i64::try_from(u64::from(id)))
+@@ -2644,8 +2749,8 @@
+         *self.system_sleep.borrow_mut() = Some(callback);
+     }
+ 
+-    fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap) {
+-        let owned: Vec<OwnedMenu> = menus.into_iter().map(Menu::owned).collect();
++    fn install_menus(&self, menus: &[Menu], keymap: &Keymap) {
++        let owned: Vec<Menu> = menus.to_vec();
+         {
+             let mut state = self.menus.borrow_mut();
+             state.actions.clear();
+@@ -2688,7 +2793,7 @@
+         }
+     }
+ 
+-    fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
++    fn get_menus(&self) -> Option<Vec<Menu>> {
+         self.menus.borrow().menus.clone()
+     }
+ 
+@@ -2837,6 +2942,7 @@
              "hidden": self.was_hidden.get(),
              "quitting": self.quit_started.get(),
              "native_menus": self.native_menus,
@@ -241,7 +338,7 @@ diff --git a/src/ohos/platform.rs b/src/ohos/platform.rs
          })
      }
  
-@@ -2848,6 +2997,14 @@
+@@ -2848,6 +2954,14 @@
          *self.thermal_state_change.borrow_mut() = Some(callback);
      }
  

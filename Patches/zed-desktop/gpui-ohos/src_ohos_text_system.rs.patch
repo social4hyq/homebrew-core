@@ -1,8 +1,7 @@
 diff --git a/src/ohos/text_system.rs b/src/ohos/text_system.rs
-index af12940..659a3bb 100644
 --- a/src/ohos/text_system.rs
 +++ b/src/ohos/text_system.rs
-@@ -1241,7 +1241,7 @@ impl OhosTextSystemState {
+@@ -1241,7 +1241,7 @@
              } else {
                  runs.push(ShapedRun {
                      font_id,
@@ -11,3 +10,22 @@ index af12940..659a3bb 100644
                  });
              }
          }
+@@ -1267,15 +1267,10 @@
+ 
+ fn cosmic_font_features_from(features: &FontFeatures) -> Result<CosmicFontFeatures> {
+     let mut result = CosmicFontFeatures::new();
+-    for feature in features.0.iter() {
+-        let name_bytes: [u8; 4] = feature
+-            .0
+-            .as_bytes()
+-            .try_into()
+-            .context("incorrect feature flag format")?;
+-
++    for (feature, value) in features.tag_value_list() {
++        let name_bytes = feature.to_bytes();
+         let tag = cosmic_text::FeatureTag::new(&name_bytes);
+-        result.set(tag, feature.1);
++        result.set(tag, *value);
+     }
+     Ok(result)
+ }

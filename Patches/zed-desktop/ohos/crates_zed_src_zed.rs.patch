@@ -1,8 +1,7 @@
 diff --git a/crates/zed/src/zed.rs b/crates/zed/src/zed.rs
-index 944a11c..623c221 100644
 --- a/crates/zed/src/zed.rs
 +++ b/crates/zed/src/zed.rs
-@@ -143,6 +143,8 @@ actions!(
+@@ -143,6 +143,8 @@
          ToggleFullScreen,
          /// Zooms the window.
          Zoom,
@@ -11,7 +10,7 @@ index 944a11c..623c221 100644
          /// Triggers a test panic for debugging.
          TestPanic,
          /// Triggers a hard crash for debugging.
-@@ -327,6 +329,95 @@ pub fn init(cx: &mut App) {
+@@ -327,6 +329,95 @@
      .on_action(|_: &About, cx| {
          open_about_window(cx);
      });
@@ -107,7 +106,7 @@ index 944a11c..623c221 100644
  }
  
  fn bind_on_window_closed(cx: &mut App) -> Option<gpui::Subscription> {
-@@ -371,7 +462,10 @@ pub fn build_window_options(display_uuid: Option<Uuid>, cx: &mut App) -> WindowO
+@@ -371,7 +462,10 @@
  
      let use_system_window_tabs = WorkspaceSettings::get_global(cx).use_system_window_tabs;
  
@@ -116,10 +115,10 @@ index 944a11c..623c221 100644
 +        any(target_os = "linux", target_os = "freebsd"),
 +        not(target_env = "ohos")
 +    ))]
-     static APP_ICON: std::sync::LazyLock<Option<std::sync::Arc<image::RgbaImage>>> =
+     static APP_ICON: std::sync::LazyLock<Option<std::sync::Arc<gpui::BgraImage>>> =
          std::sync::LazyLock::new(|| {
              // this shouldn't fail since decode is checked in build.rs
-@@ -406,7 +500,10 @@ pub fn build_window_options(display_uuid: Option<Uuid>, cx: &mut App) -> WindowO
+@@ -406,7 +500,10 @@
          display_id: display.map(|display| display.id()),
          window_background: cx.theme().window_background_appearance(),
          app_id: Some(app_id.to_owned()),
@@ -131,7 +130,7 @@ index 944a11c..623c221 100644
          icon: APP_ICON.as_ref().cloned(),
          window_decorations: Some(window_decorations),
          window_min_size: Some(gpui::Size {
-@@ -1387,7 +1484,7 @@ fn register_actions(
+@@ -1386,7 +1483,7 @@
              }
          });
  
@@ -140,7 +139,7 @@ index 944a11c..623c221 100644
      workspace.register_action(install_cli);
  
      if workspace.project().read(cx).is_via_remote_server() {
-@@ -1766,7 +1863,7 @@ fn open_about_window(cx: &mut App) {
+@@ -1765,7 +1862,7 @@
      .detach_and_log_err(cx);
  }
  
