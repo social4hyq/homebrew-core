@@ -105,6 +105,14 @@ jobs:
           cp -R _site/. _cf_site/hmapp/
           printf '/  /hmapp/  302\n' > _cf_site/_redirects
           printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/hmapp/"><title>Redirecting</title><p><a href="/hmapp/">前往鸿蒙 PC 桌面应用目录</a></p>' > _cf_site/index.html
+          cat > _cf_site/hmapp/_headers <<'EOF'
+          /hmapp/
+            Cache-Control: public, max-age=60, must-revalidate
+          /hmapp/index.html
+            Cache-Control: public, max-age=60, must-revalidate
+          /hmapp/index.json
+            Cache-Control: public, max-age=60, must-revalidate
+          EOF
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

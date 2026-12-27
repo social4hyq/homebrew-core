@@ -300,6 +300,90 @@ def test_repo_content_catalog():
     assert (root / "docs" / "desktop-apps" / "THIRD_PARTY_NOTICES.md").is_file()
 
 
+def test_version_selection_and_ranking():
+    assert "0.4.0-rc.1" in desktop_apps._formula_version_candidates(
+        'url "https://github.com/deepseek-ai/deepseek-harness/archive/refs/tags/dsh-v0.4.0-rc.1.tar.gz"\n'
+    )
+    assert "1.9.7" in desktop_apps._formula_version_candidates(
+        'url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.7_snow-shot.tar.gz"\n'
+    )
+    assert "2.43.1" in desktop_apps._formula_version_candidates(
+        'url "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.43.1-4643048328658944/linux-arm/Antigravity.tar.gz"\n'
+    )
+    assert "1.16.2" in desktop_apps._formula_version_candidates(
+        'url "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.16.2/obsidian-1.16.2.asar.gz"\n'
+    )
+
+    formulas = {
+        "alpha-desktop": {"formula": "alpha-desktop", "name": "Alpha", "category": "oss",
+                          "description": "a", "version_candidates": ["2.0.0"]},
+        "beta-desktop": {"formula": "beta-desktop", "name": "Beta", "category": "oss",
+                         "description": "b", "version_candidates": ["3.0.0"]},
+    }
+    docs = [
+        {
+            "schema_version": 1, "formula": "alpha-desktop", "version": "1.9.0",
+            "published_at": "2026-12-26T00:00:00Z", "version_published_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "schema_version": 1, "formula": "alpha-desktop", "version": "2.0.0",
+            "published_at": "2026-12-24T00:00:00Z",
+        },
+        {
+            "schema_version": 1, "formula": "beta-desktop", "version": "1.0.0",
+            "published_at": "2026-12-10T00:00:00Z", "version_published_at": "2026-12-09T00:00:00Z",
+        },
+    ]
+    catalog = desktop_apps.build_catalog(docs, formulas)
+    alpha = next(a for a in catalog["apps"] if a["formula"] == "alpha-desktop")
+    beta = next(a for a in catalog["apps"] if a["formula"] == "beta-desktop")
+    # Current version sidecar wins even when an older version sidecar was repackaged later.
+    assert alpha["version"] == "2.0.0" and alpha["published_at"] == "2026-12-24T00:00:00Z"
+    assert alpha["version_published_at"] == "2026-12-24T00:00:00Z"
+    # Missing preferred version sidecar falls back to the latest published package.
+    assert beta["version"] == "1.0.0" and beta["version_published_at"] == "2026-12-09T00:00:00Z"
+
+    ranked_docs = [
+        {"formula": "a", "name": "Beta", "published_at": "2026-12-26T00:00:00Z",
+         "version_published_at": "2026-12-20T00:00:00Z", "download_count": 5},
+        {"formula": "b", "name": "Alpha", "published_at": "2026-12-24T00:00:00Z",
+         "version_published_at": "2026-12-25T00:00:00Z", "download_count": 5},
+        {"formula": "c", "name": "Gamma", "published_at": "2026-12-25T00:00:00Z",
+         "version_published_at": "2026-12-15T00:00:00Z", "download_count": 12},
+    ]
+    assert [a["formula"] for a in desktop_apps.rank_apps(ranked_docs, "recent")] == ["a", "c", "b"]
+    assert [a["formula"] for a in desktop_apps.rank_apps(ranked_docs, "release")] == ["b", "a", "c"]
+    assert [a["formula"] for a in desktop_apps.rank_apps(ranked_docs, "popular")] == ["c", "a", "b"]
+    assert [a["formula"] for a in desktop_apps.rank_apps(ranked_docs, "default")] == ["b", "a", "c"]
+
+    page = desktop_apps.render_index(catalog)
+    for sort_key in desktop_apps.SORT_KEYS:
+        assert f'data-sort="{sort_key}"' in page
+    assert 'data-category-filter="all"' in page and 'data-category-filter="oss"' in page
+    assert 'id="app-grid"' in page and 'data-group-head="oss"' in page
+    assert 'data-version-published-at="2026-12-09T00:00:00Z"' in page
+    assert 'data-updated-at="2026-12-10T00:00:00Z"' in page
+    assert "hmapp:stats" in page
+    beta_detail = desktop_apps.render_detail(beta, catalog)
+    assert "<dt>版本首次发布</dt><dd>2026-12-09</dd>" in beta_detail
+    assert "<dt>最近更新</dt><dd>2026-12-10</dd>" in beta_detail
+
+    release_created_at = "2026-12-22T03:20:04Z"
+
+    def fake_api_get(url, token, accept="application/vnd.github+json"):
+        if "releases?per_page=100" in url:
+            return json.dumps([{
+                "tag_name": "alpha-desktop-v2.0.0",
+                "created_at": release_created_at,
+                "assets": [{"id": 7, "name": "alpha-desktop-2.0.0.app.json"}],
+            }]).encode()
+        return json.dumps(docs[1]).encode()
+
+    with mock.patch.object(desktop_apps, "_api_get", side_effect=fake_api_get):
+        fetched = desktop_apps.fetch_metadata_docs("social4hyq/homebrew-core", "token")
+    assert fetched[0]["version_published_at"] == release_created_at
+
+
 def test_catalog_changed():
     local = {
         "schema_version": 1,
@@ -336,6 +420,12 @@ def test_catalog_changed():
     assert desktop_apps.catalog_changed(local_counts, live_other_counts) is False
     assert local_counts["apps"][0]["download_count"] == 10
 
+    local_time = json.loads(json.dumps(local))
+    local_time["apps"][0]["version_published_at"] = "2026-12-24T00:00:00Z"
+    live_other_time = json.loads(live_same)
+    live_other_time["apps"][0]["version_published_at"] = "2026-12-20T00:00:00Z"
+    assert desktop_apps.catalog_changed(local_time, json.dumps(live_other_time)) is True
+
 
 def main():
     test_canonical_names()
@@ -343,6 +433,7 @@ def main():
     test_build_catalog_and_html()
     test_download_counter_display()
     test_repo_content_catalog()
+    test_version_selection_and_ranking()
     test_catalog_changed()
     print("test-desktop-apps: ok")
 
