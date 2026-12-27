@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { readSystemProxy, proxyEnvironment } = require(process.env.ANTIGRAVITY_TEST_PROXY || './system-proxy.cjs');
+const { readSystemProxy, proxyEnvironment, resolveProxyEnvironment } = require(process.env.ANTIGRAVITY_TEST_PROXY || './system-proxy.cjs');
 
 test('waits for ArkTS and supplies the system proxy to the language server', async () => {
   let calls = 0;
@@ -27,6 +27,40 @@ test('preserves a disabled proxy and rejects an invalid address', () => {
   assert.deepEqual(proxyEnvironment({ host: 'proxy.test', port: 7890, exclusionList: ['*'] }), {});
   assert.deepEqual(proxyEnvironment('file:///proxy'), {});
   assert.equal(proxyEnvironment('http://proxy.test:7890').HTTPS_PROXY, 'http://proxy.test:7890');
+});
+
+test('resolveProxyEnvironment falls back from system to env to local proxy and preserves no_proxy', async () => {
+  const system = await resolveProxyEnvironment({
+    systemProxy: { host: '127.0.0.1', port: 8888 },
+    env: { HTTPS_PROXY: 'http://127.0.0.1:7899' },
+    probeLocal: async () => true,
+  });
+  assert.equal(system.HTTPS_PROXY, 'http://127.0.0.1:8888');
+  assert.match(system.NO_PROXY, /localhost/);
+
+  const fromEnv = await resolveProxyEnvironment({
+    systemProxy: null,
+    env: { https_proxy: 'http://127.0.0.1:7897' },
+    probeLocal: async () => true,
+  });
+  assert.equal(fromEnv.HTTPS_PROXY, 'http://127.0.0.1:7897');
+
+  let probed = false;
+  const fromLocal = await resolveProxyEnvironment({
+    systemProxy: null,
+    env: {},
+    probeLocal: async (port) => { probed = port === 7890; return true; },
+  });
+  assert.equal(probed, true);
+  assert.equal(fromLocal.HTTPS_PROXY, 'http://127.0.0.1:7890');
+  assert.equal(fromLocal.NO_PROXY, 'localhost,127.0.0.1,::1');
+
+  const none = await resolveProxyEnvironment({
+    systemProxy: null,
+    env: {},
+    probeLocal: async () => false,
+  });
+  assert.deepEqual(none, {});
 });
 
 test('closing the Antigravity window asks before terminating its engine', async () => {

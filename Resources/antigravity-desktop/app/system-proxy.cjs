@@ -1,5 +1,6 @@
 'use strict';
 
+const net = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 
 async function readSystemProxy(systemPreferences) {
@@ -48,4 +49,29 @@ function proxyEnvironment(proxy) {
     NO_PROXY: noProxy, no_proxy: noProxy };
 }
 
-module.exports = { readSystemProxy, proxyEnvironment };
+
+function localProxyReachable(port, timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: '127.0.0.1', port });
+    const finish = (ok) => { socket.destroy(); resolve(ok); };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+  });
+}
+
+async function resolveProxyEnvironment({ env = {}, systemProxy = null, probeLocal = localProxyReachable } = {}) {
+  const fromSystem = proxyEnvironment(systemProxy);
+  if (Object.keys(fromSystem).length) return fromSystem;
+  const envProxy = env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy;
+  if (envProxy) {
+    const fromEnv = proxyEnvironment(envProxy);
+    if (Object.keys(fromEnv).length) return fromEnv;
+  }
+  try {
+    if (await probeLocal(7890)) return proxyEnvironment('http://127.0.0.1:7890');
+  } catch (_) { /* ignore local probe errors */ }
+  return {};
+}
+
+module.exports = { readSystemProxy, proxyEnvironment, resolveProxyEnvironment, localProxyReachable };
