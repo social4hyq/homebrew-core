@@ -10104,8 +10104,6 @@ dependencies = [
 [[package]]
 name = "openharmony-ability"
 version = "1.0.0-beta.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb0081dff8bbb05e23d56bb0ad7e54a873887b4dc416ea3eb2d4720dc95c3dce"
 dependencies = [
  "futures-channel",
  "log",
