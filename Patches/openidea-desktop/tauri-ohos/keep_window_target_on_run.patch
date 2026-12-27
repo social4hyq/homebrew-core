@@ -1,0 +1,22 @@
+--- a/crates/tauri-runtime-wry/src/lib.rs
++++ b/crates/tauri-runtime-wry/src/lib.rs
+@@ -3279,7 +3279,18 @@
+   }
+ 
+   fn run<F: FnMut(RunEvent<T>) + 'static>(self, callback: F) {
+-    let event_handler = make_event_handler(self.context, callback);
++    let mut event_handler = make_event_handler(self.context, callback);
++    #[cfg(target_env = "ohos")]
++    {
++      let window_target = self._window_target.clone();
++      let event_loop = self.event_loop;
++      let handler = move |event: Event<'_, Message<T>>, target: &EventLoopWindowTarget<Message<T>>, control_flow: &mut ControlFlow| {
++        let _keep_alive = &window_target;
++        event_handler(event, target, control_flow);
++      };
++      event_loop.run(handler)
++    }
++    #[cfg(not(target_env = "ohos"))]
+     self.event_loop.run(event_handler)
+   }
+ 

@@ -1,0 +1,309 @@
+--- a/crates/tauri-runtime-wry/src/lib.rs
++++ b/crates/tauri-runtime-wry/src/lib.rs
+@@ -152,14 +152,14 @@
+ #[cfg(not(debug_assertions))]
+ mod dialog;
+ mod monitor;
+-#[cfg(any(
++#[cfg(all(any(
+   windows,
+   target_os = "linux",
+   target_os = "dragonfly",
+   target_os = "freebsd",
+   target_os = "netbsd",
+   target_os = "openbsd"
+-))]
++), not(target_env = "ohos")))]
+ mod undecorated_resizing;
+ mod util;
+ mod webview;
+@@ -399,13 +399,13 @@
+           pending,
+           #[cfg(windows)]
+           _options.focused_webview,
+-          #[cfg(any(
++          #[cfg(all(any(
+             target_os = "linux",
+             target_os = "dragonfly",
+             target_os = "freebsd",
+             target_os = "netbsd",
+             target_os = "openbsd"
+-          ))]
++          ), not(target_env = "ohos")))]
+           _options.gtk_fixed.as_ref(),
+         )
+       }),
+@@ -1566,13 +1566,13 @@
+ pub struct CreateWebviewOptions {
+   #[cfg(windows)]
+   pub focused_webview: Arc<Mutex<FocusState>>,
+-  #[cfg(any(
++  #[cfg(all(any(
+     target_os = "linux",
+     target_os = "dragonfly",
+     target_os = "freebsd",
+     target_os = "netbsd",
+     target_os = "openbsd"
+-  ))]
++  ), not(target_env = "ohos")))]
+   pub gtk_fixed: Option<gtk::Fixed>,
+ }
+ 
+@@ -2505,13 +2505,13 @@
+         // we need to ensure to re-use the existing process on Linux by keeping the WebContext
+         // alive for the lifetime of the app.
+         // WebKit on macOS handles this itself.
+-        #[cfg(not(any(
++        #[cfg(all(not(any(
+           target_os = "linux",
+           target_os = "dragonfly",
+           target_os = "freebsd",
+           target_os = "netbsd",
+           target_os = "openbsd"
+-        )))]
++        )), not(target_env = "ohos")))]
+         if web_context.referenced_by_webviews.is_empty() {
+           context_store.remove(&self.context_key);
+         }
+@@ -2550,13 +2550,13 @@
+   webviews: Vec<WebviewWrapper>,
+   window_event_listeners: WindowEventListeners,
+   /// Holds the webviews of the window, if every one of them is a child.
+-  #[cfg(any(
++  #[cfg(all(any(
+     target_os = "linux",
+     target_os = "dragonfly",
+     target_os = "freebsd",
+     target_os = "netbsd",
+     target_os = "openbsd"
+-  ))]
++  ), not(target_env = "ohos")))]
+   gtk_fixed: Option<gtk::Fixed>,
+   #[cfg(windows)]
+   is_window_transparent: bool,
+@@ -3097,13 +3097,13 @@
+           CreateWebviewOptions {
+             #[cfg(windows)]
+             focused_webview: w.focused_webview.clone(),
+-            #[cfg(any(
++            #[cfg(all(any(
+               target_os = "linux",
+               target_os = "dragonfly",
+               target_os = "freebsd",
+               target_os = "netbsd",
+               target_os = "openbsd"
+-            ))]
++            ), not(target_env = "ohos")))]
+             gtk_fixed: w.gtk_fixed.clone(),
+           },
+         )
+@@ -3122,13 +3122,13 @@
+         pending,
+         #[cfg(windows)]
+         _options.focused_webview,
+-        #[cfg(any(
++        #[cfg(all(any(
+           target_os = "linux",
+           target_os = "dragonfly",
+           target_os = "freebsd",
+           target_os = "netbsd",
+           target_os = "openbsd"
+-        ))]
++        ), not(target_env = "ohos")))]
+         _options.gtk_fixed.as_ref(),
+       )?;
+ 
+@@ -3846,13 +3846,13 @@
+             .map(|webview_index| w.webviews.remove(webview_index))
+         });
+ 
+-        #[cfg(any(
++        #[cfg(all(any(
+           target_os = "linux",
+           target_os = "dragonfly",
+           target_os = "freebsd",
+           target_os = "netbsd",
+           target_os = "openbsd"
+-        ))]
++        ), not(target_env = "ohos")))]
+         let new_parent_gtk_fixed = windows
+           .0
+           .borrow()
+@@ -4227,13 +4227,13 @@
+           CreateWebviewOptions {
+             #[cfg(windows)]
+             focused_webview: w.focused_webview.clone(),
+-            #[cfg(any(
++            #[cfg(all(any(
+               target_os = "linux",
+               target_os = "dragonfly",
+               target_os = "freebsd",
+               target_os = "netbsd",
+               target_os = "openbsd"
+-            ))]
++            ), not(target_env = "ohos")))]
+             gtk_fixed: w.gtk_fixed.clone(),
+           },
+         )
+@@ -4285,13 +4285,13 @@
+             inner: Some(window.clone()),
+             window_event_listeners: Default::default(),
+             webviews: Vec::new(),
+-            #[cfg(any(
++            #[cfg(all(any(
+               target_os = "linux",
+               target_os = "dragonfly",
+               target_os = "freebsd",
+               target_os = "netbsd",
+               target_os = "openbsd"
+-            ))]
++            ), not(target_env = "ohos")))]
+             gtk_fixed: None,
+             #[cfg(windows)]
+             is_window_transparent,
+@@ -4528,13 +4528,13 @@
+             {
+               let size = size.to_logical::<f32>(window.scale_factor());
+               for webview in webviews {
+-                #[cfg(any(
++                #[cfg(all(any(
+                   target_os = "linux",
+                   target_os = "dragonfly",
+                   target_os = "freebsd",
+                   target_os = "netbsd",
+                   target_os = "openbsd"
+-                ))]
++                ), not(target_env = "ohos")))]
+                 // GTK gives the webviews their own room, see `size_to_room`
+                 if window::allocated_room(&webview.webview()).is_some() {
+                   continue;
+@@ -4868,13 +4868,13 @@
+   #[cfg(not(feature = "unstable"))]
+   let has_children = false;
+ 
+-  #[cfg(any(
++  #[cfg(all(any(
+     target_os = "linux",
+     target_os = "dragonfly",
+     target_os = "freebsd",
+     target_os = "netbsd",
+     target_os = "openbsd"
+-  ))]
++  ), not(target_env = "ohos")))]
+   let gtk_fixed = window::add_webview_container(&window, {
+     let windows = context.main_thread.windows.clone();
+     move |room| size_to_room(&windows, window_id, Some(room))
+@@ -4893,13 +4893,13 @@
+       webview,
+       #[cfg(windows)]
+       focused_webview.clone(),
+-      #[cfg(any(
++      #[cfg(all(any(
+         target_os = "linux",
+         target_os = "dragonfly",
+         target_os = "freebsd",
+         target_os = "netbsd",
+         target_os = "openbsd"
+-      ))]
++      ), not(target_env = "ohos")))]
+       gtk_fixed.as_ref(),
+     )?);
+   }
+@@ -4912,13 +4912,13 @@
+     inner: Some(window),
+     webviews,
+     window_event_listeners,
+-    #[cfg(any(
++    #[cfg(all(any(
+       target_os = "linux",
+       target_os = "dragonfly",
+       target_os = "freebsd",
+       target_os = "netbsd",
+       target_os = "openbsd"
+-    ))]
++    ), not(target_env = "ohos")))]
+     gtk_fixed,
+     #[cfg(windows)]
+     is_window_transparent,
+@@ -4948,13 +4948,13 @@
+   /// The size that the bounds of this webview are shares of: the room that GTK gives it on Linux,
+   /// the inner size of the window elsewhere.
+   fn room(&self, window: &Window) -> LogicalSize<f32> {
+-    #[cfg(any(
++    #[cfg(all(any(
+       target_os = "linux",
+       target_os = "dragonfly",
+       target_os = "freebsd",
+       target_os = "netbsd",
+       target_os = "openbsd"
+-    ))]
++    ), not(target_env = "ohos")))]
+     if let Some(room) = window::room(window, &self.webview()) {
+       return room;
+     }
+@@ -4977,13 +4977,13 @@
+ /// Sizes the webviews of the window `window_id` that resize with it to `room`, or to the room that
+ /// GTK gives them now if it is `None`. The room changes with the menu bar and, on Wayland, with the
+ /// client-side decorations, which the size of the window does not say.
+-#[cfg(any(
++#[cfg(all(any(
+   target_os = "linux",
+   target_os = "dragonfly",
+   target_os = "freebsd",
+   target_os = "netbsd",
+   target_os = "openbsd"
+-))]
++), not(target_env = "ohos")))]
+ fn size_to_room(windows: &Arc<WindowsStore>, window_id: WindowId, room: Option<LogicalSize<f32>>) {
+   let Ok(store) = windows.0.try_borrow() else {
+     // GTK allocated the room while the store was in use: do it from the main loop
+@@ -5008,13 +5008,13 @@
+   context: &Context<T>,
+   pending: PendingWebview<T, Wry<T>>,
+   #[cfg(windows)] focused_webview: Arc<Mutex<FocusState>>,
+-  #[cfg(any(
++  #[cfg(all(any(
+     target_os = "linux",
+     target_os = "dragonfly",
+     target_os = "freebsd",
+     target_os = "netbsd",
+     target_os = "openbsd"
+-  ))]
++  ), not(target_env = "ohos")))]
+   gtk_fixed: Option<&gtk::Fixed>,
+ ) -> Result<WebviewWrapper> {
+   if !context.webview_runtime_installed {
+@@ -5263,13 +5263,13 @@
+     webview_builder = webview_builder.with_bounds(bounds);
+ 
+     let window_size = window.inner_size().to_logical::<f32>(scale_factor);
+-    #[cfg(any(
++    #[cfg(all(any(
+       target_os = "linux",
+       target_os = "dragonfly",
+       target_os = "freebsd",
+       target_os = "netbsd",
+       target_os = "openbsd"
+-    ))]
++    ), not(target_env = "ohos")))]
+     let window_size = gtk_fixed
+       .and_then(|fixed| window::room(window, fixed))
+       .unwrap_or(window_size);
+--- a/crates/tauri-runtime-wry/src/window/mod.rs
++++ b/crates/tauri-runtime-wry/src/window/mod.rs
+@@ -13,13 +13,13 @@
+   not(target_env = "ohos")
+ ))]
+ mod linux;
+-#[cfg(any(
++#[cfg(all(any(
+   target_os = "linux",
+   target_os = "dragonfly",
+   target_os = "freebsd",
+   target_os = "netbsd",
+   target_os = "openbsd"
+-))]
++), not(target_env = "ohos")))]
+ pub use linux::{add_webview_container, allocated_room, room};
+ #[cfg(target_os = "macos")]
+ mod macos;

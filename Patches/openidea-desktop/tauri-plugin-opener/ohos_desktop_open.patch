@@ -1,0 +1,71 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -15,7 +15,7 @@
+ 
+ use tauri::{Manager, Runtime, plugin::TauriPlugin};
+ 
+-#[cfg(mobile)]
++#[cfg(all(mobile, not(target_env = "ohos")))]
+ use tauri::plugin::PluginHandle;
+ #[cfg(target_os = "android")]
+ const PLUGIN_IDENTIFIER: &str = "app.tauri.opener";
+@@ -44,9 +44,9 @@
+ pub struct Opener<R: Runtime> {
+     // we use `fn() -> R` to silence the unused generic error
+     // while keeping this struct `Send + Sync` without requiring `R` to be
+-    #[cfg(not(mobile))]
++    #[cfg(any(not(mobile), target_env = "ohos"))]
+     _marker: std::marker::PhantomData<fn() -> R>,
+-    #[cfg(mobile)]
++    #[cfg(all(mobile, not(target_env = "ohos")))]
+     mobile_plugin_handle: PluginHandle<R>,
+     require_literal_leading_dot: Option<bool>,
+ }
+@@ -70,7 +70,7 @@
+     /// ## Platform-specific:
+     ///
+     /// - **Android / iOS**: Always opens using default program, unless `with` is provided as "inAppBrowser".
+-    #[cfg(desktop)]
++    #[cfg(any(desktop, target_env = "ohos"))]
+     pub fn open_url(&self, url: impl Into<String>, with: Option<impl Into<String>>) -> Result<()> {
+         crate::open::open(
+             url.into(),
+@@ -96,7 +96,7 @@
+     /// ## Platform-specific:
+     ///
+     /// - **Android / iOS**: Always opens using default program, unless `with` is provided as "inAppBrowser".
+-    #[cfg(mobile)]
++    #[cfg(all(mobile, not(target_env = "ohos")))]
+     pub fn open_url(&self, url: impl Into<String>, with: Option<impl Into<String>>) -> Result<()> {
+         self.mobile_plugin_handle
+             .run_mobile_plugin(
+@@ -124,7 +124,7 @@
+     /// ## Platform-specific:
+     ///
+     /// - **Android / iOS**: Always opens using default program.
+-    #[cfg(desktop)]
++    #[cfg(any(desktop, target_env = "ohos"))]
+     pub fn open_path(
+         &self,
+         path: impl Into<String>,
+@@ -154,7 +154,7 @@
+     /// ## Platform-specific:
+     ///
+     /// - **Android / iOS**: Always opens using default program.
+-    #[cfg(mobile)]
++    #[cfg(all(mobile, not(target_env = "ohos")))]
+     pub fn open_path(
+         &self,
+         path: impl Into<String>,
+@@ -238,9 +238,9 @@
+                 let handle = api.register_ios_plugin(init_plugin_opener)?;
+ 
+                 app.manage(Opener {
+-                    #[cfg(not(mobile))]
++                    #[cfg(any(not(mobile), target_env = "ohos"))]
+                     _marker: std::marker::PhantomData::<fn() -> R>,
+-                    #[cfg(mobile)]
++                    #[cfg(all(mobile, not(target_env = "ohos")))]
+                     mobile_plugin_handle: handle,
+                     require_literal_leading_dot: api
+                         .config()

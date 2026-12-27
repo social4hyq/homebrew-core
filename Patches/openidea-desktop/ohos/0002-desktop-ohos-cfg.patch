@@ -1,0 +1,567 @@
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -19,9 +19,9 @@
+ mod events;
+ mod ipc_trace;
+ mod jump_list;
+-#[cfg(any(target_os = "linux", test))]
++#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), test))]
+ mod linux_webkit;
+-#[cfg(any(target_os = "linux", test))]
++#[cfg(any(all(target_os = "linux", not(target_env = "ohos")), test))]
+ mod linux_window_state;
+ mod logging;
+ #[cfg(target_os = "macos")]
+@@ -44,7 +44,13 @@
+ mod theme_frame;
+ #[cfg(target_os = "macos")]
+ mod titlebar;
++#[cfg(not(target_env = "ohos"))]
+ mod tray;
++#[cfg(target_env = "ohos")]
++mod tray {
++    pub fn sync<T>(_app: T) {}
++    pub fn refresh_icon<T>(_handle: T) {}
++}
+ mod updates;
+ mod web_server;
+ #[cfg(target_os = "macos")]
+@@ -129,7 +135,7 @@
+     jump_list::set_app_id(&context.config().identifier);
+     logging::init(&context.config().identifier);
+     ide_core::process::raise_open_file_limit();
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     linux_webkit::configure();
+ 
+     let refresh_shell_path = ide_host::shell_env::inherit_login_shell_path(&context.config().identifier);
+@@ -165,6 +171,8 @@
+     );
+     // Single instance first: a second launch focuses this one and opens its path argument.
+     // Debug builds have a separate identifier per worktree.
++    // OHOS enforces single instance via the singleton UIAbility lifecycle instead of session D-Bus.
++    #[cfg(not(target_env = "ohos"))]
+     let app = app.plugin(tauri_plugin_single_instance::init(windows::on_second_instance));
+     // Install before window-state restores maximized geometry during window creation.
+     #[cfg(windows)]
+@@ -178,9 +186,9 @@
+     let app = app.plugin(windows_webview_keys::init());
+     #[cfg(windows)]
+     let app = app.plugin(windows_webview_recovery::init());
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let app = app.plugin(linux_window_state::plugin());
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let app = app.plugin(linux_webkit::smooth_scrolling_plugin());
+     #[cfg(not(target_os = "linux"))]
+     let window_state = tauri_plugin_window_state::Builder::default()
+@@ -204,7 +212,7 @@
+     // Files of plugins' web views, for their sandboxed frames.
+     let app = app.register_asynchronous_uri_scheme_protocol(plugin_web::SCHEME, plugin_web::handle);
+     // E2E automation bridge (Tauri MCP), debug builds only, localhost only.
+-    #[cfg(debug_assertions)]
++    #[cfg(all(debug_assertions, not(target_env = "ohos")))]
+     let app = app.plugin(tauri_plugin_mcp_bridge::Builder::new().bind_address("127.0.0.1").build());
+ 
+     // Paths macOS asked to open (Finder's Open With, the Dock) before setup ran: the first window takes them.
+@@ -314,6 +322,7 @@
+         if let Some(paths) = setup_opens.lock().take() {
+             windows::open_paths_at_launch(app.handle(), paths);
+         }
++        #[cfg(not(target_env = "ohos"))]
+         app.on_menu_event(on_menu_event);
+         windows::create_main_window(app.handle())?;
+         windows::ready_for_cli(app.handle());
+@@ -332,7 +341,7 @@
+                 let _ = window.destroy();
+                 return;
+             }
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+             linux_window_state::save_before_close(window.app_handle());
+             if let Some(w) = window.try_state::<WindowsState>() {
+                 w.close_requested(window.label());
+@@ -500,6 +509,7 @@
+ }
+ 
+ /// Routes IDE menu items to the focused window's frontend (`executeAction`).
++#[cfg(not(target_env = "ohos"))]
+ fn on_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
+     let id = event.id().as_ref();
+     menu::restore_check(app, &app.state::<menu::MenuState>(), id);
+--- a/src-tauri/src/menu.rs
++++ b/src-tauri/src/menu.rs
+@@ -23,6 +23,7 @@
+ use std::collections::{HashMap, HashSet};
+ #[cfg(any(target_os = "macos", test))]
+ use std::path::{Path, PathBuf};
++#[cfg(not(target_env = "ohos"))]
+ use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, MenuItemKind, NativeIcon, PredefinedMenuItem, Submenu};
+ use tauri::{AppHandle, Runtime};
+ 
+@@ -110,6 +111,7 @@
+ }
+ 
+ /// Updates the enabled state of the installed menu's items in place (no rebuild).
++#[cfg(not(target_env = "ohos"))]
+ pub fn apply_disabled<R: Runtime>(app: &AppHandle<R>, disabled: &HashSet<String>) {
+     fn walk<R: Runtime>(items: Vec<MenuItemKind<R>>, disabled: &HashSet<String>) {
+         for item in items {
+@@ -142,6 +144,11 @@
+     }
+ }
+ 
++#[cfg(target_env = "ohos")]
++pub fn apply_disabled<R: Runtime>(app: &AppHandle<R>, disabled: &HashSet<String>) {
++    let _ = (app, disabled);
++}
++
+ /// One top-level menu, as it will actually be drawn.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ struct RenderedMenu {
+@@ -347,6 +354,7 @@
+ }
+ 
+ /// Renders the spec into a Tauri menu.
++#[cfg(not(target_env = "ohos"))]
+ pub fn build<R: Runtime>(
+     app: &AppHandle<R>,
+     os: Os,
+@@ -357,6 +365,7 @@
+     build_rendered(app, &render_bar(&without_hidden(prepared_spec(app, os), config), config, recent), disabled)
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn build_rendered<R: Runtime>(
+     app: &AppHandle<R>,
+     menus: &[RenderedMenu],
+@@ -377,6 +386,7 @@
+     Ok(menu)
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn append_rendered<R: Runtime>(
+     app: &AppHandle<R>,
+     parent: &Submenu<R>,
+@@ -414,6 +424,7 @@
+     Ok(())
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn native_text<R: Runtime>(app: &AppHandle<R>, n: Native, text: &str) -> tauri::Result<Box<dyn IsMenuItem<R>>> {
+     let t = Some(text);
+     let item = match n {
+@@ -434,6 +445,7 @@
+     Ok(Box::new(item))
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn clear_submenu<R: Runtime>(submenu: &Submenu<R>) -> tauri::Result<()> {
+     let len = submenu.items()?.len();
+     for index in (0..len).rev() {
+@@ -442,6 +454,7 @@
+     Ok(())
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn existing_matches<R: Runtime>(existing: &MenuItemKind<R>, desired: &RenderedItem) -> bool {
+     match (existing, desired) {
+         (MenuItemKind::Submenu(submenu), RenderedItem::Submenu { id, .. }) => {
+@@ -464,6 +477,7 @@
+ /// `allow_rebuild` is false for the macOS Window menu: AppKit appends the open-window
+ /// list to it, and clearing that menu drops the list. A structural change there falls
+ /// back to installing a new menu bar.
++#[cfg(not(target_env = "ohos"))]
+ fn sync_children<R: Runtime>(
+     app: &AppHandle<R>,
+     submenu: &Submenu<R>,
+@@ -500,6 +514,7 @@
+     true
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn sync_item<R: Runtime>(
+     app: &AppHandle<R>,
+     existing: &MenuItemKind<R>,
+@@ -554,6 +569,7 @@
+     previous == next || next.is_some()
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn patch_menu<R: Runtime>(
+     app: &AppHandle<R>,
+     menu: &Menu<R>,
+@@ -605,6 +621,7 @@
+ /// event arrives, but the frontend owns the state: a click it ignores (a modal Settings
+ /// window, a failed save) must not leave a stale mark, and one it accepts comes back as a new
+ /// config that sets the mark through [`sync_item`].
++#[cfg(not(target_env = "ohos"))]
+ pub fn restore_check<R: Runtime>(app: &AppHandle<R>, menu_state: &MenuState, id: &str) {
+     fn walk<R: Runtime>(items: Vec<MenuItemKind<R>>, id: &str, checked: bool) -> bool {
+         items.into_iter().any(|item| match item {
+@@ -628,12 +645,18 @@
+     }
+ }
+ 
++#[cfg(target_env = "ohos")]
++pub fn restore_check<R: Runtime>(app: &AppHandle<R>, menu_state: &MenuState, id: &str) {
++    let _ = (app, menu_state, id);
++}
++
+ /// Installs the app menu from the current config and recent list.
+ ///
+ /// The first install, and a change of the top-level menu ids, calls `set_menu`.
+ /// On macOS that removes the menu bar and draws it again. Later updates compare the
+ /// visible items and edit only the submenus that changed, so switching project tabs
+ /// does not flash the menu bar.
++#[cfg(not(target_env = "ohos"))]
+ pub fn install<R: Runtime>(app: &AppHandle<R>, menu_state: &MenuState, recent: &[ide_workspace::RecentProject]) {
+     if !native_menu_bar() {
+         return;
+@@ -676,12 +699,18 @@
+     }
+ }
+ 
++#[cfg(target_env = "ohos")]
++pub fn install<R: Runtime>(app: &AppHandle<R>, menu_state: &MenuState, recent: &[ide_workspace::RecentProject]) {
++    let _ = (app, menu_state, recent);
++}
++
+ /// Makes the Window submenu the macOS windows menu, so AppKit lists open windows under it.
+ ///
+ /// Each item uses the window title (`project – file`, or the workspace name). muda can only
+ /// resolve the submenu once `set_menu` has attached it, and Tauri itself only does this for
+ /// the id `__tauri_window_menu__`.
+ #[cfg(target_os = "macos")]
++#[cfg(not(target_env = "ohos"))]
+ fn register_macos_windows_menu<R: Runtime>(app: &AppHandle<R>) {
+     let Some(menu) = app.menu() else { return };
+     let Ok(items) = menu.items() else { return };
+--- a/src-tauri/src/commands/clipboard.rs
++++ b/src-tauri/src/commands/clipboard.rs
+@@ -53,7 +53,7 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn clipboard_text(app: AppHandle) -> IdeResult<Option<String>> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         let (tx, rx) = tokio::sync::oneshot::channel();
+         app.run_on_main_thread(move || {
+@@ -67,7 +67,7 @@
+         .map_err(|error| IdeError::internal(format!("Cannot dispatch clipboard access to the main thread: {error}")))?;
+         Ok(rx.await.ok().flatten())
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     {
+         with_clipboard(app, || Ok(ide_clipboard::text())).await
+     }
+@@ -141,7 +141,7 @@
+     use base64::Engine;
+     let data_url =
+         |bytes: Vec<u8>| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         let (tx, rx) = tokio::sync::oneshot::channel();
+         app.run_on_main_thread(move || {
+@@ -158,7 +158,7 @@
+         })?;
+         Ok(rx.await.ok().flatten().map(data_url))
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     {
+         Ok(with_clipboard(app, || Ok(ide_clipboard::png())).await?.map(data_url))
+     }
+--- a/src-tauri/src/commands/file_dialog.rs
++++ b/src-tauri/src/commands/file_dialog.rs
+@@ -13,7 +13,7 @@
+ 
+ #[derive(Deserialize, Type)]
+ #[serde(rename_all = "camelCase")]
+-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++#[cfg_attr(not(all(target_os = "linux", not(target_env = "ohos"))), allow(dead_code))]
+ pub struct GtkFilter {
+     pub name: String,
+     pub extensions: Vec<String>,
+@@ -21,7 +21,7 @@
+ 
+ #[derive(Deserialize, Type)]
+ #[serde(rename_all = "camelCase")]
+-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++#[cfg_attr(not(all(target_os = "linux", not(target_env = "ohos"))), allow(dead_code))]
+ pub struct GtkPickOptions {
+     pub title: Option<String>,
+     pub default_path: Option<PathBuf>,
+@@ -39,13 +39,13 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn file_dialog_needs_gtk() -> bool {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         tauri::async_runtime::spawn_blocking(|| !linux::portal_reachable() && !linux::zenity_installed())
+             .await
+             .unwrap_or(false)
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     {
+         false
+     }
+@@ -56,7 +56,7 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn gtk_pick_paths(window: tauri::Window, options: GtkPickOptions) -> IdeResult<Option<Vec<IpcPath>>> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         let (tx, rx) = std::sync::mpsc::channel();
+         window
+@@ -75,14 +75,14 @@
+             .map_err(|e| IdeError::internal(e.to_string()))?;
+         Ok(picked.map_err(|e| IdeError::internal(e.to_string()))?.map(|paths| paths.into_iter().map(IpcPath).collect()))
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     {
+         let _ = (window, options);
+         Err(IdeError::unavailable("The GTK file chooser is only available on Linux"))
+     }
+ }
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod linux {
+     use super::GtkPickOptions;
+     use gtk::gio::{self, prelude::*};
+@@ -192,7 +192,7 @@
+     }
+ }
+ 
+-#[cfg(all(test, target_os = "linux"))]
++#[cfg(all(test, all(target_os = "linux", not(target_env = "ohos"))))]
+ mod tests {
+     use super::*;
+     use gtk::prelude::*;
+--- a/src-tauri/src/commands/window_drag.rs
++++ b/src-tauri/src/commands/window_drag.rs
+@@ -56,7 +56,7 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub fn window_pointer_over_other(window: WebviewWindow) -> IdeResult<bool> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let window = window.gtk_window().map_err(|error| IdeError::internal(error.to_string()))?;
+     Ok(ide_drag_out::pointer_over_other_window(&window)?)
+ }
+@@ -83,12 +83,12 @@
+                 let _ = started_tx.send(Ok(()));
+                 return;
+             }
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+             let started = source
+                 .gtk_window()
+                 .map_err(|error| std::io::Error::other(error.to_string()))
+                 .and_then(|gtk_window| ide_drag_out::start(&gtk_window, paths, done));
+-            #[cfg(any(windows, target_os = "macos"))]
++            #[cfg(any(windows, target_os = "macos", target_env = "ohos"))]
+             let started = ide_drag_out::start(&source, paths, done);
+             let _ = started_tx.send(started);
+         })
+--- a/src-tauri/src/commands/app.rs
++++ b/src-tauri/src/commands/app.rs
+@@ -28,12 +28,12 @@
+ }
+ 
+ fn webkit_version() -> Option<String> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         let (major, minor, micro) = crate::linux_webkit::version();
+         Some(format!("{major}.{minor}.{micro}"))
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     {
+         None
+     }
+@@ -53,17 +53,17 @@
+         windows_build_number: ide_core::platform::windows_build_number(),
+         config_dir: state.config_dir.clone().into(),
+         data_dir: state.data_dir.clone().into(),
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         wayland: crate::linux_window_state::is_wayland(),
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         wayland: false,
+         webkit_version: webkit_version(),
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         window_buttons: ide_core::platform::WindowButtonLayout::for_linux(
+             crate::linux_window_state::decoration_layout().as_deref(),
+             |key| std::env::var(key).ok(),
+         ),
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         window_buttons: Default::default(),
+     }
+ }
+--- a/src-tauri/src/commands/window.rs
++++ b/src-tauri/src/commands/window.rs
+@@ -270,11 +270,11 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub fn window_set_smooth_scrolling(window: WebviewWindow, enabled: bool) -> IdeResult<()> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     window
+         .with_webview(move |platform| crate::linux_webkit::set_smooth_scrolling(&platform, enabled))
+         .map_err(|e| IdeError::internal(e.to_string()))?;
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     let _ = (window, enabled);
+     Ok(())
+ }
+--- a/src-tauri/src/window_groups/frames.rs
++++ b/src-tauri/src/window_groups/frames.rs
+@@ -73,7 +73,7 @@
+ }
+ 
+ fn frame_host(from: &WebviewWindow) -> IdeResult<FrameHost> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     if crate::linux_window_state::is_wayland() {
+         return Ok(FrameHost::Wayland);
+     }
+@@ -88,7 +88,7 @@
+ /// visibly jump across displays when its tab is selected.
+ fn place_on_monitor(from: &WebviewWindow, to: &WebviewWindow) -> IdeResult<()> {
+     // Wayland does not let clients place top-level windows; maximizing stays on that output.
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     if crate::linux_window_state::is_wayland() {
+         return Ok(());
+     }
+@@ -170,11 +170,11 @@
+         to.unmaximize().map_err(err)?;
+         to.set_position(from.outer_position().map_err(err)?).map_err(err)?;
+         // `set_size` excludes GTK's CSD shadow, which tao's inner size includes on Wayland.
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         let size = crate::linux_window_state::content_size(&from.as_ref().window()).map_err(err)?;
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         let size = from.inner_size().map_err(err)?;
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         crate::linux_window_state::normal_size_requested(to.app_handle(), to.label(), size);
+         to.set_size(size).map_err(err)?;
+     }
+--- a/src-tauri/src/windows.rs
++++ b/src-tauri/src/windows.rs
+@@ -1460,7 +1460,7 @@
+     } else if let Some(a) = &appearance {
+         config.background_color = Some(frame_color(a, os_prefers_dark()));
+     }
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let show_after_build = crate::linux_window_state::prepare(app, &mut config);
+     // Windows opens a project window at the configured size (window-state restores only the
+     // maximized flag there), which Restore Down returns to, on the display last worked on.
+@@ -1495,7 +1495,7 @@
+             b.build()
+         })
+         .map_err(|e| IdeError::internal(format!("cannot create window: {e}")))?;
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     decorate_csd(&window);
+     #[cfg(target_os = "macos")]
+     {
+@@ -1512,7 +1512,7 @@
+     {
+         let _ = window.set_background_color(Some(frame_color(&a, true)));
+     }
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     if show_after_build {
+         window.show().map_err(|e| IdeError::internal(format!("cannot show window: {e}")))?;
+     }
+@@ -1544,7 +1544,7 @@
+ /// the compositor adds no frame), but undecorated GTK windows get no shadow or resize margin.
+ /// Decorating keeps that empty title bar, so GTK adds the theme's shadow and resize edges and
+ /// nothing else. X11 has no such title bar: decorating there would bring back the WM frame.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ fn decorate_csd(window: &WebviewWindow) {
+     if crate::linux_window_state::is_wayland() {
+         let _ = window.set_decorations(true);
+@@ -2721,7 +2721,7 @@
+         config.background_color = Some(color);
+     }
+     windows.set_launch(&label, aux.launch);
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     crate::linux_window_state::prepare(app, &mut config);
+     let builder = WebviewWindowBuilder::from_config(app, &config);
+     // Windows: an owned child (WS_POPUP) of a borderless parent gets no DWM
+@@ -2733,7 +2733,7 @@
+     // window manager keeps a child above its parent, so a diff, comparison,
+     // editor or deployment window would cover the project window that Jump to
+     // Source raises and focuses (IDEA's diff windows are independent frames).
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let builder = builder.and_then(|b| if aux.kind.dialog() { b.parent(&parent) } else { Ok(b) });
+     let dev_origin = dev_url_origin(app);
+     let window = builder
+@@ -2747,7 +2747,7 @@
+             windows.forget(&label);
+             IdeError::internal(format!("cannot create {} window: {e}", aux.kind.name()))
+         })?;
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     decorate_csd(&window);
+     #[cfg(target_os = "macos")]
+     {
+@@ -3275,9 +3275,9 @@
+     let own_scale = window.scale_factor()?;
+     let own = window.outer_size()?.to_logical::<f64>(own_scale);
+     // On Wayland, the frame is GTK's CSD shadow margin, which tao's inner size includes.
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let inner = crate::linux_window_state::content_size(&window.as_ref().window())?;
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     let inner = window.inner_size()?;
+     let inner = inner.to_logical::<f64>(own_scale);
+     let frame = (own.width - inner.width, own.height - inner.height);
+@@ -3410,7 +3410,6 @@
+         format!("toolwindow-{owner}-{serial}"),
+         tauri::WebviewUrl::App(format!("tool-window.html#{mode}-{serial}").into()),
+     )
+-    .window_features(features)
+     .title("OpenIDEA")
+     .min_inner_size(200.0, 120.0)
+     .on_document_title_changed(|w, title| {
+@@ -3418,8 +3417,16 @@
+     })
+     .on_navigation(move |next| tool_window_navigation(&target, next))
+     .on_new_window(open_popup_in_browser);
++    #[cfg(not(target_env = "ohos"))]
++    let builder = builder.window_features(features);
+     let builder = webview_profile(app, builder);
++    #[cfg(not(target_env = "ohos"))]
+     let builder = if mode == "float" { builder.parent(&parent) } else { Ok(builder) };
++    #[cfg(target_env = "ohos")]
++    let builder = {
++        let _ = (mode, parent);
++        Ok(builder)
++    };
+     match builder.and_then(|b| b.build()) {
+         Ok(window) => NewWindowResponse::Create { window },
+         Err(e) => {

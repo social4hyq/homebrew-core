@@ -1,7 +1,9 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const net = require('node:net');
 const { execFile } = require('node:child_process');
 
@@ -11,6 +13,12 @@ const ABILITY_NAME = 'EntryAbility';
 const CDP_PORT = Number(process.env.PW_OHOS_CDP_PORT || 9222);
 const CDP_HTTP = `http://127.0.0.1:${CDP_PORT}`;
 const HOME_DIR = process.env.HOME || '/storage/Users/currentUser';
+const HAP_DL_STAGING_ROOT = process.env.PW_OHOS_HAP_DOWNLOAD_DIR
+  || '/data/storage/el2/base/haps/chromium/cache/pw-downloads';
+const BRIDGE_TOKEN = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+const STAGING_DIR = `${HAP_DL_STAGING_ROOT}/${BRIDGE_TOKEN}`;
+const CHUNK_SIZE = 4 * 1024 * 1024;
+
 function findOhosDevice() {
   if (process.env.PW_OHOS_DEVICE_BIN) return process.env.PW_OHOS_DEVICE_BIN;
   for (const dir of (process.env.PATH || '').split(path.delimiter)) {
@@ -23,11 +31,16 @@ function findOhosDevice() {
   return path.join(HOME_DIR, '.harmonybrew/bin/ohos-device');
 }
 const OHOS_DEVICE = findOhosDevice();
-const LOCK_DIR = '/tmp/pw-ohos-hap-start.lock';
-const LOG_FILE = path.join(__dirname, 'bridge-error.log');
+const LOCK_DIR = path.join(
+  os.tmpdir(),
+  `pw-ohos-hap-start-${BUNDLE_ID.replace(/[^a-zA-Z0-9_.-]/g, '_')}-${CDP_PORT}.lock`,
+);
+const LOG_FILE = process.env.PW_OHOS_BRIDGE_LOG
+  || path.join(process.env.XDG_CACHE_HOME || path.join(HOME_DIR, '.cache'), 'chromium-desktop', 'bridge.log');
 
 function logError(msg) {
   try {
+    fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
     fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} [pid ${process.pid}] ${msg}\n`);
   } catch {}
 }
@@ -95,7 +108,7 @@ async function ensureBrowserWs() {
   let url = await fetchVersion();
   if (url) return url;
 
-  await acquireLock(60000);
+  const locked = await acquireLock(60000);
   try {
     url = await fetchVersion();
     if (url) return url;
@@ -108,9 +121,66 @@ async function ensureBrowserWs() {
     url = await waitForCdp(45000);
     if (url) return url;
   } finally {
-    releaseLock();
+    if (locked) releaseLock();
   }
   throw new Error('Chromium HAP CDP endpoint did not become ready');
+}
+
+function base64ToBuffer(b64) {
+  return Buffer.from(b64, 'base64');
+}
+
+async function createControlClient(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  let nextId = 1;
+  const pending = new Map();
+  const closed = new Promise((_, reject) => {
+    ws.onclose = () => reject(new Error('control websocket closed'));
+  });
+  closed.catch(() => {});
+
+  const ready = new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error('control websocket error'));
+  });
+  await ready;
+
+  ws.onmessage = (event) => {
+    const raw = typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString('utf8');
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    if (msg && msg.id && pending.has(msg.id)) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else p.resolve(msg.result);
+    }
+  };
+  ws.onclose = () => {
+    for (const p of pending.values()) p.reject(new Error('control websocket closed'));
+    pending.clear();
+  };
+
+  return {
+    ws,
+    call(method, params = {}, sessionId, timeoutMs = 30000) {
+      return new Promise((resolve, reject) => {
+        if (ws.readyState !== WebSocket.OPEN) { reject(new Error('control websocket not open')); return; }
+        const id = nextId++;
+        const timer = setTimeout(() => {
+          if (pending.has(id)) {
+            pending.delete(id);
+            reject(new Error(`control CDP timeout: ${method}`));
+          }
+        }, timeoutMs);
+        pending.set(id, {
+          resolve: (v) => { clearTimeout(timer); resolve(v); },
+          reject: (e) => { clearTimeout(timer); reject(e); },
+        });
+        ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      });
+    },
+  };
 }
 
 async function main() {
@@ -123,16 +193,161 @@ async function main() {
     process.exit(1);
   }
 
-  const wsUrl = await ensureBrowserWs();
+  let wsUrl;
+  try {
+    wsUrl = await ensureBrowserWs();
+  } catch (e) {
+    logError(`ensureBrowserWs failed: ${e.stack || e.message}`);
+    try { pipeWrite.end(); } catch {}
+    process.exit(1);
+  }
+
   const ws = new WebSocket(wsUrl);
+  let opened = false;
 
   let closing = false;
   const ownedContexts = new Set();
   const ownedTargets = new Set();
+  const frameToContext = new Map();
   const pendingCreate = new Map();
   const cleanupIds = new Map();
   let cleanupSeq = 0;
   let readBuf = Buffer.alloc(0);
+
+  // Download relay state: Playwright writes downloads to browser-side paths that
+  // are not writable/visible across the HAP sandbox mount namespaces. We point
+  // Chromium at a HAP-local staging dir, copy bytes over CDP into the client path,
+  // and only then release the downloadProgress "completed" event to Playwright.
+  const clientDirByContext = new Map();
+  let lastClientDir = null;
+  const downloads = new Map();
+  let ctrlPromise = null;
+  let activeCtrl = null;
+  let readerPromise = null;
+  let transferQueue = Promise.resolve();
+
+  // History/bfcache restores in this HAP reuse the old loaderId and do not emit
+  // init/DOMContentLoaded/load lifecycle events again, which leaves Playwright's
+  // goBack/goForward waiting for "load". Normal navigations emit "init" right
+  // before frameNavigated, so only synthesize lifecycle events when neither a
+  // fresh init nor any post-commit lifecycle event for that loader appears.
+  const lastInitWallMs = new Map();
+  const pendingFrameNavs = new Map();
+
+  function getControl() {
+    if (!ctrlPromise) {
+      ctrlPromise = createControlClient(wsUrl).then((c) => { activeCtrl = c; return c; }).catch((e) => { ctrlPromise = null; throw e; });
+    }
+    return ctrlPromise;
+  }
+
+  async function getReader() {
+    const ctrl = await getControl();
+    if (!readerPromise) {
+      readerPromise = (async () => {
+        let ctx;
+        try {
+          ctx = await ctrl.call('Target.createBrowserContext', { disposeOnDetach: true });
+          ctx = { ...ctx, autoDispose: true };
+        } catch {
+          ctx = await ctrl.call('Target.createBrowserContext', {});
+          ctx = { ...ctx, autoDispose: false };
+        }
+        const { targetId } = await ctrl.call('Target.createTarget', { url: 'about:blank', browserContextId: ctx.browserContextId });
+        const { sessionId } = await ctrl.call('Target.attachToTarget', { targetId, flatten: true });
+        const ev = await ctrl.call('Runtime.evaluate', {
+          expression: "(() => { const i = document.createElement('input'); i.type = 'file'; document.documentElement.appendChild(i); return i; })()",
+          returnByValue: false,
+        }, sessionId);
+        return { ctrl, browserContextId: ctx.browserContextId, autoDispose: ctx.autoDispose, sessionId, inputObjectId: ev.result.objectId };
+      })().catch((e) => { readerPromise = null; throw e; });
+    }
+    return readerPromise;
+  }
+
+  function readBase64Slice(r, start, end) {
+    return r.ctrl.call('Runtime.callFunctionOn', {
+      objectId: r.inputObjectId,
+      functionDeclaration: `function(s, e) {
+        const f = this.files && this.files[0];
+        return f.slice(s, e).arrayBuffer().then(buf => {
+          const u = new Uint8Array(buf);
+          let sbin = '';
+          const step = 32768;
+          for (let i = 0; i < u.length; i += step) sbin += String.fromCharCode.apply(null, u.subarray(i, Math.min(i + step, u.length)));
+          return btoa(sbin);
+        });
+      }`,
+      arguments: [{ value: start }, { value: end }],
+      awaitPromise: true,
+      returnByValue: true,
+    }, r.sessionId);
+  }
+
+  async function copyDownloadToClient(hapFilePath, clientDir, guid) {
+    if (!clientDir) throw new Error(`no client download dir recorded for ${guid}`);
+    fs.mkdirSync(clientDir, { recursive: true });
+    const tmpPath = path.join(clientDir, `.pw-dl-${guid}.part`);
+    const destPath = path.join(clientDir, guid);
+    const r = await getReader();
+    await r.ctrl.call('DOM.setFileInputFiles', { objectId: r.inputObjectId, files: [hapFilePath] }, r.sessionId);
+    const sizeRes = await r.ctrl.call('Runtime.callFunctionOn', {
+      objectId: r.inputObjectId,
+      functionDeclaration: 'function() { const f = this.files && this.files[0]; return f ? f.size : -1; }',
+      returnByValue: true,
+    }, r.sessionId);
+    const size = sizeRes.result && typeof sizeRes.result.value === 'number' ? sizeRes.result.value : -1;
+    if (size < 0) throw new Error(`HAP staging file unreadable: ${hapFilePath}`);
+
+    let fd = null;
+    try {
+      let written = 0;
+      fd = fs.openSync(tmpPath, 'w');
+      for (let offset = 0; offset < size; offset += CHUNK_SIZE) {
+        const end = Math.min(size, offset + CHUNK_SIZE);
+        const res = await readBase64Slice(r, offset, end);
+        if (res.exceptionDetails || !res.result || typeof res.result.value !== 'string') {
+          throw new Error(`file slice read failed at ${offset}: ${JSON.stringify(res.exceptionDetails || res).slice(0, 200)}`);
+        }
+        const buf = base64ToBuffer(res.result.value);
+        written += fs.writeSync(fd, buf, 0, buf.length);
+      }
+      if (written !== size) throw new Error(`short download write: expected ${size}, wrote ${written}`);
+      fs.closeSync(fd);
+      fd = null;
+      fs.renameSync(tmpPath, destPath);
+    } catch (e) {
+      if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+      try { fs.rmSync(tmpPath, { force: true }); } catch {}
+      throw e;
+    }
+  }
+
+  function forwardRaw(str) {
+    if (!closing) {
+      try { pipeWrite.write(Buffer.from(str + '\0', 'utf8')); } catch (e) { logError(`pipeWrite failed: ${e.message}`); }
+    }
+  }
+
+  function handleCompletedDownload(str, guid, filePath) {
+    const rec = downloads.get(guid);
+    downloads.delete(guid);
+    const clientDir = (rec && rec.clientDir) || lastClientDir;
+    const task = transferQueue.then(async () => {
+      if (!closing) {
+        try {
+          await Promise.race([
+            copyDownloadToClient(filePath || `${STAGING_DIR}/${guid}`, clientDir, guid),
+            sleep(30000).then(() => { throw new Error(`download copy timed out for ${guid}`); }),
+          ]);
+        } catch (e) {
+          logError(`download relay failed for ${guid}: ${e.message}`);
+        }
+      }
+      if (!closing) forwardRaw(str);
+    });
+    transferQueue = task.catch(() => {});
+  }
 
   function rawSend(obj) {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
@@ -141,6 +356,7 @@ async function main() {
   function finishExit(code = 0) {
     try { pipeRead.destroy(); } catch {}
     try { ws.close(); } catch {}
+    if (activeCtrl) { try { activeCtrl.ws.close(); } catch {} }
     const bail = setTimeout(() => process.kill(process.pid, 'SIGKILL'), 1500);
     try {
       pipeWrite.end(() => {
@@ -158,6 +374,9 @@ async function main() {
     closing = true;
     const hardTimer = setTimeout(() => process.kill(process.pid, 'SIGKILL'), 3000);
 
+    // Flush download transfers already queued before exiting.
+    try { await Promise.race([transferQueue, sleep(1500)]); } catch {}
+
     if (cleanTargets && ws.readyState === WebSocket.OPEN) {
       const tasks = [];
       for (const browserContextId of ownedContexts) {
@@ -172,7 +391,7 @@ async function main() {
         rawSend({ id, method: 'Target.closeTarget', params: { targetId } });
         tasks.push(new Promise((r) => cleanupIds.set(id, r)));
       }
-      await Promise.race([Promise.all(tasks), sleep(1500)]);
+      await Promise.race([Promise.all(tasks), sleep(2000)]);
     }
 
     clearTimeout(hardTimer);
@@ -180,6 +399,7 @@ async function main() {
   }
 
   ws.onopen = () => {
+    opened = true;
     pipeRead.on('data', (chunk) => {
       if (closing) return;
       readBuf = readBuf.length ? Buffer.concat([readBuf, chunk]) : chunk;
@@ -188,7 +408,7 @@ async function main() {
         const slice = readBuf.subarray(0, idx);
         readBuf = readBuf.subarray(idx + 1);
         if (slice.length === 0) continue;
-        const text = slice.toString('utf8');
+        let text = slice.toString('utf8');
         let msg = null;
         try { msg = JSON.parse(text); } catch {}
         if (msg && msg.method === 'Browser.close') {
@@ -199,20 +419,30 @@ async function main() {
         else if (msg && msg.method === 'Target.createTarget') pendingCreate.set(msg.id, 'target');
         else if (msg && msg.method === 'Target.disposeBrowserContext' && msg.params?.browserContextId) {
           ownedContexts.delete(msg.params.browserContextId);
+        } else if (msg && msg.method === 'Browser.setDownloadBehavior' && msg.params) {
+          const behavior = msg.params.behavior;
+          if (typeof behavior === 'string' && behavior.startsWith('allow') && typeof msg.params.downloadPath === 'string' && msg.params.downloadPath) {
+            const cdir = msg.params.downloadPath;
+            lastClientDir = cdir;
+            clientDirByContext.set(msg.params.browserContextId || '', cdir);
+            msg.params.downloadPath = STAGING_DIR;
+            msg.params.behavior = 'allowAndName';
+            msg.params.eventsEnabled = true;
+            text = JSON.stringify(msg);
+          }
         }
         try { ws.send(text); } catch (e) { logError(`ws.send failed: ${e.message}`); teardown(false); return; }
       }
     });
-    pipeRead.on('end', () => teardown(false));
-    pipeRead.on('close', () => teardown(false));
-    pipeRead.on('error', (e) => { logError(`pipeRead error: ${e.message}`); teardown(false); });
+    pipeRead.on('end', () => teardown(true));
+    pipeRead.on('close', () => teardown(true));
+    pipeRead.on('error', (e) => { logError(`pipeRead error: ${e.message}`); teardown(true); });
     pipeRead.resume();
   };
 
   ws.onmessage = (event) => {
     let str = event.data;
     if (typeof str !== 'string') str = Buffer.isBuffer(str) ? str.toString('utf8') : String(str);
-    if (closing) return;
 
     let msg = null;
     try { msg = JSON.parse(str); } catch {}
@@ -223,34 +453,91 @@ async function main() {
         if (typeof r === 'function') r();
         return;
       }
+      if (closing) return;
+
+      if (msg.method === 'Page.lifecycleEvent' && msg.params?.frameId && msg.params?.loaderId) {
+        const key = `${msg.sessionId || ''}|${msg.params.frameId}|${msg.params.loaderId}`;
+        if (msg.params.name === 'init') lastInitWallMs.set(key, Date.now());
+        const pending = pendingFrameNavs.get(key);
+        if (pending && ['init', 'commit', 'DOMContentLoaded', 'load'].includes(msg.params.name)) {
+          clearTimeout(pending.timer);
+          pendingFrameNavs.delete(key);
+        }
+      }
+      if (msg.method === 'Page.frameNavigated' && msg.params?.frame?.id && msg.params.frame?.loaderId) {
+        const sid = msg.sessionId;
+        const f = msg.params.frame;
+        const key = `${sid || ''}|${f.id}|${f.loaderId}`;
+        const prev = pendingFrameNavs.get(key);
+        if (prev) clearTimeout(prev.timer);
+        if (Date.now() - (lastInitWallMs.get(key) || 0) >= 25) {
+          const timer = setTimeout(() => {
+            pendingFrameNavs.delete(key);
+            if (closing) return;
+            const sendLifecycle = (name) => {
+              pipeWrite.write(Buffer.from(JSON.stringify({
+                method: 'Page.lifecycleEvent',
+                params: { frameId: f.id, loaderId: f.loaderId, name, timestamp: Date.now() / 1000 },
+                ...(sid ? { sessionId: sid } : {}),
+              }) + '\0', 'utf8'));
+            };
+            sendLifecycle('commit');
+            sendLifecycle('DOMContentLoaded');
+            sendLifecycle('load');
+          }, 150);
+          pendingFrameNavs.set(key, { timer });
+        }
+      }
+
       if (msg.id !== undefined && pendingCreate.has(msg.id)) {
         const kind = pendingCreate.get(msg.id);
         pendingCreate.delete(msg.id);
         if (kind === 'context' && msg.result?.browserContextId) ownedContexts.add(msg.result.browserContextId);
         if (kind === 'target' && msg.result?.targetId) ownedTargets.add(msg.result.targetId);
       }
+      if (msg.method === 'Target.targetCreated' && msg.params?.targetInfo) {
+        const ti = msg.params.targetInfo;
+        if (ti.targetId && ti.browserContextId) frameToContext.set(ti.targetId, ti.browserContextId);
+      }
       if (msg.method === 'Target.targetDestroyed' && msg.params?.targetId) {
         ownedTargets.delete(msg.params.targetId);
+        frameToContext.delete(msg.params.targetId);
+      }
+      if (msg.method === 'Browser.downloadWillBegin' && msg.params?.guid) {
+        const ctxId = frameToContext.get(msg.params.frameId) || '';
+        const clientDir = clientDirByContext.get(ctxId) || clientDirByContext.get('') || lastClientDir;
+        downloads.set(msg.params.guid, { clientDir });
+      }
+      if (msg.method === 'Browser.downloadProgress' && msg.params?.state === 'canceled') {
+        downloads.delete(msg.params.guid);
+      } else if (msg.method === 'Browser.downloadProgress' && msg.params?.state === 'completed') {
+        const fp = msg.params.filePath || '';
+        if (downloads.has(msg.params.guid) || fp.startsWith(STAGING_DIR + '/')) {
+          handleCompletedDownload(str, msg.params.guid, fp);
+          return;
+        }
       }
     }
 
-    pipeWrite.write(Buffer.from(str + '\0', 'utf8'));
+    if (!closing) pipeWrite.write(Buffer.from(str + '\0', 'utf8'));
   };
 
   ws.onerror = (e) => {
     logError(`ws error: ${e.message || 'unknown'}`);
+    if (!opened) { try { pipeWrite.end(); } catch {} process.exit(1); }
   };
   ws.onclose = () => {
-    if (!closing) teardown(false);
+    if (!opened) { try { pipeWrite.end(); } catch {} process.exit(1); return; }
+    if (!closing) teardown(true);
   };
 
-  process.on('SIGTERM', () => { teardown(false); });
-  process.on('SIGINT', () => { teardown(false); });
-  process.on('SIGHUP', () => { teardown(false); });
+  process.on('SIGTERM', () => { teardown(true); });
+  process.on('SIGINT', () => { teardown(true); });
+  process.on('SIGHUP', () => { teardown(true); });
   pipeWrite.on('error', () => { if (!closing) teardown(false); });
   setTimeout(() => {
-    if (!closing && ws.readyState !== WebSocket.OPEN) process.exit(1);
-  }, 60000);
+    if (!closing && !opened) { try { pipeWrite.end(); } catch {} process.exit(1); }
+  }, 60000).unref();
 }
 
 main().catch((e) => {

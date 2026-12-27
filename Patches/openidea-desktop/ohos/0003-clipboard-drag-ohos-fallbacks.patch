@@ -1,0 +1,177 @@
+--- a/crates/ide-clipboard/src/lib.rs
++++ b/crates/ide-clipboard/src/lib.rs
+@@ -79,6 +79,16 @@
+     imp::png()
+ }
+ 
++#[cfg(target_env = "ohos")]
++pub fn text() -> Option<String> {
++    None
++}
++
++#[cfg(target_env = "ohos")]
++pub fn png() -> Option<Vec<u8>> {
++    None
++}
++
+ /// Whether the clipboard holds an image, without reading it. Call on the main
+ /// thread on macOS and Linux.
+ pub fn has_image() -> bool {
+@@ -184,7 +194,12 @@
+ /// Reads the clipboard's file list without blocking: `text/uri-list` first,
+ /// then GNOME's list, and calls `done` with the paths (empty without a list).
+ /// Call on the main thread; `done` runs there later.
+-#[cfg(target_os = "linux")]
++#[cfg(target_env = "ohos")]
++pub fn request_files(done: impl FnOnce(Vec<PathBuf>) + 'static) {
++    done(Vec::new());
++}
++
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub fn request_files(done: impl FnOnce(Vec<PathBuf>) + 'static) {
+     use gtk::gdk::{Atom, SELECTION_CLIPBOARD};
+     fn paths_in(data: &gtk::SelectionData) -> Vec<PathBuf> {
+@@ -845,14 +860,14 @@
+     use std::path::PathBuf;
+ 
+     pub fn set_png(png: &[u8], _owner: usize) -> std::io::Result<()> {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             let image = gtk::gdk_pixbuf::Pixbuf::from_read(std::io::Cursor::new(png.to_vec()))
+                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))?;
+             gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_image(&image);
+             Ok(())
+         }
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         {
+             let _ = png;
+             Err(std::io::Error::other("Clipboard images are unavailable on this platform"))
+@@ -860,25 +875,25 @@
+     }
+ 
+     pub fn set_text(text: &str, _owner: usize) -> std::io::Result<()> {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(text);
+             Ok(())
+         }
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         {
+             let _ = text;
+             Err(std::io::Error::other("Clipboard text is unavailable on this platform"))
+         }
+     }
+ 
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     pub const URI_LIST: &str = "text/uri-list";
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     pub const GNOME_COPIED: &str = "x-special/gnome-copied-files";
+ 
+     pub fn has_files() -> bool {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).wait_for_targets().is_some_and(|targets| {
+                 targets.into_iter().any(|target| {
+@@ -887,29 +902,29 @@
+                 })
+             })
+         }
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         {
+             false
+         }
+     }
+ 
+     pub fn has_text() -> bool {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).wait_is_text_available()
+         }
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         {
+             false
+         }
+     }
+ 
+     pub fn has_image() -> bool {
+-        #[cfg(target_os = "linux")]
++        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+         {
+             gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).wait_is_image_available()
+         }
+-        #[cfg(not(target_os = "linux"))]
++        #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+         {
+             false
+         }
+@@ -921,7 +936,7 @@
+ 
+     /// Offers `paths` as `text/uri-list` (KDE and most file managers), GNOME's
+     /// list (Nautilus, Thunar) and their names as text, rendered on request.
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     pub fn set_files(paths: &[PathBuf]) -> bool {
+         use gtk::{TargetEntry, TargetFlags};
+         let uris: Vec<String> = paths.iter().map(|p| super::file_uri(p)).collect();
+@@ -945,7 +960,7 @@
+         })
+     }
+ 
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+     pub fn set_files(_paths: &[PathBuf]) -> bool {
+         false
+     }
+--- a/crates/ide-drag-out/src/lib.rs
++++ b/crates/ide-drag-out/src/lib.rs
+@@ -82,7 +82,7 @@
+     path.as_os_str().to_string_lossy().encode_utf16().count() < 260
+ }
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use gtk_impl::{pointer_over_other_window, start};
+ 
+ #[cfg(not(target_os = "macos"))]
+@@ -95,7 +95,7 @@
+     Err(io::Error::new(io::ErrorKind::Unsupported, "promised remote file drags are only supported on macOS"))
+ }
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod gtk_impl {
+     use super::Outcome;
+     use gtk::glib::{self, SignalHandlerId};
+@@ -174,6 +174,22 @@
+     }
+ }
+ 
++#[cfg(target_env = "ohos")]
++mod ohos_impl {
++    use super::Outcome;
++    use std::io;
++    use std::path::PathBuf;
++
++    pub fn pointer_over_other_window<W>(_window: &W) -> io::Result<bool> { Ok(false) }
++
++    pub fn start<W>(_window: &W, _paths: Vec<PathBuf>, _done: impl FnOnce(Outcome) + 'static) -> io::Result<()> {
++        Err(io::Error::new(io::ErrorKind::Unsupported, "native file drag-out is not yet bridged on OpenHarmony"))
++    }
++}
++
++#[cfg(target_env = "ohos")]
++pub use ohos_impl::{pointer_over_other_window, start};
++
+ #[cfg(windows)]
+ mod ole;
+ #[cfg(windows)]

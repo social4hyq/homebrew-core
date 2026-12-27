@@ -1,0 +1,45 @@
+--- a/src/commands.rs
++++ b/src/commands.rs
+@@ -40,7 +40,7 @@
+ 
+ // The commands below are implemented by the Kotlin and Swift plugins on mobile.
+ 
+-#[cfg(desktop)]
++#[cfg(any(desktop, target_env = "ohos"))]
+ #[command]
+ pub(crate) async fn register_action_types<R: Runtime>(
+     _app: AppHandle<R>,
+@@ -51,13 +51,13 @@
+ }
+ 
+ /// A notification of `remove_active`, as the JavaScript API sends it.
+-#[cfg(desktop)]
++#[cfg(any(desktop, target_env = "ohos"))]
+ #[derive(serde::Deserialize)]
+ pub(crate) struct ActiveId {
+     id: i32,
+ }
+ 
+-#[cfg(desktop)]
++#[cfg(any(desktop, target_env = "ohos"))]
+ #[command]
+ pub(crate) async fn remove_active<R: Runtime>(
+     _app: AppHandle<R>,
+@@ -72,7 +72,7 @@
+     }
+ }
+ 
+-#[cfg(desktop)]
++#[cfg(any(desktop, target_env = "ohos"))]
+ #[command]
+ pub(crate) fn register_listener<R: Runtime>(
+     webview: tauri::Webview<R>,
+@@ -83,7 +83,7 @@
+     notification.register_listener(event, handler, &webview);
+ }
+ 
+-#[cfg(desktop)]
++#[cfg(any(desktop, target_env = "ohos"))]
+ #[command]
+ pub(crate) fn remove_listener<R: Runtime>(
+     _app: AppHandle<R>,

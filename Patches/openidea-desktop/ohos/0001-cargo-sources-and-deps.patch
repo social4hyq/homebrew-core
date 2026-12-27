@@ -1,0 +1,107 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -2,7 +2,7 @@
+ resolver = "3"
+ members = ["crates/*", "src-tauri", "mobile"]
+ # Plugins and the guest SDK build for wasm32-wasip2 in their own workspaces.
+-exclude = ["sdk", "plugins", "vendor"]
++exclude = ["sdk", "plugins", "vendor", "ohos-deps/tauri/crates/tauri", "ohos-deps/tauri/crates/tauri-runtime", "ohos-deps/tauri/crates/tauri-runtime-wry", "ohos-deps/tauri/crates/tauri-macros", "ohos-deps/tauri/crates/tauri-build", "ohos-deps/tauri/crates/tauri-utils", "ohos-deps/tauri/crates/tauri-codegen", "ohos-deps/tauri/crates/tauri-plugin", "ohos-deps/tao", "ohos-deps/wry", "ohos-deps/tauri-plugin-dialog", "ohos-deps/openharmony-ability/crates/ability", "ohos-deps/openharmony-ability/crates/derive", "ohos-deps/tauri-plugin-fs", "ohos-deps/tauri-plugin-opener", "ohos-deps/tauri-plugin-updater", "ohos-deps/tauri-plugin-notification"]
+ 
+ [workspace.package]
+ version = "0.1.63"
+@@ -180,3 +180,23 @@
+ # that requirement to 2.13. Drop it once a release supporting tauri 2.13 is published.
+ [patch.crates-io]
+ tauri-plugin-mcp-bridge = { path = "vendor/tauri-plugin-mcp-bridge" }
++
++tauri = { path = "ohos-deps/tauri/crates/tauri" }
++tauri-runtime = { path = "ohos-deps/tauri/crates/tauri-runtime" }
++tauri-runtime-wry = { path = "ohos-deps/tauri/crates/tauri-runtime-wry" }
++tauri-macros = { path = "ohos-deps/tauri/crates/tauri-macros" }
++tauri-build = { path = "ohos-deps/tauri/crates/tauri-build" }
++tauri-utils = { path = "ohos-deps/tauri/crates/tauri-utils" }
++tauri-codegen = { path = "ohos-deps/tauri/crates/tauri-codegen" }
++tauri-plugin = { path = "ohos-deps/tauri/crates/tauri-plugin" }
++tao = { path = "ohos-deps/tao" }
++wry = { path = "ohos-deps/wry" }
++tauri-plugin-dialog = { path = "ohos-deps/tauri-plugin-dialog" }
++tauri-plugin-fs = { path = "ohos-deps/tauri-plugin-fs" }
++tauri-plugin-opener = { path = "ohos-deps/tauri-plugin-opener" }
++tauri-plugin-updater = { path = "ohos-deps/tauri-plugin-updater" }
++tauri-plugin-notification = { path = "ohos-deps/tauri-plugin-notification" }
++
++[patch."https://github.com/harmony-contrib/openharmony-ability.git"]
++openharmony-ability = { path = "ohos-deps/openharmony-ability/crates/ability" }
++openharmony-ability-derive = { path = "ohos-deps/openharmony-ability/crates/derive" }
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -18,8 +18,6 @@
+ tauri-plugin-opener = "2"
+ tauri-plugin-notification = "2.8.1"
+ tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
+-tauri-plugin-mcp-bridge = "0.13"
+-tauri-plugin-window-state = "2"
+ tauri-plugin-single-instance = "2.5.5"
+ tauri-plugin-updater = "2"
+ tracing-appender = "0.2"
+@@ -80,6 +78,10 @@
+ # Unpacks the embedded (Brotli-compressed) frontend for the web IDE server.
+ brotli-decompressor = "6"
+ 
++[target.'cfg(target_env = "ohos")'.dependencies]
++napi-ohos = { version = "1.1", features = ["napi8"] }
++napi-derive-ohos = "1.1"
++
+ [dev-dependencies]
+ # The updater's version order (tauri-plugin-updater compares with semver).
+ semver = "1"
+@@ -96,7 +98,7 @@
+ objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSGeometry", "NSLocale", "NSNotification", "NSOperation", "NSString"] }
+ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebViewConfiguration", "WKPreferences"] }
+ 
+-[target.'cfg(target_os = "linux")'.dependencies]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+ # Wayland detection and the client size without GTK's CSD shadow (linux_window_state.rs).
+ gtk = "0.19"
+ # WebKit settings and release of the web views (linux_webkit.rs).
+@@ -130,3 +132,7 @@
+     "Win32_UI_Shell",
+     "Win32_UI_WindowsAndMessaging",
+ ] }
++
++[target.'cfg(not(target_env = "ohos"))'.dependencies]
++tauri-plugin-mcp-bridge = "0.13"
++tauri-plugin-window-state = "2"
+--- a/crates/ide-clipboard/Cargo.toml
++++ b/crates/ide-clipboard/Cargo.toml
+@@ -15,7 +15,7 @@
+ [target.'cfg(windows)'.dependencies]
+ png = "0.18"
+ 
+-[target.'cfg(target_os = "linux")'.dependencies]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+ gtk = "0.19"
+ 
+ [dev-dependencies]
+--- a/crates/ide-drag-out/Cargo.toml
++++ b/crates/ide-drag-out/Cargo.toml
+@@ -7,7 +7,7 @@
+ 
+ [dependencies]
+ 
+-[target.'cfg(target_os = "linux")'.dependencies]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+ gtk = "0.19"
+ 
+ [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+--- a/crates/ide-http/Cargo.toml
++++ b/crates/ide-http/Cargo.toml
+@@ -37,7 +37,7 @@
+ rquickjs = { version = "0.15", default-features = true, features = ["classes", "properties"] }
+ 
+ # rquickjs ships no prebuilt QuickJS bindings for Android: generate them (needs libclang).
+-[target.'cfg(target_os = "android")'.dependencies]
++[target.'cfg(any(target_os = "android", target_env = "ohos"))'.dependencies]
+ rquickjs = { version = "0.15", features = ["bindgen"] }
+ 
+ [target.'cfg(target_os = "macos")'.dependencies]

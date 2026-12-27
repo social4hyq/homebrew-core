@@ -1,0 +1,14 @@
+--- a/src/platform_impl/ohos/mod.rs
++++ b/src/platform_impl/ohos/mod.rs
+@@ -421,9 +421,8 @@
+         }
+         MainEvent::UserEvent { .. } => {
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+-            if let Ok(event) = self.user_events_receiver.try_recv() {
+-              let event = event::Event::UserEvent(event);
+-              h(event);
++            while let Ok(event) = self.user_events_receiver.try_recv() {
++              h(event::Event::UserEvent(event));
+             }
+           }
+         }

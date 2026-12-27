@@ -1,0 +1,90 @@
+diff --git a/src/platform_impl/ohos/mod.rs b/src/platform_impl/ohos/mod.rs
+--- a/src/platform_impl/ohos/mod.rs
++++ b/src/platform_impl/ohos/mod.rs
+@@ -558,6 +558,32 @@
+   app: OpenHarmonyApp,
+ }
+ 
++fn helper_window_action(action: &str) {
++  let payload = format!("{{\"action\":\"{action}\"}}");
++  if let Err(err) = openharmony_ability::call_helper_sync_string("ohosWindowAction", Some(&payload)) {
++    warn!("OHOS window action {action} bridge failed: {err}");
++  }
++}
++
++fn window_state_raw() -> String {
++  openharmony_ability::call_helper_sync_string("ohosWindowState", None).unwrap_or_default()
++}
++
++fn window_state_status() -> u32 {
++  let raw = window_state_raw();
++  let Some(pos) = raw.find("\"status\":") else { return 0 };
++  let digits: String = raw[pos + 9..]
++    .chars()
++    .take_while(|c| c.is_ascii_digit())
++    .collect();
++  digits.parse().unwrap_or(0)
++}
++
++fn window_is_fullscreen() -> bool {
++  let raw = window_state_raw();
++  raw.contains("\"isFullScreen\":true") || raw.contains("\"layoutFullScreen\":true")
++}
++
+ impl Window {
+   pub(crate) fn new<T: 'static>(
+     el: &EventLoopWindowTarget<T>,
+@@ -661,24 +687,32 @@
+     warn!("`Window::set_closable` is ignored on OpenHarmony")
+   }
+ 
+-  pub fn set_minimized(&self, _minimized: bool) {}
++  pub fn set_minimized(&self, minimized: bool) {
++    helper_window_action(if minimized { "minimize" } else { "restore" });
++  }
+ 
+   pub fn is_minimized(&self) -> bool {
+-    false
+-  }
+-
+-  pub fn set_maximized(&self, _maximized: bool) {}
++    window_state_status() == 3
++  }
++
++  pub fn set_maximized(&self, maximized: bool) {
++    helper_window_action(if maximized { "maximize" } else { "restore" });
++  }
+ 
+   pub fn is_maximized(&self) -> bool {
+-    false
+-  }
+-
+-  pub fn set_fullscreen(&self, _monitor: Option<Fullscreen>) {
+-    warn!("Cannot set fullscreen on OpenHarmony");
++    window_state_status() == 2
++  }
++
++  pub fn set_fullscreen(&self, monitor: Option<Fullscreen>) {
++    helper_window_action(if monitor.is_some() { "fullscreenOn" } else { "fullscreenOff" });
+   }
+ 
+   pub fn fullscreen(&self) -> Option<Fullscreen> {
+-    None
++    if window_is_fullscreen() {
++      Some(Fullscreen::Borderless(None))
++    } else {
++      None
++    }
+   }
+ 
+   pub fn set_decorations(&self, _decorations: bool) {}
+@@ -692,8 +726,7 @@
+   }
+ 
+   pub fn is_visible(&self) -> bool {
+-    log::warn!("`Window::is_visible` is ignored on OpenHarmony");
+-    false
++    true
+   }
+ 
+   pub fn is_resizable(&self) -> bool {
