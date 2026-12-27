@@ -27,7 +27,16 @@
  #[cfg(target_os = "macos")]
  use macos::Native;
  #[cfg(target_os = "macos")]
-@@ -49,7 +55,7 @@
+@@ -34,7 +40,7 @@
+ use windows::Native;
+ #[cfg(target_os = "windows")]
+ pub use windows::{ClipView, Retained, View, place, supported};
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub use linux::set_popup_theme;
+ 
+ thread_local! {
+@@ -51,7 +57,7 @@
  
  /// Whether a webview's page takes `keystroke` on its way into GPUI, to hand it back as `did-keydown` (linux.rs). A
  /// native view here gets its keys from the OS: GPUI sees only those the page leaves.
@@ -36,7 +45,7 @@
  pub fn page_takes_keystroke(_keystroke: &gpui::Keystroke, _window: &gpui::Window) -> bool {
      false
  }
-@@ -61,11 +67,24 @@
+@@ -63,11 +69,24 @@
  
  /// Whether GPUI draws the views itself, from a texture deferred at priority 1 (linux.rs `Offscreen::show`), rather than
  /// placing a native view over its window (macOS, Windows). An overlay deferred above them draws over them.
@@ -63,7 +72,7 @@
  /// `window.origin` of the Electron workbench, which index.html hashes into the host name.
  const PARENT_ORIGIN: &str = "vscode-file://vscode-app";
  const MESSAGE_HANDLER: &str = "vscodeWebviewHost";
-@@ -201,6 +220,8 @@
+@@ -203,6 +222,8 @@
      }
  
      pub fn set_local_resource_roots(&self, roots: Vec<files::Resource>) {
@@ -72,7 +81,7 @@
          *self.resources.roots.borrow_mut() = roots;
      }
  
-@@ -225,9 +246,9 @@
+@@ -227,9 +248,9 @@
      /// Paste from a menu still goes through `execCommand`, which WebView2 can reject.
      pub fn edit_command(&mut self, command: &str) {
          self.native.take_keyboard();
@@ -84,7 +93,7 @@
          self.native.edit_command(command);
      }
  
-@@ -310,13 +331,24 @@
+@@ -312,13 +333,24 @@
          let name = path.trim_start_matches('/');
          // `join` puts a drive (`C:/`) or UNC path in place of pre_dir: only plain names stay inside it.
          let inside = Path::new(name).components().all(|component| matches!(component, Component::Normal(_)));
@@ -111,7 +120,7 @@
      /// What the service worker answers upstream: the `vscode-webview://` host page's files, and `https` resources as
      /// webviewElement.ts `loadResource` with resourceLoading.ts `loadLocalResource` read them, a `file` one here,
      /// another scheme's through the workbench's file service, where extension file system providers answer. `respond`
-@@ -326,6 +358,11 @@
+@@ -328,6 +360,11 @@
              respond(self.read_host_file(path));
              return true;
          }
@@ -123,7 +132,7 @@
          if scheme != "https" || !is_subdomain(host, RESOURCE_AUTHORITY) {
              return false;
          }
-@@ -407,7 +444,7 @@
+@@ -409,7 +446,7 @@
  
  /// The scheme (`https` or `vscode-webview`), lowercase host, and percent-decoded path and query of a webview URL,
  /// as NSURL's `scheme`, `host`, `path` and `query` give them to macos.rs.
@@ -132,7 +141,7 @@
  fn webview_url_parts(url: &str) -> Option<(&'static str, String, String, String)> {
      let (scheme, rest) = if let Some(rest) = url.strip_prefix("https://") {
          ("https", rest)
-@@ -563,7 +600,11 @@
+@@ -565,7 +602,11 @@
          ("disableServiceWorker", "true"),
      ];
      let query: Vec<String> = params.iter().map(|(key, value)| format!("{key}={}", query_escape(value))).collect();
@@ -145,8 +154,17 @@
  }
  
  /// A `{ channel, data }` the bridge script posted to the native message handler, as the event of webview `id`.
-@@ -779,6 +820,24 @@
-     include_str!("webview/edit_context.js")
+@@ -644,7 +685,7 @@
+ 
+ /// Styles the views' own popups after the workbench's theme (linux.rs). A native view's tooltip and `<select>` list
+ /// here are the OS's (WKWebView, WebView2), as a browser's are.
+-#[cfg(not(target_os = "linux"))]
++#[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+ pub fn set_popup_theme(_theme: &Theme) {}
+ 
+ /// color.ts `Color.Format.CSS.format`: `#rrggbb` when opaque, else `rgba(…)` with the alpha to 2 decimals.
+@@ -788,6 +829,24 @@
+     include_str!("webview/highlight_style.js")
  );
  
 +/// The top host page's bridge bootstrap on OpenHarmony: the JS proxy shim then BRIDGE_SCRIPT, loaded
