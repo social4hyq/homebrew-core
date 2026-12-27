@@ -142,19 +142,87 @@ static unsigned long agy_find_engine_base(const char *exe, unsigned long exe_len
   return found;
 }
 
+/* Before fork, Go's BeforeFork blocks all signals with runtime.sigset_all
+ * (a static 32-bit word of 0xffffffff on arm64). If SIGSYS is blocked, a
+ * HarmonyOS seccomp TRAP (e.g. clone3, syscall 435, is always trapped) kills
+ * the process without invoking our handler, so leave SIGSYS unblocked.
+ *
+ * Locate sigset_all dynamically so version bumps do not break a hardcoded
+ * offset: find the rt_sigprocmask syscall stub ("mov x8, #135; svc #0"),
+ * find "bl" callers to it, and resolve an "adrp x0; add x0, x0, #imm" pair
+ * within the preceding instructions whose target is a static 0xffffffff
+ * word inside a writable PT_LOAD segment. */
 static void agy_patch_go_fork_sigset(const char *exe, unsigned long exe_len) {
   unsigned long base = agy_find_engine_base(exe, exe_len);
-  if (!base) return;
-  /* Pinned Antigravity CLI 1.6.1 runtime.sigset_all virtual address. Before
-   * fork, Go's syscall_runtime_BeforeFork blocks all signals with sigset_all.
-   * If SIGSYS is blocked, a HarmonyOS seccomp TRAP kills the process without
-   * invoking our handler, so leave SIGSYS unblocked during fork. */
-  volatile unsigned char *sigset_all = (volatile unsigned char *)(base + 0x11fce7d8UL);
-  if (sigset_all[3] == 0xbf) return;
-  for (int i = 0; i < 8; i++) {
-    if (sigset_all[i] != 0xff) return;
+  if (!base || *(unsigned int *)base != 0x464c457fU) return;
+
+  unsigned long phoff = *(unsigned long *)((char *)base + 32);
+  unsigned short phentsize = *(unsigned short *)((char *)base + 54);
+  unsigned short phnum = *(unsigned short *)((char *)base + 56);
+  if (phentsize < 56 || phnum == 0 || phnum > 1024) return;
+
+  char *phdrs = (char *)base + phoff;
+  for (int i = 0; i < phnum; i++) {
+    char *ph = phdrs + i * phentsize;
+    if (*(unsigned int *)ph != 1 || !(*(unsigned int *)(ph + 4) & 1)) continue;
+    unsigned long rx_lo = base + *(unsigned long *)(ph + 16);
+    unsigned long words = *(unsigned long *)(ph + 32) / 4;
+    unsigned int *code = (unsigned int *)rx_lo;
+    unsigned long sigproc_svc = 0;
+
+    for (unsigned long w = 0; w + 1 < words; w++) {
+      if (code[w] == 0xd28010e8U && code[w + 1] == 0xd4000001U) {
+        sigproc_svc = rx_lo + w * 4;
+        break;
+      }
+    }
+    if (!sigproc_svc) continue;
+
+    unsigned long found = 0;
+    for (unsigned long w = 0; w < words && !found; w++) {
+      unsigned int ins = code[w];
+      if ((ins & 0xfc000000U) != 0x94000000U) continue; /* bl imm26 */
+      long off26 = (long)(ins & 0x03ffffffU);
+      if (off26 & (1L << 25)) off26 |= ~0x3ffffffL;
+      unsigned long pc = rx_lo + w * 4;
+      unsigned long target_fn = (unsigned long)((long)pc + (off26 << 2));
+      if (target_fn > sigproc_svc ||
+          target_fn + 64 < sigproc_svc) continue;
+
+      for (long j = (long)w - 1; j >= (long)w - 16 && j >= 0; j--) {
+        unsigned int a = code[j], b = code[j + 1];
+        if ((a & 0x9f00001fU) != 0x90000000U) continue; /* adrp x0 */
+        if ((b & 0xffc003ffU) != 0x91000000U) continue; /* add x0, x0, #imm */
+        long immlo = (a >> 29) & 3, immhi = (a >> 5) & 0x7ffff;
+        long imm21 = (immhi << 2) | immlo;
+        if (imm21 & (1L << 20)) imm21 |= ~0x1fffffL;
+        unsigned long pcj = pc + (j - (long)w) * 4;
+        unsigned long addr = (pcj & ~0xfffUL) + (unsigned long)(imm21 << 12) +
+                             ((b >> 10) & 0xfff);
+
+        for (int k = 0; k < phnum; k++) {
+          char *rwph = phdrs + k * phentsize;
+          if (*(unsigned int *)rwph != 1 ||
+              !(*(unsigned int *)(rwph + 4) & 2)) continue;
+          unsigned long rlo = base + *(unsigned long *)(rwph + 16);
+          unsigned long rhi = rlo + *(unsigned long *)(rwph + 32);
+          if (addr >= rlo && addr + 8 <= rhi) {
+            volatile unsigned int *m = (volatile unsigned int *)addr;
+            if (m[0] == 0xffffffffU) {
+              found = addr;
+              break;
+            }
+          }
+        }
+        if (found) break;
+      }
+    }
+    if (found) {
+      volatile unsigned int *m = (volatile unsigned int *)found;
+      m[0] &= ~(1u << 30); /* SIGSYS = 31 */
+      return;
+    }
   }
-  sigset_all[3] = 0xbf;
 }
 
 static void agy_sigsys_handler(int signal_number, void *info, void *context) {

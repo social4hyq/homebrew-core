@@ -5,6 +5,7 @@ class AntigravityCli < Formula
   version "1.6.4"
   sha256 "eeade1b2b4f13bb950c1eceea202ba3ed3476ddc09a356ee442c711293361564"
   license :cannot_represent # Google Terms of Service; the CLI is a closed-source native binary
+  revision 1
 
   livecheck do
     url "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
