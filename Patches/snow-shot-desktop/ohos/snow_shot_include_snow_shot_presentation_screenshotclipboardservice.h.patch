@@ -2,11 +2,8 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotclipboardservice.
 
 --- a/snow_shot/include/snow_shot/presentation/screenshotclipboardservice.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotclipboardservice.h
-@@ -15,8 +15,14 @@
- #include <atomic>
- #include <functional>
- #include <memory>
-+#include <optional>
+@@ -18,6 +18,11 @@
+ #include <optional>
  #include <utility>
  
 +#if defined(Q_OS_HARMONY)
@@ -17,7 +14,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotclipboardservice.
  class QClipboard;
  class QMimeData;
  class QObject;
-@@ -235,4 +241,35 @@
+@@ -240,4 +245,35 @@
      std::shared_ptr<ScreenshotClipboardCommitScopeState> m_state;
  };
  

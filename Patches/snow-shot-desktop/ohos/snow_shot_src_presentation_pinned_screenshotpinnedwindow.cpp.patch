@@ -44,7 +44,7 @@
  QRectF contentViewport(const QRect& nativeContent, qreal scale) {
      if (!nativeContent.isValid())
          return {};
-@@ -983,7 +999,16 @@
+@@ -978,7 +994,16 @@
          reconcilePlatformEnvironment(layoutChanged);
      };
      livePinnedWindows().push_back(QPointer<ScreenshotPinnedWindow>(this));
@@ -62,7 +62,7 @@
      // Pins may overlap the macOS menu bar and notch band. Keep the layout-managed
      // canvas aligned with the full-window border and image coordinates there.
      setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
-@@ -1455,8 +1480,9 @@
+@@ -1450,8 +1475,9 @@
          {"close_other_windows", MenuCommand::CloseOtherWindows},
          {"close_all_windows", MenuCommand::CloseAllWindows},
      };
@@ -74,7 +74,7 @@
          ShortcutManager::Binding binding;
          binding.id = QStringLiteral("pinned.") + actionId;
          binding.priority = ShortcutManager::StandardPriority::ContextualFallback;
-@@ -7780,30 +7806,151 @@
+@@ -7734,30 +7760,151 @@
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
  void ScreenshotPinnedWindow::saveRecognitionSnapshot(ScreenshotRecognitionFileSnapshot snapshot,
@@ -87,11 +87,11 @@
 +    const auto recognitionKind = snapshot.kind;
      m_recognitionSavePending = true;
 -    auto complete = [this, generation, automatic](ScreenshotExportTaskResult result) {
--        if (m_closing || generation != m_recognitionSaveGeneration)
+-        if (isClosing() || generation != m_recognitionSaveGeneration)
 +    const QPointer<ScreenshotPinnedWindow> lifetime(this);
 +    auto finish = [lifetime, generation, automatic,
 +                   userFileUri](ScreenshotExportTaskResult result) mutable {
-+        if (lifetime.isNull() || lifetime->m_closing ||
++        if (lifetime.isNull() || lifetime->isClosing() ||
 +            generation != lifetime->m_recognitionSaveGeneration)
              return;
 -        m_recognitionSaveJob = {};
@@ -144,7 +144,7 @@
 +            QMetaObject::invokeMethod(
 +                lifetime.data(),
 +                [lifetime, generation, finish, finalResult = std::move(finalResult)]() mutable {
-+                    if (lifetime.isNull() || lifetime->m_closing ||
++                    if (lifetime.isNull() || lifetime->isClosing() ||
 +                        generation != lifetime->m_recognitionSaveGeneration)
 +                        return;
 +                    finish(std::move(finalResult));
@@ -234,7 +234,7 @@
      // Table ZIP/XML expansion varies with cell text. Admit it exclusively until streaming
      // workbook serialization provides a tighter bound; text exports have bounded UTF-8 copies.
      const qint64 workingBytes =
-@@ -8681,6 +8828,78 @@
+@@ -8635,6 +8782,78 @@
                                                                timestamp),
                  QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(fileSnapshot->kind)));
          const QPointer<ScreenshotPinnedWindow> lifetime(this);
@@ -257,7 +257,7 @@
 +                                    return;
 +                                auto* window = lifetime.data();
 +                                window->setProperty("saveDialogOpen", false);
-+                                if (window->m_closing || uri.isEmpty())
++                                if (window->isClosing() || uri.isEmpty())
 +                                    return;
 +                                if (!snow_shot::platform::ohos::isDocumentViewPickerUri(uri)) {
 +                                    showPinnedRecognitionMessage(
@@ -313,7 +313,7 @@
          setProperty("saveDialogOpen", true);
          QString selectedFilter;
          QString selectedPath = QFileDialog::getSaveFileName(
-@@ -8702,6 +8921,7 @@
+@@ -8656,6 +8875,7 @@
              return;
          saveRecognitionSnapshot(*fileSnapshot, primaryPath);
          return;
@@ -321,7 +321,7 @@
      }
  #endif
      requestImageOutputArtifact([receiver = QPointer(this)](auto artifact) {
-@@ -8752,6 +8972,60 @@
+@@ -8706,6 +8926,60 @@
      QString selectedFilter = defaults.selectedFilter;
      const QPointer<ScreenshotPinnedWindow> dialogLifetime(this);
      setProperty("saveDialogOpen", true);
@@ -347,7 +347,7 @@
 +                                return;
 +                            auto* window = dialogLifetime.data();
 +                            window->setProperty("saveDialogOpen", false);
-+                            if (window->m_closing)
++                            if (window->isClosing())
 +                                return;
 +                            if (uri.isEmpty())
 +                                return;
@@ -382,7 +382,7 @@
      const QString selectedPath = QFileDialog::getSaveFileName(
          this, translatePinnedText("Save as file"), defaults.initialPath,
          ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
-@@ -8763,22 +9037,86 @@
+@@ -8717,22 +8991,86 @@
      if (selectedPath.isEmpty()) {
          return;
      }
@@ -419,14 +419,14 @@
      if (!artifact->requestSaveToPath(
              this, outputPath, format, encoding,
 -            [this, artifact, tasks, format](ScreenshotExportTaskResult result) {
--                if (m_closing || m_exportArtifact != artifact)
+-                if (isClosing() || m_exportArtifact != artifact)
 +            [this, artifact, tasks, format
 +#ifdef Q_OS_HARMONY
 +             ,
 +             dialogLifetime, publishToUserFile, stagingPath, userFileUri = selectedPath
 +#endif
 +    ](ScreenshotExportTaskResult result) {
-+                if (m_closing || m_exportArtifact != artifact) {
++                if (isClosing() || m_exportArtifact != artifact) {
 +#ifdef Q_OS_HARMONY
 +                    if (publishToUserFile)
 +                        QFile::remove(stagingPath);
@@ -445,7 +445,7 @@
 +                                    return;
 +                                auto* window = dialogLifetime.data();
 +                                window->m_exportArtifact.reset();
-+                                if (window->m_closing)
++                                if (window->isClosing())
 +                                    return;
 +                                if (!succeeded)
 +                                    showPinnedRecognitionMessage(
@@ -471,7 +471,7 @@
                  m_exportArtifact.reset();
                  if (result.succeeded()) {
                      static_cast<void>(
-@@ -8795,6 +9133,10 @@
+@@ -8749,6 +9087,10 @@
                  }
              },
              pdf, {}, tasks.cloud.has_value())) {
