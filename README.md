@@ -68,7 +68,7 @@ ohos-app install snow-shot-desktop --ensure-acl
 | AI 编程与 Agent | [`antigravity-cli`](Formula/a/antigravity-cli.rb)、[`claude-code`](Formula/c/claude-code.rb)、[`claude-code.latest`](Formula/c/claude-code.latest.rb)、[`magpie`](Formula/m/magpie.rb)、[`multica`](Formula/m/multica.rb)、[`orca`](Formula/o/orca.rb)、[`t3-code-cli`](Formula/t/t3-code-cli.rb)、[`zcode`](Formula/z/zcode.rb) | AI 编程 CLI、Agent 工作区与模型路由工具 |
 | Agent TUI（实验快照） | [`warp-tui`](Formula/w/warp-tui.rb) | Warp Agent 终端交互界面（实验开发快照） |
 | 办公 | [`genoffice`](Formula/g/genoffice.rb) | 文档、表格、演示文稿与 PDF 命令行工具 |
-| 前端开发 | [`vite-plus`](Formula/v/vite-plus.rb) | 统一前端工具链（`vp` 命令），官方 core 亦已提供 |
+| 前端开发 | [`vite-plus`](Formula/v/vite-plus.rb) | 统一前端工具链（`vp` 命令） |
 | 代码托管 CLI | [`atomgit-cli`](Formula/a/atomgit-cli.rb) | AtomGit 命令行客户端 |
 | 终端与服务 | [`brew-services`](Formula/b/brew-services.rb)、[`herdr-core`](Formula/h/herdr-core.rb)、[`ohos-systemd`](Formula/o/ohos-systemd.rb)、[`sshport`](Formula/s/sshport.rb) | `brew services` 替代、Agent 会话核心、用户态 `systemd`/`systemctl` 与 SSH 端口转发 |
 | 系统与鸿蒙开发 | [`dotnet`](Formula/d/dotnet.rb)、[`dotnet@11`](Formula/d/dotnet@11.rb)、[`ohos-hap-clt`](Formula/o/ohos-hap-clt.rb) | .NET SDK 与 HarmonyOS HAP 构建命令行工具 |
@@ -83,7 +83,7 @@ ohos-app install snow-shot-desktop --ensure-acl
 | [`ohos-device`](Formula/o/ohos-device.rb)、[`ohos-hdc`](Formula/o/ohos-hdc.rb) | 通过 hdc 或 sideload 管理设备上的应用，以及 host 模式 hdc 客户端 |
 | [`ohos-hap`](Formula/o/ohos-hap.rb)、[`ohos-hap-clt`](Formula/o/ohos-hap-clt.rb) | HAP 签名、验证、检查与构建命令行工具 |
 | [`ohos-systemd`](Formula/o/ohos-systemd.rb) | 用户态 `systemd`、`systemctl` 与 `journalctl` 层 |
-| [`ohos-compat-shim`](Formula/o/ohos-compat-shim.rb) | 部分鸿蒙系统调用与运行库差异的 LD_PRELOAD 兼容层（官方 core 亦已提供） |
+| [`ohos-compat-shim`](Formula/o/ohos-compat-shim.rb) | 部分鸿蒙系统调用与运行库差异的 LD_PRELOAD 兼容层 |
 | [`avalonia-openharmony`](Formula/a/avalonia-openharmony.rb)、[`qt-ohos-sdk`](Formula/q/qt-ohos-sdk.rb) | Avalonia 与 Qt 的 OpenHarmony 开发支持 |
 | [`opencv`](Formula/o/opencv.rb)、[`snow-shot-opencv`](Formula/s/snow-shot-opencv.rb)、[`libghostty-vt`](Formula/lib/libghostty-vt.rb) | 图像处理与终端虚拟仿真等构建/运行依赖库 |
 | [`hishell-font`](Formula/h/hishell-font.rb) | 为 HiShell 终端安装与配置 Nerd Font |
@@ -115,9 +115,9 @@ ohos-app install snow-shot-desktop --ensure-acl
 | [`dtc`](https://harmonybrew.atomgit.com/packages/#formula/dtc) | 设备树工具链：编译、反编译 DTS/DTB，并提供 libfdt 与配套操作工具 | ✅ 已合入 | [!21461](https://gitcode.com/Harmonybrew/homebrew-core/merge_requests/21461) |
 | [`vde`](https://harmonybrew.atomgit.com/packages/#formula/vde) | 用户态虚拟以太网交换与连接工具，可将虚拟机、进程和网络命名空间接入虚拟网络 | ✅ 已合入 | [!22650](https://gitcode.com/Harmonybrew/homebrew-core/merge_requests/22650) |
 | [`qemu`](https://harmonybrew.atomgit.com/packages/#formula/qemu) | 通用机器模拟器与虚拟化器：可运行完整客户机系统或跨架构用户态程序，并提供磁盘镜像工具 | ✅ 已合入 | [!24240](https://gitcode.com/Harmonybrew/homebrew-core/merge_requests/24240) |
-| [`vite-plus`](https://harmonybrew.atomgit.com/packages/#formula/vite-plus) | VoidZero 的 Web 统一工具链，一个 `vp` 命令覆盖创建、开发、检查、格式化、测试、构建 | ✅ 已合入（本 tap 仍保留同名 formula） | [官方 Formula](https://atomgit.com/Harmonybrew/homebrew-core/raw/branch/main/Formula/v/vite-plus.rb) |
-| [`zcode`](https://harmonybrew.atomgit.com/packages/#formula/zcode) | 智谱的 AI 编程工具，支持终端交互（TUI）、Agent CLI 和浏览器界面 | ✅ 已合入（本 tap 仍保留同名 formula） | [官方 Formula](https://atomgit.com/Harmonybrew/homebrew-core/raw/branch/main/Formula/z/zcode.rb) |
-| [`ohos-compat-shim`](https://harmonybrew.atomgit.com/packages/#formula/ohos-compat-shim) | 兜底鸿蒙与标准 Linux 底层差异的 LD_PRELOAD 兼容层，随 `claude-code.latest` 自动安装 | ✅ 已合入（本 tap 仍保留同名 formula） | [官方 Formula](https://atomgit.com/Harmonybrew/homebrew-core/raw/branch/main/Formula/o/ohos-compat-shim.rb) |
+| `vite-plus` | VoidZero 的 Web 统一工具链，一个 `vp` 命令覆盖创建、开发、检查、格式化、测试、构建 | 计划合入 | — |
+| `zcode` | 智谱的 AI 编程工具，支持终端交互（TUI）、Agent CLI 和浏览器界面 | 待定 | — |
+| `ohos-compat-shim` | 兜底鸿蒙与标准 Linux 底层差异的 LD_PRELOAD 兼容层，随 `claude-code.latest` 自动安装 | 待定 | — |
 | `claude-code` / `claude-code.latest` | Anthropic 官方 Claude Code 终端版（stable / latest 两个频道） | 无计划（闭源，只能拉取官方二进制） | — |
 | `sshport` | 把远程开发机的服务端口映射到本机同名端口 | 无计划（内部小工具） | — |
 | `hishell-font` | 为鸿蒙 PC 终端（HiShell）安装并配置 Nerd Font | 无计划（内部小工具） | — |
@@ -133,8 +133,6 @@ brew update
 brew uninstall social4hyq/core/bun
 brew install bun
 ```
-
-`vite-plus`、`zcode`、`ohos-compat-shim` 也已进入官方 core，但本 tap 暂时仍保留同名 formula：直接 `brew install vite-plus`（或对应包名）安装官方 core 版，显式写 `social4hyq/core/vite-plus` 则安装本 tap 版。
 
 通常官方名与旧名相同，以下几项例外：
 
