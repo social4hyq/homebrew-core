@@ -1,0 +1,96 @@
+diff --git a/crates/tauri/src/window/plugin.rs b/crates/tauri/src/window/plugin.rs
+--- a/crates/tauri/src/window/plugin.rs
++++ b/crates/tauri/src/window/plugin.rs
+@@ -233,6 +233,55 @@
+   }
+ }
+ 
++#[cfg(target_env = "ohos")]
++mod ohos_commands {
++  use super::*;
++  use crate::command;
++
++  getter!(is_fullscreen, bool);
++  getter!(is_minimized, bool);
++  getter!(is_maximized, bool);
++  getter!(is_decorated, bool);
++  getter!(is_maximizable, bool);
++  getter!(is_minimizable, bool);
++  getter!(is_closable, bool);
++
++  setter!(maximize);
++  setter!(unmaximize);
++  setter!(minimize);
++  setter!(unminimize);
++  setter!(set_fullscreen, bool);
++  setter!(set_decorations, bool);
++
++  #[command(root = "crate")]
++  pub async fn toggle_maximize<R: Runtime>(
++    window: Window<R>,
++    label: Option<String>,
++  ) -> crate::Result<()> {
++    let window = get_window(window, label)?;
++    if window.is_maximized()? {
++      window.unmaximize()?
++    } else {
++      window.maximize()?
++    };
++    Ok(())
++  }
++
++  #[command(root = "crate")]
++  pub async fn internal_toggle_maximize<R: Runtime>(
++    window: Window<R>,
++    label: Option<String>,
++  ) -> crate::Result<()> {
++    let window = get_window(window, label)?;
++    if window.is_maximized()? {
++      window.unmaximize()?
++    } else {
++      window.maximize()?
++    };
++    Ok(())
++  }
++}
++
+ /// Initializes the plugin.
+ pub fn init<R: Runtime>() -> TauriPlugin<R> {
+   use serialize_to_javascript::{DefaultTemplate, Template, default_template};
+@@ -299,6 +348,36 @@
+       commands::primary_monitor,
+       commands::monitor_from_point,
+       commands::available_monitors,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::is_fullscreen,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::is_minimized,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::is_maximized,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::is_decorated,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::is_maximizable,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::is_minimizable,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::is_closable,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::maximize,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::unmaximize,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::minimize,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::unminimize,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::set_fullscreen,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::set_decorations,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::toggle_maximize,
++      #[cfg(target_env = "ohos")]
++      ohos_commands::internal_toggle_maximize,
+ 
+       #[cfg(desktop)] desktop_commands::is_fullscreen,
+       #[cfg(desktop)] desktop_commands::is_minimized,

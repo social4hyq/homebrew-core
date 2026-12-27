@@ -1,0 +1,9 @@
+--- a/src-tauri/capabilities/e2e.json
++++ b/src-tauri/capabilities/e2e.json
+@@ -14,5 +14,5 @@
+     "clone-*",
+     "connect-*"
+   ],
+-  "permissions": ["mcp-bridge:default"]
++  "permissions": []
+ }

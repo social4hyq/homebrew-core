@@ -383,6 +383,24 @@
       "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/assets/chromium-desktop/icon.svg",
       "icon_terms": "社区移植原创绘制图标（非 Google/Chromium 官方 Logo；Chromium 名称与商标归 Google LLC）",
       "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
+    },
+    {
+      "formula": "openidea-desktop",
+      "title": "OpenIDEA 社区桌面版",
+      "category": "oss",
+      "description": "灵感源自 IntelliJ IDEA 的开源桌面 IDE（Tauri 原生窗口与本地 IPC + ArkWeb），源码交叉构建为原生 HAP，支持原生文件/文件夹/保存选择器、语法高亮编辑、全局搜索、Git 与原生消息弹窗。",
+      "homepage": "https://github.com/l0ng-ai/openidea",
+      "homepage_label": "上游项目仓库",
+      "features": [
+        "原生桌面 Tauri HAP 应用（非网页服务包装），原生文件/文件夹/保存对话框与原生消息弹窗",
+        "多语言编辑器、文件树、全局文本搜索、Git 分支/变更/提交日志与主题设置持久化",
+        "默认 acl 变体支持集成终端/LSP 原生执行（需 ACL 签名 profile），另有 basic 变体"
+      ],
+      "install_note": "非官方社区移植。经 brew install social4hyq/core/openidea-desktop 安装后用 ohos-app install openidea-desktop 部署（默认 acl 变体需签名 profile 覆盖请求的全部 ACL 权限；无 ACL 权限的调试 profile 可加 --variant basic 安装）。应用内自更新已禁用，升级请用 brew upgrade。",
+      "license": "Apache-2.0",
+      "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/assets/openidea-desktop/icon.svg",
+      "icon_terms": "社区移植原创绘制矢量图标（非 JetBrains 或 OpenIDEA 官方商标 Logo；名称归各自权利人）",
+      "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
     }
   ]
 }

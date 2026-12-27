@@ -1,0 +1,28 @@
+{
+  "app": {
+    "bundleName": "com.social4hyq.openidea",
+    "vendor": "social4hyq",
+    "versionCode": 1,
+    "versionName": "0.0.0",
+    "icon": "$media:startIcon",
+    "label": "$string:app_name",
+    "appEnvironments": [
+      {
+        "name": "HOME",
+        "value": "/data/storage/el2/base/haps/entry/files/home"
+      },
+      {
+        "name": "XDG_CONFIG_HOME",
+        "value": "/data/storage/el2/base/haps/entry/files/.config"
+      },
+      {
+        "name": "XDG_DATA_HOME",
+        "value": "/data/storage/el2/base/haps/entry/files/.local/share"
+      },
+      {
+        "name": "XDG_CACHE_HOME",
+        "value": "/data/storage/el2/base/haps/entry/files/.cache"
+      }
+    ]
+  }
+}

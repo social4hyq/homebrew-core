@@ -1,0 +1,215 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -118,3 +118,6 @@
+ version = "2.12"
+ features = ["wry"]
+ default-features = false
++
++[target.'cfg(target_env = "ohos")'.dependencies.ohos-fileuri-binding]
++version = "0.2.5"
+diff --git a/src/commands.rs b/src/commands.rs
+--- a/src/commands.rs
++++ b/src/commands.rs
+@@ -90,6 +90,11 @@
+     mut dialog_builder: FileDialogBuilder<R>,
+     default_path: PathBuf,
+ ) -> FileDialogBuilder<R> {
++    if let Some(parent) = default_path.parent() {
++        if parent.components().count() > 0 {
++            dialog_builder = dialog_builder.set_directory(parent);
++        }
++    }
+     if let Some(file_name) = default_path.file_name() {
+         dialog_builder = dialog_builder.set_file_name(file_name.to_string_lossy());
+     }
+diff --git a/src/mobile.rs b/src/mobile.rs
+--- a/src/mobile.rs
++++ b/src/mobile.rs
+@@ -147,21 +147,168 @@
+ }
+ 
+ #[cfg(target_env = "ohos")]
+-pub fn pick_file<R: Runtime, F: FnOnce(Option<FilePath>) + Send + 'static>(_dialog: FileDialogBuilder<R>, f: F) {
+-    f(None);
+-}
+-
+-#[cfg(target_env = "ohos")]
+-pub fn pick_files<R: Runtime, F: FnOnce(Option<Vec<FilePath>>) + Send + 'static>(_dialog: FileDialogBuilder<R>, f: F) {
+-    f(None);
+-}
+-
+-#[cfg(target_env = "ohos")]
+-pub fn save_file<R: Runtime, F: FnOnce(Option<FilePath>) + Send + 'static>(_dialog: FileDialogBuilder<R>, f: F) {
+-    f(None);
+-}
+-
+-#[cfg(target_env = "ohos")]
+-pub fn show_message_dialog<R: Runtime, F: FnOnce(MessageDialogResult) + Send + 'static>(_dialog: MessageDialogBuilder<R>, f: F) {
+-    f(MessageDialogResult::Ok);
+-}
++fn percent_decode(input: &str) -> String {
++    let bytes = input.as_bytes();
++    let mut out = Vec::with_capacity(bytes.len());
++    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
++    let mut i = 0;
++    while i < bytes.len() {
++        if bytes[i] == b'%' && i + 2 < bytes.len() {
++            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
++                out.push((hi << 4) | lo);
++                i += 3;
++                continue;
++            }
++        }
++        out.push(bytes[i]);
++        i += 1;
++    }
++    String::from_utf8_lossy(&out).into_owned()
++}
++
++#[cfg(target_env = "ohos")]
++fn uri_to_local_path(uri: &str) -> Option<std::path::PathBuf> {
++    if let Ok(path) = ohos_fileuri_binding::get_path_from_uri(uri) {
++        if !path.is_empty() {
++            return Some(std::path::PathBuf::from(path));
++        }
++    }
++    if let Some(rest) = uri.strip_prefix("file://docs") {
++        return Some(std::path::PathBuf::from(percent_decode(rest)));
++    }
++    None
++}
++
++#[cfg(target_env = "ohos")]
++fn run_ohos_promise<R: Runtime>(
++    app: &AppHandle<R>,
++    method: &'static str,
++    payload: Option<String>,
++    timeout_secs: u64,
++) -> Option<String> {
++    let (tx, rx) = std::sync::mpsc::channel();
++    app.run_on_main_thread(move || {
++        if let Err(e) = tauri::ohos::openharmony_ability::call_helper_promise(
++            method,
++            payload.as_deref(),
++            tx.clone(),
++        ) {
++            let _ = tx.send(format!("ERR:{e}"));
++        }
++    })
++    .ok()?;
++    let res = rx.recv_timeout(std::time::Duration::from_secs(timeout_secs)).ok()?;
++    if res.starts_with("ERR:") {
++        eprintln!("openidea ohos dialog bridge {method} failed: {res}");
++        None
++    } else {
++        Some(res)
++    }
++}
++
++#[cfg(target_env = "ohos")]
++fn dialog_payload_json<R: Runtime>(dialog: &FileDialogBuilder<R>, directory: bool, multiple: bool, save: bool) -> String {
++    let default_path = match (&dialog.starting_directory, &dialog.file_name) {
++        (Some(dir), Some(name)) if !name.is_empty() => Some(dir.join(name).to_string_lossy().replace('\\', "/")),
++        (Some(dir), _) => Some(dir.to_string_lossy().replace('\\', "/")),
++        _ => None,
++    };
++    let filters: Vec<serde_json::Value> = dialog
++        .filters
++        .iter()
++        .map(|f| serde_json::json!({ "name": f.name, "extensions": f.extensions }))
++        .collect();
++    serde_json::json!({
++        "title": dialog.title,
++        "defaultPath": default_path,
++        "directory": directory,
++        "multiple": multiple,
++        "save": save,
++        "filters": filters,
++    })
++    .to_string()
++}
++
++#[cfg(target_env = "ohos")]
++pub fn pick_file<R: Runtime, F: FnOnce(Option<FilePath>) + Send + 'static>(dialog: FileDialogBuilder<R>, f: F) {
++    let app = dialog.dialog.app_handle().clone();
++    let payload = dialog_payload_json(&dialog, false, false, false);
++    std::thread::spawn(move || {
++        let path = run_ohos_promise(&app, "ohosPickPaths", Some(payload), 300)
++            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
++            .and_then(|mut v| if v.is_empty() { None } else { uri_to_local_path(&v.remove(0)) });
++        f(path.map(FilePath::Path));
++    });
++}
++
++#[cfg(target_env = "ohos")]
++pub fn pick_files<R: Runtime, F: FnOnce(Option<Vec<FilePath>>) + Send + 'static>(dialog: FileDialogBuilder<R>, f: F) {
++    let app = dialog.dialog.app_handle().clone();
++    let payload = dialog_payload_json(&dialog, false, true, false);
++    std::thread::spawn(move || {
++        let paths = run_ohos_promise(&app, "ohosPickPaths", Some(payload), 300)
++            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
++            .map(|uris| uris.iter().filter_map(|u| uri_to_local_path(u)).map(FilePath::Path).collect::<Vec<_>>());
++        f(paths);
++    });
++}
++
++#[cfg(target_env = "ohos")]
++pub fn save_file<R: Runtime, F: FnOnce(Option<FilePath>) + Send + 'static>(dialog: FileDialogBuilder<R>, f: F) {
++    let app = dialog.dialog.app_handle().clone();
++    let payload = dialog_payload_json(&dialog, false, false, true);
++    std::thread::spawn(move || {
++        let path = run_ohos_promise(&app, "ohosPickPaths", Some(payload), 300)
++            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
++            .and_then(|mut v| if v.is_empty() { None } else { uri_to_local_path(&v.remove(0)) });
++        f(path.map(FilePath::Path));
++    });
++}
++
++#[cfg(target_env = "ohos")]
++pub fn show_message_dialog<R: Runtime, F: FnOnce(MessageDialogResult) + Send + 'static>(
++    dialog: MessageDialogBuilder<R>,
++    f: F,
++) {
++    use crate::MessageDialogButtons;
++
++    let app = dialog.dialog.app_handle().clone();
++    let title = dialog.title.clone();
++    let message = dialog.message.clone();
++    let buttons: Vec<(String, String)> = match &dialog.buttons {
++        MessageDialogButtons::Ok => vec![("OK".to_string(), "Ok".to_string())],
++        MessageDialogButtons::OkCancel => vec![("Cancel".to_string(), "Cancel".to_string()), ("OK".to_string(), "Ok".to_string())],
++        MessageDialogButtons::YesNo => vec![("No".to_string(), "No".to_string()), ("Yes".to_string(), "Yes".to_string())],
++        MessageDialogButtons::YesNoCancel => vec![
++            ("Cancel".to_string(), "Cancel".to_string()),
++            ("No".to_string(), "No".to_string()),
++            ("Yes".to_string(), "Yes".to_string()),
++        ],
++        MessageDialogButtons::OkCustom(ok) => vec![(ok.clone(), ok.clone())],
++        MessageDialogButtons::OkCancelCustom(ok, cancel) => {
++            vec![(cancel.clone(), "Cancel".to_string()), (ok.clone(), ok.clone())]
++        }
++        MessageDialogButtons::YesNoCancelCustom(yes, no, cancel) => vec![
++            (cancel.clone(), "Cancel".to_string()),
++            (no.clone(), "No".to_string()),
++            (yes.clone(), "Yes".to_string()),
++        ],
++        _ => vec![("OK".to_string(), "Ok".to_string())],
++    };
++    let labels: Vec<String> = buttons.iter().map(|(label, _)| label.clone()).collect();
++    let payload = serde_json::json!({ "title": title, "message": message, "buttons": labels }).to_string();
++
++    std::thread::spawn(move || {
++        let idx = run_ohos_promise(&app, "ohosMessageDialog", Some(payload), 120)
++            .and_then(|raw| raw.trim().parse::<i32>().ok())
++            .unwrap_or(-1);
++        if idx >= 0 {
++            let i = idx as usize;
++            if i < buttons.len() {
++                f(MessageDialogResult::from(buttons[i].1.clone()));
++                return;
++            }
++        }
++        f(MessageDialogResult::Cancel);
++    });
++}
