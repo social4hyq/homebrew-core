@@ -1,0 +1,30 @@
+--- a/crates/warp_terminal/src/local_tty/unix.rs
++++ b/crates/warp_terminal/src/local_tty/unix.rs
+@@ -453,6 +453,27 @@
+ 
+     if let Some(start_dir) = start_dir {
+         builder.env("WARP_INITIAL_WORKING_DIR", start_dir);
++    }
++
++    // On OHOS libwarp_ohos points the parent process HOME and XDG_* at an
++    // app-private warp-home for Warp's own state. Give interactive child shells
++    // the real user home (matching macOS Warp) so CLI tools such as kimi reuse
++    // the user's existing login configuration. Caller env_vars below can still
++    // explicitly override these values.
++    #[cfg(target_env = "ohos")]
++    {
++        let user_home = std::path::Path::new("/storage/Users/currentUser");
++        if user_home.is_dir() {
++            builder.env("HOME", user_home);
++        }
++        for key in [
++            "XDG_CONFIG_HOME",
++            "XDG_DATA_HOME",
++            "XDG_STATE_HOME",
++            "XDG_CACHE_HOME",
++        ] {
++            builder.env_remove(key);
++        }
+     }
+ 
+     // Apply any caller-provided environment overrides last, so they win.
