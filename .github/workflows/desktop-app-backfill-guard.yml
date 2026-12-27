@@ -1,0 +1,57 @@
+name: desktop-app-backfill-guard
+
+# Self-healing reconciliation between published bottles and desktop .app assets.
+# Detects formulas whose version-scoped GitHub release has been live for at
+# least the grace window (default 30m) without its .app archive and .app.json
+# sidecar, then dispatches desktop-app-backfill.yml per missing formula (or
+# opens a deduplicated tracking issue when no build artifact is available).
+# desktop-app-backfill.yml itself dispatches desktop-app-published on success
+# so the site catalog refreshes without manual intervention.
+
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+    inputs:
+      grace_minutes:
+        description: 'Grace period in minutes after bottle mirror release before treating missing .app as actionable'
+        required: false
+        default: 30
+        type: number
+      dry_run:
+        description: 'Only print planned actions without dispatching backfills or editing issues'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: desktop-app-backfill-guard
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  guard:
+    if: github.repository == 'social4hyq/homebrew-core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Reconcile desktop .app assets with published bottles
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GRACE_MINUTES: ${{ inputs.grace_minutes || 30 }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          args=(--repo "${{ github.repository }}" --grace-minutes "${GRACE_MINUTES}")
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 -I .github/scripts/desktop_app_guard.py "${args[@]}"
