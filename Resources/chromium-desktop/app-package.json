@@ -24,6 +24,7 @@
     "ohos.permission.CUSTOM_SCREEN_CAPTURE",
     "ohos.permission.LOCK_WINDOW_CURSOR",
     "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
-    "ohos.permission.READ_PASTEBOARD"
+    "ohos.permission.READ_PASTEBOARD",
+    "ohos.permission.RUNNING_LOCK"
   ]
 }

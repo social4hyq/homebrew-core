@@ -50,7 +50,7 @@ index ab8199f..a5a4bcb 100755
    }
  
    async onPrepareToTerminateAsync(): Promise<boolean> {
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility1.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility1.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility1.ets b/chromium/src/main/ets/entryability/HeadlessAbility1.ets
 new file mode 100644
 index 0000000..2692c49
 --- /dev/null
@@ -60,7 +60,7 @@ index 0000000..2692c49
 +
 +export default class HeadlessAbility1 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility2.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility2.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility2.ets b/chromium/src/main/ets/entryability/HeadlessAbility2.ets
 new file mode 100644
 index 0000000..b13e6cd
 --- /dev/null
@@ -70,7 +70,7 @@ index 0000000..b13e6cd
 +
 +export default class HeadlessAbility2 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility3.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility3.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility3.ets b/chromium/src/main/ets/entryability/HeadlessAbility3.ets
 new file mode 100644
 index 0000000..9cad94b
 --- /dev/null
@@ -80,7 +80,7 @@ index 0000000..9cad94b
 +
 +export default class HeadlessAbility3 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility4.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility4.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility4.ets b/chromium/src/main/ets/entryability/HeadlessAbility4.ets
 new file mode 100644
 index 0000000..d726304
 --- /dev/null
@@ -90,7 +90,7 @@ index 0000000..d726304
 +
 +export default class HeadlessAbility4 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility5.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility5.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility5.ets b/chromium/src/main/ets/entryability/HeadlessAbility5.ets
 new file mode 100644
 index 0000000..c4e65e0
 --- /dev/null
@@ -100,7 +100,7 @@ index 0000000..c4e65e0
 +
 +export default class HeadlessAbility5 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility6.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility6.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility6.ets b/chromium/src/main/ets/entryability/HeadlessAbility6.ets
 new file mode 100644
 index 0000000..eb3e9dd
 --- /dev/null
@@ -110,7 +110,7 @@ index 0000000..eb3e9dd
 +
 +export default class HeadlessAbility6 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility7.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility7.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility7.ets b/chromium/src/main/ets/entryability/HeadlessAbility7.ets
 new file mode 100644
 index 0000000..fc571a1
 --- /dev/null
@@ -120,7 +120,7 @@ index 0000000..fc571a1
 +
 +export default class HeadlessAbility7 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility8.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility8.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessAbility8.ets b/chromium/src/main/ets/entryability/HeadlessAbility8.ets
 new file mode 100644
 index 0000000..5139145
 --- /dev/null
@@ -130,17 +130,17 @@ index 0000000..5139145
 +
 +export default class HeadlessAbility8 extends HeadlessBaseAbility {
 +}
-diff --git a/mod/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets b/mod/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets
+diff --git a/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets b/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets
 new file mode 100644
-index 0000000..dcb4ab5
+index 0000000..3b22ffe
 --- /dev/null
 +++ b/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,260 @@
 +import window from '@ohos.window';
 +import Want from '@ohos.app.ability.Want';
 +import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 +import { display } from '@kit.ArkUI';
-+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
++import { deviceInfo } from '@kit.BasicServicesKit';
 +import fs from '@ohos.file.fs';
 +import process from '@ohos.process';
 +import runningLock from '@ohos.runningLock';
@@ -155,7 +155,7 @@ index 0000000..dcb4ab5
 +const TAG: string = 'HeadlessBase';
 +export const PW_HEADLESS_PROFILE_ROOT = '/data/storage/el2/base/files/pw-headless';
 +
-+const BASE_HEADLESS_ARGS: string[] = [
++const BASE_SLOT_ARGS: string[] = [
 +  '--disable-background-timer-throttling',
 +  '--disable-backgrounding-occluded-windows',
 +  '--disable-renderer-backgrounding',
@@ -213,6 +213,7 @@ index 0000000..dcb4ab5
 +  protected hlProfile: string = '';
 +  protected hlWidth: number = 1280;
 +  protected hlHeight: number = 800;
++  protected hlHeaded: boolean = false;
 +  private hlDensity: number = 1;
 +  private hlSlotNum: number = 1;
 +  private hlRegPath: string = '';
@@ -231,11 +232,12 @@ index 0000000..dcb4ab5
 +    const params = want.parameters ?? {};
 +    const m = (this.context.abilityInfo?.name || 'HeadlessAbility1').match(/(\d+)$/);
 +    this.hlSlotNum = m ? Number(m[1]) : 1;
-+
 +    this.hlPort = 19300 + this.hlSlotNum;
++
 +    const profRaw = typeof params['pwProfileDir'] === 'string' ? String(params['pwProfileDir']) : '';
 +    this.hlProfile = profRaw.startsWith(PW_HEADLESS_PROFILE_ROOT + '/') && profRaw.length < 300
 +      ? profRaw : `${PW_HEADLESS_PROFILE_ROOT}/slot-${this.hlPort}-default`;
++    this.hlHeaded = params['pwHeaded'] === true;
 +
 +    try {
 +      if (!fs.accessSync(PW_HEADLESS_PROFILE_ROOT)) fs.mkdirSync(PW_HEADLESS_PROFILE_ROOT, true);
@@ -245,7 +247,7 @@ index 0000000..dcb4ab5
 +          removeDirRecursive(`${PW_HEADLESS_PROFILE_ROOT}/${name}`);
 +        }
 +      }
-+    } catch (err) {
++    } catch {
 +      LogUtil.warn(TAG, 'profile cleanup skipped');
 +    }
 +
@@ -258,7 +260,7 @@ index 0000000..dcb4ab5
 +    this.hlHeight = Number.isFinite(h) && h >= 100 && h <= 4320 ? Math.floor(h) : 800;
 +
 +    const extra: string[] = [
-+      ...BASE_HEADLESS_ARGS,
++      ...BASE_SLOT_ARGS,
 +      `--remote-debugging-port=${this.hlPort}`,
 +      `--user-data-dir=${this.hlProfile}`,
 +      `--window-size=${this.hlWidth},${this.hlHeight}`,
@@ -275,13 +277,14 @@ index 0000000..dcb4ab5
 +      rec['port'] = this.hlPort;
 +      rec['pid'] = process.pid;
 +      rec['profileDir'] = this.hlProfile;
++      rec['headed'] = this.hlHeaded;
 +      const f = fs.openSync(this.hlRegPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
 +      fs.writeSync(f.fd, JSON.stringify(rec));
 +      fs.closeSync(f);
 +    } catch {}
 +
 +    try {
-+      runningLock.createRunningLock(`pw-hl-${this.hlPort}`, runningLock.RunningLockType.BACKGROUND)
++      runningLock.createRunningLock(`pw-slot-${this.hlPort}`, runningLock.RunningLockType.BACKGROUND)
 +        .then((lk) => lk.lock(3600000)).catch(() => {});
 +    } catch {}
 +  }
@@ -322,7 +325,7 @@ index 0000000..dcb4ab5
 +      if (deviceInfo.sdkApiVersion >= 15) {
 +        this.nativeContext.RegisterWindowEventFilter(data.getWindowProperties().id);
 +      }
-+    } catch (err) {
++    } catch {
 +      LogUtil.error(TAG, 'bindWindowEvents failed');
 +    }
 +  }
@@ -332,12 +335,22 @@ index 0000000..dcb4ab5
 +    this.originWindowId = windowStage.getMainWindowSync().getWindowProperties().id;
 +    Inject.get(AbilityManager).addProxy(this);
 +    const mainWin = windowStage.getMainWindowSync();
-+    try { mainWin.setWindowDecorVisible(false); } catch {}
++    try { mainWin.setWindowDecorVisible(this.hlHeaded); } catch {}
 +    this.bindWindowEvents(mainWin);
 +
 +    windowStage.loadContent('pages/HeadlessSurface', this.makeStorage(mainWin), (err) => {
 +      if (err.code) return;
-+      setTimeout(() => { mainWin.minimize().catch(() => {}); }, 3500);
++      if (this.hlHeaded) {
++        const widthPx = Math.floor(this.hlWidth * this.hlDensity);
++        const heightPx = Math.floor(this.hlHeight * this.hlDensity);
++        const offX = 60 + this.hlSlotNum * 70;
++        const offY = 100 + this.hlSlotNum * 50;
++        mainWin.resize(widthPx, heightPx)
++          .then(() => mainWin.moveWindowTo(offX, offY))
++          .catch(() => {});
++      } else {
++        setTimeout(() => { mainWin.minimize().catch(() => {}); }, 3500);
++      }
 +    });
 +
 +    this.watchTimer = setInterval(() => {
@@ -403,7 +416,7 @@ index e8b63a6..b9b8178 100644
    }
   
    async onPrepareToTerminateAsync(): Promise<boolean> {
-diff --git a/mod/chromium/src/main/ets/pages/HeadlessSurface.ets b/mod/chromium/src/main/ets/pages/HeadlessSurface.ets
+diff --git a/chromium/src/main/ets/pages/HeadlessSurface.ets b/chromium/src/main/ets/pages/HeadlessSurface.ets
 new file mode 100644
 index 0000000..415b177
 --- /dev/null
@@ -424,13 +437,14 @@ index 0000000..415b177
 +      .height('100%')
 +  }
 +}
-diff --git a/mod/chromium/src/main/ets/utils/HeadlessControlServer.ets b/mod/chromium/src/main/ets/utils/HeadlessControlServer.ets
+diff --git a/chromium/src/main/ets/utils/HeadlessControlServer.ets b/chromium/src/main/ets/utils/HeadlessControlServer.ets
 new file mode 100644
-index 0000000..ccaa843
+index 0000000..b65385e
 --- /dev/null
 +++ b/chromium/src/main/ets/utils/HeadlessControlServer.ets
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,514 @@
 +import socket from '@ohos.net.socket';
++import http from '@ohos.net.http';
 +import Want from '@ohos.app.ability.Want';
 +import { common } from '@kit.AbilityKit';
 +import { BusinessError } from '@kit.BasicServicesKit';
@@ -442,6 +456,25 @@ index 0000000..ccaa843
 +const CTRL_PORT_MAX = 19239;
 +const MAX_SLOTS = 8;
 +const SLOT_PORT_BASE = 19301;
++const PREWARM_TARGET = 1;
++const WARM_IDLE_TTL_MS = 5 * 60 * 1000;
++const PERSISTENT_WARM_TTL_MS = 10 * 60 * 1000;
++const PREWARM_STOP_AFTER_IDLE_MS = 10 * 60 * 1000;
++const LEASE_RENEW_TIMEOUT_MS = 90 * 1000;
++
++class SlotState {
++  slot: number = 0;
++  port: number = 0;
++  state: string = 'empty';
++  profileDir: string = '';
++  leaseId: string = '';
++  headed: boolean = false;
++  persistent: boolean = false;
++  usedOnce: boolean = false;
++  warmAt: number = 0;
++  lastRenewAt: number = 0;
++  extraArgs: string[] = [];
++}
 +
 +function mkBody(fields: Array<Array<string | number | boolean>>): Record<string, Object> {
 +  const r: Record<string, Object> = {};
@@ -451,15 +484,36 @@ index 0000000..ccaa843
 +  return r;
 +}
 +
++function makeToken(): string {
++  return `${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffffffff).toString(36)}`;
++}
++
 +export class HeadlessControlServer {
 +  private static started: boolean = false;
 +  private static server: socket.TCPSocketServer | undefined = undefined;
 +  private static port: number = 0;
++  private static context: common.UIAbilityContext | undefined = undefined;
++  private static slots: Map<number, SlotState> = new Map();
++  private static startQueue: Promise<void> = Promise.resolve();
++  private static lastActivityAt: number = Date.now();
++  private static houseTimer: number = -1;
 +
 +  static ensureStarted(context: common.UIAbilityContext): void {
 +    if (HeadlessControlServer.started) return;
 +    HeadlessControlServer.started = true;
++    HeadlessControlServer.context = context;
++    HeadlessControlServer.initSlots();
 +    HeadlessControlServer.tryListen(context, CTRL_PORT_MIN);
++    HeadlessControlServer.houseTimer = setInterval(() => HeadlessControlServer.housekeeping(), 15000);
++  }
++
++  private static initSlots(): void {
++    for (let i = 1; i <= MAX_SLOTS; i++) {
++      const s = new SlotState();
++      s.slot = i;
++      s.port = SLOT_PORT_BASE + i - 1;
++      HeadlessControlServer.slots.set(i, s);
++    }
 +  }
 +
 +  private static tryListen(context: common.UIAbilityContext, port: number): void {
@@ -484,17 +538,275 @@ index 0000000..ccaa843
 +            try { HeadlessControlServer.handleConnection(context, conn); } catch {}
 +          });
 +        }).catch(() => next());
-+      }).catch(() => {
-+        next();
-+      });
++      }).catch(() => next());
 +    } catch {
 +      next();
++    }
++  }
++
++  private static enqueueSerial(task: () => Promise<void>): Promise<void> {
++    const run = HeadlessControlServer.startQueue.then(task, task);
++    HeadlessControlServer.startQueue = run.catch(() => {});
++    return run;
++  }
++
++  private static writeExitFlag(slot: number): void {
++    try {
++      const dir = PW_HEADLESS_PROFILE_ROOT;
++      if (!fs.accessSync(dir)) fs.mkdirSync(dir, true);
++      const fp = `${dir}/exit-${slot}.flag`;
++      const f = fs.openSync(fp, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
++      fs.writeSync(f.fd, String(Date.now()));
++      fs.closeSync(f);
++    } catch {}
++  }
++
++  private static async checkCdpHttp(port: number): Promise<boolean> {
++    const client = http.createHttp();
++    try {
++      const opts: http.HttpRequestOptions = {
++        method: http.RequestMethod.GET,
++        connectTimeout: 1200,
++        readTimeout: 1200,
++      };
++      const res = await client.request(`http://127.0.0.1:${port}/json/version`, opts);
++      return res.responseCode === 200;
++    } catch {
++      return false;
++    } finally {
++      try { client.destroy(); } catch {}
++    }
++  }
++
++  private static async waitCdpUp(port: number, timeoutMs: number): Promise<boolean> {
++    const deadline = Date.now() + timeoutMs;
++    while (Date.now() < deadline) {
++      if (await HeadlessControlServer.checkCdpHttp(port)) return true;
++      await new Promise<void>((r) => setTimeout(r, 300));
++    }
++    return false;
++  }
++
++  private static async waitCdpDown(port: number, timeoutMs: number): Promise<void> {
++    const deadline = Date.now() + timeoutMs;
++    while (Date.now() < deadline) {
++      if (!(await HeadlessControlServer.checkCdpHttp(port))) return;
++      await new Promise<void>((r) => setTimeout(r, 300));
++    }
++  }
++
++  private static runBrowserOnSlot(s: SlotState): Promise<boolean> {
++    const ctx = HeadlessControlServer.context;
++    if (!ctx) return Promise.resolve(false);
++    const slotNum = s.slot;
++    const port = s.port;
++    const profileDir = s.profileDir;
++    const headed = s.headed;
++    const extra = s.extraArgs;
++    let startedOk = false;
++    const taskLid = s.leaseId;
++    return HeadlessControlServer.enqueueSerial(async (): Promise<void> => {
++      HeadlessControlServer.lastActivityAt = Date.now();
++      // Ensure any previous instance on this slot's port has exited.
++      if (await HeadlessControlServer.checkCdpHttp(port)) {
++        HeadlessControlServer.writeExitFlag(slotNum);
++        await HeadlessControlServer.waitCdpDown(port, 8000);
++        await new Promise<void>((r) => setTimeout(r, 1200));
++      }
++      try {
++        if (!fs.accessSync(PW_HEADLESS_PROFILE_ROOT)) fs.mkdirSync(PW_HEADLESS_PROFILE_ROOT, true);
++        try { fs.unlinkSync(`${PW_HEADLESS_PROFILE_ROOT}/exit-${slotNum}.flag`); } catch {}
++      } catch {}
++
++      const params: Record<string, Object> = mkBody([]);
++      params['pwProfileDir'] = profileDir;
++      params['pwHeaded'] = headed;
++      params['pwWidth'] = 1280;
++      params['pwHeight'] = 800;
++      params['pwExtraArgs'] = extra;
++      const want: Want = {
++        bundleName: ctx.applicationInfo.name,
++        moduleName: 'chromium',
++        abilityName: `HeadlessAbility${slotNum}`,
++        parameters: params,
++      };
++      try {
++        await ctx.startAbility(want);
++      } catch {
++        return Promise.resolve();
++      }
++      const up = await HeadlessControlServer.waitCdpUp(port, 35000);
++      if (!up) {
++        HeadlessControlServer.writeExitFlag(slotNum);
++        await HeadlessControlServer.waitCdpDown(port, 4000);
++        return Promise.resolve();
++      }
++      await new Promise<void>((r) => setTimeout(r, 700));
++      if (s.leaseId === taskLid && s.state === 'starting') {
++        s.warmAt = Date.now();
++        s.lastRenewAt = Date.now();
++        s.state = taskLid ? 'leased' : 'warm';
++        startedOk = true;
++      }
++    }).then(() => startedOk, () => false);
++  }
++
++  private static async handleLease(parsed: Record<string, Object>): Promise<Record<string, Object>> {
++    const headed = parsed['headed'] === true;
++    const persistent = parsed['persistent'] === true;
++    let profileDir = typeof parsed['profileDir'] === 'string' ? String(parsed['profileDir']) : '';
++    if (profileDir && (!profileDir.startsWith(PW_HEADLESS_PROFILE_ROOT + '/') || profileDir.length >= 300)) {
++      return mkBody([['ok', false], ['error', 'invalid profileDir']]);
++    }
++    const timeoutMs = Math.min(180000, Math.max(10000, Number(parsed['timeoutMs'] ?? 90000)));
++    const deadline = Date.now() + timeoutMs;
++    HeadlessControlServer.lastActivityAt = Date.now();
++
++    let extraArgs: string[] = sanitizeHeadlessExtraArgs(parsed['extraArgs']);
++
++    while (Date.now() < deadline) {
++      // 1. Match warm idle slot.
++      for (const s of HeadlessControlServer.slots.values()) {
++        if (s.state !== 'warm' || s.headed !== headed) continue;
++        if (persistent && s.profileDir !== profileDir) continue;
++        if (!persistent && s.usedOnce) continue;
++        if (!persistent && s.persistent) continue;
++        s.state = 'leased';
++        s.leaseId = makeToken();
++        s.lastRenewAt = Date.now();
++        s.usedOnce = true;
++        s.persistent = persistent;
++        const resp = mkBody([
++          ['ok', true], ['slot', s.slot], ['port', s.port],
++          ['profileDir', s.profileDir], ['leaseId', s.leaseId], ['reusedWarm', true],
++        ]);
++        HeadlessControlServer.schedulePrewarm();
++        return resp;
++      }
++
++      // 2. Reserve an empty slot and cold-start it on the serialized queue.
++      let reserved: SlotState | undefined = undefined;
++      for (const s of HeadlessControlServer.slots.values()) {
++        if (s.state === 'empty') {
++          reserved = s;
++          break;
++        }
++      }
++      if (!reserved) {
++        await new Promise<void>((r) => setTimeout(r, 1000));
++        continue;
++      }
++      const s = reserved;
++      const token = makeToken();
++      const chosenProfile = profileDir || `${PW_HEADLESS_PROFILE_ROOT}/slot-${s.port}-${token}`;
++      s.state = 'starting';
++      s.leaseId = token;
++      s.profileDir = chosenProfile;
++      s.headed = headed;
++      s.persistent = persistent;
++      s.usedOnce = true;
++      s.extraArgs = extraArgs;
++
++      const ok = await HeadlessControlServer.runBrowserOnSlot(s);
++      HeadlessControlServer.lastActivityAt = Date.now();
++      if (ok && s.leaseId === token && s.state === 'leased') {
++        const resp = mkBody([
++          ['ok', true], ['slot', s.slot], ['port', s.port],
++          ['profileDir', s.profileDir], ['leaseId', s.leaseId], ['reusedWarm', false],
++        ]);
++        HeadlessControlServer.schedulePrewarm();
++        return resp;
++      }
++      if (s.leaseId === token) {
++        s.state = 'empty';
++        s.leaseId = '';
++      }
++      await new Promise<void>((r) => setTimeout(r, 500));
++    }
++    return mkBody([['ok', false], ['error', 'no headless slot available within timeout']]);
++  }
++
++  private static handleRelease(parsed: Record<string, Object>): Record<string, Object> {
++    const slotNum = Number(parsed['slot'] ?? 0);
++    const leaseId = String(parsed['leaseId'] ?? '');
++    const keepWarm = parsed['keepWarm'] === true;
++    const s = HeadlessControlServer.slots.get(slotNum);
++    HeadlessControlServer.lastActivityAt = Date.now();
++    if (!s || s.state !== 'leased' || !leaseId || s.leaseId !== leaseId) {
++      return mkBody([['ok', false], ['error', 'lease mismatch or already released']]);
++    }
++    s.leaseId = '';
++    if (keepWarm) {
++      s.state = 'warm';
++      s.warmAt = Date.now();
++    } else {
++      s.state = 'empty';
++      s.usedOnce = false;
++      s.persistent = false;
++      HeadlessControlServer.writeExitFlag(s.slot);
++    }
++    HeadlessControlServer.schedulePrewarm();
++    return mkBody([['ok', true]]);
++  }
++
++  private static schedulePrewarm(): void {
++    if (Date.now() - HeadlessControlServer.lastActivityAt > PREWARM_STOP_AFTER_IDLE_MS) return;
++    let warmCount = 0;
++    for (const s of HeadlessControlServer.slots.values()) {
++      if ((s.state === 'warm' && !s.usedOnce && !s.headed && !s.persistent) ||
++        (s.state === 'starting' && !s.leaseId)) {
++        warmCount++;
++      }
++    }
++    if (warmCount >= PREWARM_TARGET) return;
++
++    let target: SlotState | undefined = undefined;
++    for (const s of HeadlessControlServer.slots.values()) {
++      if (s.state === 'empty') { target = s; break; }
++    }
++    if (!target) return;
++    const targetSlot: SlotState = target;
++    targetSlot.state = 'starting';
++    targetSlot.leaseId = '';
++    targetSlot.headed = false;
++    targetSlot.headed = false;
++    targetSlot.persistent = false;
++    targetSlot.usedOnce = false;
++    targetSlot.profileDir = `${PW_HEADLESS_PROFILE_ROOT}/slot-${targetSlot.port}-prewarm-${makeToken()}`;
++    targetSlot.extraArgs = [];
++    HeadlessControlServer.runBrowserOnSlot(targetSlot).then((ok) => {
++      if (!ok && !targetSlot.leaseId) {
++        targetSlot.state = 'empty';
++      }
++    }).catch(() => {});
++  }
++
++  private static housekeeping(): void {
++    const now = Date.now();
++    for (const s of HeadlessControlServer.slots.values()) {
++      if (s.state === 'leased' && s.lastRenewAt > 0 && now - s.lastRenewAt > LEASE_RENEW_TIMEOUT_MS) {
++        s.leaseId = '';
++        s.state = 'empty';
++        s.usedOnce = false;
++        s.persistent = false;
++        HeadlessControlServer.writeExitFlag(s.slot);
++      } else if (s.state === 'warm') {
++        const ttl = s.persistent ? PERSISTENT_WARM_TTL_MS : WARM_IDLE_TTL_MS;
++        if (now - s.warmAt > ttl) {
++          s.state = 'empty';
++          s.leaseId = '';
++          s.usedOnce = false;
++          s.persistent = false;
++          HeadlessControlServer.writeExitFlag(s.slot);
++        }
++      }
 +    }
 +  }
 +
 +  private static handleConnection(context: common.UIAbilityContext, conn: socket.TCPSocketConnection): void {
 +    let buf = '';
 +    let done = false;
++    let reqHandled = false;
 +    const finish = (status: string, obj: Record<string, Object>): void => {
 +      if (done) return;
 +      done = true;
@@ -512,7 +824,7 @@ index 0000000..ccaa843
 +    };
 +
 +    conn.on('message', (info: socket.SocketMessageInfo) => {
-+      if (done) return;
++      if (done || reqHandled) return;
 +      try {
 +        buf += buffer.from(info.message).toString('utf-8');
 +        if (buf.length > 131072) {
@@ -532,32 +844,58 @@ index 0000000..ccaa843
 +        }
 +        const bodyBytes = buffer.from(buf.substring(hdrEnd + 4), 'utf-8').length;
 +        if (bodyBytes < contentLength) return;
++        reqHandled = true;
 +
 +        if (method === 'GET' && path === '/health') {
 +          finish('200 OK', mkBody([
-+            ['ok', true], ['service', 'chromium-pw-headless-ctrl'], ['version', 1],
++            ['ok', true], ['service', 'chromium-pw-headless-ctrl'], ['version', 2], ['leaseApi', true],
 +            ['maxSlots', MAX_SLOTS], ['slotPortBase', SLOT_PORT_BASE], ['bundle', context.applicationInfo.name],
 +          ]));
 +          return;
 +        }
 +
++        if (method === 'POST' && path === '/lease') {
++          let parsed: Record<string, Object> = mkBody([]);
++          try { parsed = JSON.parse(buf.substring(hdrEnd + 4)) as Record<string, Object>; } catch {}
++          HeadlessControlServer.handleLease(parsed).then((resp) => {
++            finish(resp['ok'] === true ? '200 OK' : '503 Service Unavailable', resp);
++          }).catch(() => {
++            finish('500 Internal Server Error', mkBody([['ok', false], ['error', 'lease handler error']]));
++          });
++          return;
++        }
++
++        if (method === 'POST' && path === '/release') {
++          let parsed: Record<string, Object> = mkBody([]);
++          try { parsed = JSON.parse(buf.substring(hdrEnd + 4)) as Record<string, Object>; } catch {}
++          const resp = HeadlessControlServer.handleRelease(parsed);
++          finish(resp['ok'] === true ? '200 OK' : '409 Conflict', resp);
++          return;
++        }
++
++        if (method === 'POST' && path === '/lease-renew') {
++          let parsed: Record<string, Object> = mkBody([]);
++          try { parsed = JSON.parse(buf.substring(hdrEnd + 4)) as Record<string, Object>; } catch {}
++          const slotNum = Number(parsed['slot'] ?? 0);
++          const leaseId = String(parsed['leaseId'] ?? '');
++          const s = HeadlessControlServer.slots.get(slotNum);
++          if (s && s.state === 'leased' && leaseId && s.leaseId === leaseId) {
++            s.lastRenewAt = Date.now();
++            finish('200 OK', mkBody([['ok', true]]));
++          } else {
++            finish('404 Not Found', mkBody([['ok', false]]));
++          }
++          return;
++        }
++
 +        if (method === 'GET' && path === '/slots') {
 +          const list: Array<Record<string, Object>> = [];
-+          const regDir = context.filesDir + '/pw-hl-slots';
-+          try {
-+            if (fs.accessSync(regDir)) {
-+              for (const fn of fs.listFileSync(regDir)) {
-+                if (!fn.endsWith('.json')) continue;
-+                try {
-+                  const o = JSON.parse(fs.readTextSync(regDir + '/' + fn)) as Record<string, Object>;
-+                  list.push(mkBody([
-+                    ['slot', Number(o['slot'])], ['port', Number(o['port'])],
-+                    ['pid', Number(o['pid'])], ['profileDir', String(o['profileDir'] ?? '')],
-+                  ]));
-+                } catch {}
-+              }
-+            }
-+          } catch {}
++          for (const s of HeadlessControlServer.slots.values()) {
++            list.push(mkBody([
++              ['slot', s.slot], ['port', s.port], ['state', s.state], ['profileDir', s.profileDir],
++              ['headed', s.headed], ['usedOnce', s.usedOnce],
++            ]));
++          }
 +          const body: Record<string, Object> = mkBody([['ok', true]]);
 +          body['slots'] = list;
 +          finish('200 OK', body);
@@ -568,38 +906,34 @@ index 0000000..ccaa843
 +          let parsed: Record<string, Object> = mkBody([]);
 +          try { parsed = JSON.parse(buf.substring(hdrEnd + 4)) as Record<string, Object>; } catch {}
 +          const slot = Number(parsed['slot'] ?? 0);
-+          let flagOk = false;
-+          try {
-+            if (!fs.accessSync(PW_HEADLESS_PROFILE_ROOT)) fs.mkdirSync(PW_HEADLESS_PROFILE_ROOT, true);
-+            const fp = `${PW_HEADLESS_PROFILE_ROOT}/exit-${slot}.flag`;
-+            const f = fs.openSync(fp, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-+            fs.writeSync(f.fd, String(Date.now()));
-+            fs.closeSync(f);
-+            flagOk = true;
-+          } catch {}
-+          finish('200 OK', mkBody([['ok', flagOk]]));
++          const s = HeadlessControlServer.slots.get(slot);
++          if (s) {
++            s.leaseId = '';
++            s.state = 'empty';
++            s.usedOnce = false;
++          }
++          HeadlessControlServer.writeExitFlag(slot);
++          finish('200 OK', mkBody([['ok', true]]));
 +          return;
 +        }
 +
 +        if (method === 'POST' && path === '/start') {
++          // Legacy direct start (kept for manual debugging and older callers).
 +          let parsed: Record<string, Object> = mkBody([]);
 +          try { parsed = JSON.parse(buf.substring(hdrEnd + 4)) as Record<string, Object>; } catch {}
 +          const slot = Number(parsed['slot'] ?? 0);
-+          const port = SLOT_PORT_BASE + slot - 1;
 +          if (!Number.isInteger(slot) || slot < 1 || slot > MAX_SLOTS) {
 +            finish('400 Bad Request', mkBody([['ok', false], ['error', 'invalid slot']]));
 +            return;
 +          }
-+
 +          const profRaw = typeof parsed['profileDir'] === 'string' ? String(parsed['profileDir']) : '';
 +          const profileDir = profRaw.startsWith(PW_HEADLESS_PROFILE_ROOT + '/') && profRaw.length < 300
-+            ? profRaw : `${PW_HEADLESS_PROFILE_ROOT}/slot-${port}-${Date.now()}`;
-+          const w = Number(parsed['width'] ?? 1280);
-+          const h = Number(parsed['height'] ?? 800);
++            ? profRaw : `${PW_HEADLESS_PROFILE_ROOT}/slot-${SLOT_PORT_BASE + slot - 1}-${Date.now()}`;
 +          const params: Record<string, Object> = mkBody([]);
 +          params['pwProfileDir'] = profileDir;
-+          params['pwWidth'] = w;
-+          params['pwHeight'] = h;
++          params['pwHeaded'] = parsed['headed'] === true;
++          params['pwWidth'] = Number(parsed['width'] ?? 1280);
++          params['pwHeight'] = Number(parsed['height'] ?? 800);
 +          params['pwExtraArgs'] = sanitizeHeadlessExtraArgs(parsed['extraArgs']);
 +          const want: Want = {
 +            bundleName: context.applicationInfo.name,
@@ -608,7 +942,7 @@ index 0000000..ccaa843
 +            parameters: params,
 +          };
 +          context.startAbility(want).then(() => {
-+            finish('200 OK', mkBody([['ok', true], ['slot', slot], ['port', port]]));
++            finish('200 OK', mkBody([['ok', true], ['slot', slot], ['port', SLOT_PORT_BASE + slot - 1]]));
 +          }).catch((err: BusinessError) => {
 +            finish('500 Internal Server Error', mkBody([['ok', false], ['error', String(err.code) + ':' + err.message]]));
 +          });
@@ -841,7 +1175,7 @@ index 4272aed..dac934c 100644
      return vec_args;
    }
  
-diff --git a/mod/web_engine/src/main/ets/utils/HeadlessRuntime.ets b/mod/web_engine/src/main/ets/utils/HeadlessRuntime.ets
+diff --git a/web_engine/src/main/ets/utils/HeadlessRuntime.ets b/web_engine/src/main/ets/utils/HeadlessRuntime.ets
 new file mode 100644
 index 0000000..21e10cc
 --- /dev/null
