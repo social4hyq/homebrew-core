@@ -4,7 +4,7 @@ class ChromiumDesktop < Formula
   url "https://github.com/nimmi114514/chromium-desktop-ohos/archive/refs/tags/v1.1.3.tar.gz"
   sha256 "96725c5992a1b68d03f6d07bae170e992e9c8ae9b328400a5763e852e5a866ca"
   license "BSD-3-Clause"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class ChromiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chromium-desktop-v1.1.3-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a627a81280fd34893fa55fae27ba2219f6e9b0a3a9c83e46f316c6a817e20e67"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chromium-desktop-v1.1.3-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1ef4a39488c865c9010c6119e85655b774f4b4277ce4e97812e7aa6475cb5185"
   end
 
   depends_on "social4hyq/core/ohos-hap-clt" => :build
