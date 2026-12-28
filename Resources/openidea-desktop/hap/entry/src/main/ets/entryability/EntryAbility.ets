@@ -40,9 +40,39 @@ function logErr(step: string, err: Error): void {
   console.error(`${TAG} ${step}: ${err?.stack ?? ''}`);
 }
 
+function pushOpenWant(want: Want): void {
+  try {
+    const found: string[] = [];
+    if (want.uri && want.uri.length > 0) {
+      found.push(want.uri);
+    }
+    const params = want.parameters as Record<string, Object> | undefined;
+    if (params) {
+      const keys: string[] = ['fileUri', 'filePath', 'path'];
+      for (const k of keys) {
+        const v: Object | undefined = params[k];
+        if (typeof v === 'string') {
+          const s: string = v as string;
+          if (s.startsWith('file://') || s.startsWith('/')) {
+            found.push(s);
+          }
+        }
+      }
+    }
+    if (found.length > 0) {
+      const cur: string[] = AppStorage.get<string[]>('openideaPendingUris') ?? [];
+      AppStorage.setOrCreate('openideaPendingUris', [...cur, ...found]);
+      console.info(`${TAG} queued ${found.length} want open items`);
+    }
+  } catch (e) {
+    logErr('pushOpenWant', e as Error);
+  }
+}
+
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     super.onCreate(want, launchParam);
+    pushOpenWant(want);
     if (typeof nativeModule.registerCustomProtocol === 'function') {
       nativeModule.registerCustomProtocol();
       webview.WebviewController.initializeWebEngine();
@@ -113,6 +143,11 @@ export default class EntryAbility extends UIAbility {
   onWindowStageDestroy(): void {
     super.onWindowStageDestroy();
     lifecycle?.windowStageEventCallback?.onWindowStageDestroy?.();
+  }
+
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    super.onNewWant(want, launchParam);
+    pushOpenWant(want);
   }
 
   onDestroy(): void {

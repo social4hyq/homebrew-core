@@ -4,7 +4,7 @@ class OpenideaDesktop < Formula
   url "https://github.com/l0ng-ai/openidea/archive/refs/tags/v0.1.63.tar.gz"
   sha256 "d879399e74cff9d3f451c3f645f83da98d9adcb328f0297b6a894140a274c9b8"
   license "Apache-2.0"
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -426,10 +426,11 @@ class OpenideaDesktop < Formula
         ohos-app install openidea-desktop
         ohos-app start openidea-desktop
 
-      The default variant requests ACL permissions so the integrated terminal,
-      language servers and WebAssembly plugins can run native code; it needs a
-      signing profile covering those ACL permissions. If your developer profile
-      has no ACL grants, install with --variant basic (minimal permissions).
+      The default variant requests ACL (weak-sandbox) permissions for native
+      code, curl downloads and public directory access. ohos-app deploy signs it
+      with a debug profile covering those ACLs (refreshed online via DevEco
+      signing when needed, requiring a signed-in Huawei developer account);
+      --variant basic installs the minimal-permission variant instead.
       Under basic, picker-granted public folders stay readable for the current
       process lifetime and need re-picking after an app restart; projects in the
       app sandbox persist across restarts. Updates are installed through Homebrew
@@ -454,7 +455,7 @@ class OpenideaDesktop < Formula
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal version.to_s, manifest.dig("app", "versionName")
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET ohos.permission.NOTIFICATION],
                  manifest.dig("module", "requestPermissions").map { |p| p.fetch("name") }.sort
     envs = manifest.dig("app", "appEnvironments").to_h { |e| [e.fetch("name"), e.fetch("value")] }
     assert_equal "/data/storage/el2/base/haps/entry/files/home", envs["HOME"]

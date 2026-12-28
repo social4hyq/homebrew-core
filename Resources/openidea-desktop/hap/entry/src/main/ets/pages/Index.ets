@@ -3,6 +3,9 @@ import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
 import process from '@ohos.process';
 import window from '@ohos.window';
 import pasteboard from '@ohos.pasteboard';
+import image from '@ohos.multimedia.image';
+import util from '@ohos.util';
+import notificationManager from '@ohos.notificationManager';
 import { picker, fileUri, fileShare } from '@kit.CoreFileKit';
 import { NodeContent, promptAction } from '@kit.ArkUI';
 import {
@@ -62,6 +65,15 @@ interface BridgeHelper {
   ohosClipboardHasText: () => Promise<string>;
   ohosWindowAction: (json: string) => string;
   ohosWindowState: () => string;
+  ohosWindowFocused: () => Promise<string>;
+  ohosTakePendingUris: () => Promise<string>;
+  ohosClipboardWriteImage: (json: string) => Promise<string>;
+  ohosClipboardReadImage: () => Promise<string>;
+  ohosClipboardHasImage: () => Promise<string>;
+  ohosClipboardSetFiles: (json: string) => Promise<string>;
+  ohosClipboardReadFiles: () => Promise<string>;
+  ohosClipboardHasFiles: () => Promise<string>;
+  ohosNotify: (json: string) => Promise<string>;
 }
 
 interface PickFilterInput {
@@ -90,6 +102,19 @@ interface DialogErrorInfo {
 
 interface ClipboardTextPayload {
   text?: string;
+}
+
+interface ImagePayload {
+  data?: string;
+}
+
+interface FilesPayload {
+  paths?: string[];
+}
+
+interface NotifyPayload {
+  title?: string;
+  body?: string;
 }
 
 interface WindowActionPayload {
@@ -427,6 +452,132 @@ function buildHelper(
         return JSON.stringify(out);
       } catch (e) {
         return '{"status":0,"layoutFullScreen":false,"isFullScreen":false}';
+      }
+    },
+    ohosWindowFocused: async (): Promise<string> => {
+      try {
+        const w = context.windowStage.getMainWindowSync();
+        return w.isFocused() ? 'true' : 'false';
+      } catch (_) {
+        return 'false';
+      }
+    },
+    ohosTakePendingUris: async (): Promise<string> => {
+      const cur: string[] = AppStorage.get<string[]>('openideaPendingUris') ?? [];
+      AppStorage.setOrCreate('openideaPendingUris', []);
+      return JSON.stringify(cur);
+    },
+    ohosClipboardWriteImage: async (json: string): Promise<string> => {
+      try {
+        const p = JSON.parse(json) as ImagePayload;
+        const bytes: Uint8Array = new util.Base64Helper().decodeSync(p.data ?? '');
+        const ab: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const source = image.createImageSource(ab);
+        const pm = await source.createPixelMap();
+        const d = pasteboard.createData(pasteboard.MIMETYPE_PIXELMAP, pm);
+        await pasteboard.getSystemPasteboard().setData(d);
+        return 'ok';
+      } catch (e) {
+        return 'ERR:' + bridgeErr(e as Object);
+      }
+    },
+    ohosClipboardReadImage: async (): Promise<string> => {
+      try {
+        const d = await pasteboard.getSystemPasteboard().getData();
+        if (!d.hasType(pasteboard.MIMETYPE_PIXELMAP)) {
+          return JSON.stringify(null);
+        }
+        const pm = d.getPrimaryPixelMap();
+        const packer = image.createImagePacker();
+        const out: ArrayBuffer = await packer.packToData(pm, { format: 'image/png', quality: 100 });
+        const b64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(out));
+        return JSON.stringify(b64);
+      } catch (_) {
+        return JSON.stringify(null);
+      }
+    },
+    ohosClipboardHasImage: async (): Promise<string> => {
+      try {
+        const d = await pasteboard.getSystemPasteboard().getData();
+        return d.hasType(pasteboard.MIMETYPE_PIXELMAP) ? 'true' : 'false';
+      } catch (_) {
+        return 'false';
+      }
+    },
+    ohosClipboardSetFiles: async (json: string): Promise<string> => {
+      try {
+        const p = JSON.parse(json) as FilesPayload;
+        const paths: string[] = p.paths ?? [];
+        if (paths.length === 0) {
+          return 'ERR:empty file list';
+        }
+        const uris: string[] = paths.map((u: string) => u.startsWith('file://') ? u : fileUri.getUriFromPath(u));
+        const d = pasteboard.createData(pasteboard.MIMETYPE_TEXT_URI, uris[0]);
+        for (const u of uris.slice(1)) {
+          d.addUriRecord(u);
+        }
+        await pasteboard.getSystemPasteboard().setData(d);
+        return 'ok';
+      } catch (e) {
+        return 'ERR:' + bridgeErr(e as Object);
+      }
+    },
+    ohosClipboardReadFiles: async (): Promise<string> => {
+      try {
+        const d = await pasteboard.getSystemPasteboard().getData();
+        const out: string[] = [];
+        const n = d.getRecordCount();
+        for (let i = 0; i < n; i++) {
+          const r = d.getRecord(i);
+          if (r.uri.length > 0) {
+            out.push(r.uri);
+          }
+        }
+        return JSON.stringify(out);
+      } catch (_) {
+        return JSON.stringify([]);
+      }
+    },
+    ohosClipboardHasFiles: async (): Promise<string> => {
+      try {
+        const d = await pasteboard.getSystemPasteboard().getData();
+        return d.hasType(pasteboard.MIMETYPE_TEXT_URI) ? 'true' : 'false';
+      } catch (_) {
+        return 'false';
+      }
+    },
+    ohosNotify: async (json: string): Promise<string> => {
+      try {
+        const p = JSON.parse(json) as NotifyPayload;
+        const title = p.title ?? '';
+        const body = p.body ?? '';
+        try {
+          const atManager = abilityAccessCtrl.createAtManager();
+          await atManager.requestPermissionsFromUser(context, ['ohos.permission.NOTIFICATION' as Permissions]);
+        } catch (_) {
+        }
+        const req: notificationManager.NotificationRequest = {
+          notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
+          id: Math.floor(Date.now() % 1000000) + Math.floor(Math.random() * 1000),
+          content: {
+            notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+            normal: { title: title, text: body },
+          },
+        };
+        try {
+          await notificationManager.publish(req);
+          return 'ok';
+        } catch (e1) {
+          try {
+            await notificationManager.requestEnableNotification(context);
+            await notificationManager.publish(req);
+            return 'ok';
+          } catch (e2) {
+            return 'ERR:' + bridgeErr(e2 as Object);
+          }
+        }
+      } catch (e) {
+        return 'ERR:' + bridgeErr(e as Object);
       }
     },
   };
