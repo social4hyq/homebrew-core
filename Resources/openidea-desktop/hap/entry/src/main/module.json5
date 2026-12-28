@@ -63,6 +63,9 @@
         "name": "ohos.permission.INTERNET"
       },
       {
+        "name": "ohos.permission.NOTIFICATION"
+      },
+      {
         "name": "ohos.permission.GET_NETWORK_INFO"
       }
     ]

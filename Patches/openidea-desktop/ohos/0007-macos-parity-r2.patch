@@ -1,0 +1,569 @@
+diff --git a/crates/ide-core/src/tool_path.rs b/crates/ide-core/src/tool_path.rs
+index 2daaf9eb4593afda64aafc85a7ed27dd59bf7c7d..47e234fd2d0695459a3eaed06b74be238c33c575 100644
+--- a/crates/ide-core/src/tool_path.rs
++++ b/crates/ide-core/src/tool_path.rs
+@@ -151,6 +151,10 @@ fn search_dirs(
+     // as the managers' shell setup puts them.
+     dirs.extend(home.map(|h| h.join(".pyenv/shims")));
+     dirs.extend(shims.iter().cloned());
++    #[cfg(target_env = "ohos")]
++    {
++        dirs.extend(harmonybrew_dirs());
++    }
+     dirs.extend(SYSTEM_DIRS.iter().map(PathBuf::from));
+     let mut seen = HashSet::new();
+     dirs.retain(|d| d.is_absolute() && std::env::join_paths([d]).is_ok() && seen.insert(d.clone()));
+@@ -158,6 +162,37 @@ fn search_dirs(
+ }
+ 
+ /// Tool directories below the home directory.
++#[cfg(target_env = "ohos")]
++fn harmonybrew_roots() -> Vec<PathBuf> {
++    let mut roots = vec![PathBuf::from("/storage/Users/currentUser")];
++    if let Ok(entries) = std::fs::read_dir("/storage/Users") {
++        for e in entries.flatten() {
++            let p = e.path();
++            if p.is_dir() && !roots.contains(&p) {
++                roots.push(p);
++            }
++        }
++    }
++    if let Some(h) = std::env::var_os("HOME").map(PathBuf::from) && !roots.contains(&h) {
++        roots.push(h);
++    }
++    roots
++}
++
++#[cfg(target_env = "ohos")]
++fn harmonybrew_dirs() -> Vec<PathBuf> {
++    let mut out = Vec::new();
++    for r in harmonybrew_roots() {
++        for sub in [".harmonybrew/bin", ".harmonybrew/sbin"] {
++            let d = r.join(sub);
++            if d.is_dir() && !out.contains(&d) {
++                out.push(d);
++            }
++        }
++    }
++    out
++}
++
+ const USER_DIRS: &[&str] = &[
+     ".cargo/bin",
+     ".local/bin",
+diff --git a/crates/ide-sdk/src/java.rs b/crates/ide-sdk/src/java.rs
+index 6ed95ba64186b247e38e209c67c7c3322f3e93f0..4752299f0834b7eb1d9ccbe79cc44cecce1f3e8a 100644
+--- a/crates/ide-sdk/src/java.rs
++++ b/crates/ide-sdk/src/java.rs
+@@ -183,9 +183,14 @@ fn children(dir: &Path) -> Vec<PathBuf> {
+ }
+ 
+ fn jdk_homes(root: &Path) -> impl Iterator<Item = PathBuf> {
+-    children(root)
+-        .into_iter()
+-        .flat_map(|dir| [dir.join("Contents/Home"), dir.join("libexec/openjdk.jdk/Contents/Home"), dir])
++    children(root).into_iter().flat_map(|dir| {
++        [
++            dir.join("Contents/Home"),
++            dir.join("libexec"),
++            dir.join("libexec/openjdk.jdk/Contents/Home"),
++            dir,
++        ]
++    })
+ }
+ 
+ /// Vendor directories JDK installers use on Windows, under `Program Files`
+@@ -255,6 +260,24 @@ fn scan() -> Vec<Jdk> {
+     if let Some(h) = &home {
+         roots.extend([h.join("Library/Java/JavaVirtualMachines"), h.join(".jdks"), h.join(".sdkman/candidates/java")]);
+     }
++    #[cfg(target_env = "ohos")]
++    {
++        let mut user_bases = vec![PathBuf::from("/storage/Users/currentUser")];
++        if let Ok(entries) = std::fs::read_dir("/storage/Users") {
++            for e in entries.flatten() {
++                let path = e.path();
++                if path.is_dir() && !user_bases.contains(&path) {
++                    user_bases.push(path);
++                }
++            }
++        }
++        if let Some(h) = &home && !user_bases.contains(h) {
++            user_bases.push(h.clone());
++        }
++        for b in user_bases {
++            roots.push(b.join(".harmonybrew/opt"));
++        }
++    }
+     roots.extend(EXTRA_ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
+     if cfg!(windows) {
+         let bases = ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"].into_iter().filter_map(|v| {
+diff --git a/crates/ide-terminal/src/lib.rs b/crates/ide-terminal/src/lib.rs
+index 72d428188f459c89b2d4aeed6925bd503413ab70..136a36b4140901ba3f885cc6b36416a185e9f60d 100644
+--- a/crates/ide-terminal/src/lib.rs
++++ b/crates/ide-terminal/src/lib.rs
+@@ -240,6 +240,13 @@ enum Io {
+         channel: Box<dyn TerminalChannel>,
+         size: Mutex<(u16, u16)>,
+     },
++    #[cfg(target_env = "ohos")]
++    Pipe {
++        writer: ide_core::input::InputWriter,
++        echo: Option<OutputSender>,
++        pid: u32,
++        size: Mutex<(u16, u16)>,
++    },
+ }
+ 
+ type OutputFn = Box<dyn Fn(String) + Send>;
+@@ -362,6 +369,10 @@ impl TerminalManager {
+         on_exit: Option<TerminalExitHook>,
+         launch: Launch<'_>,
+     ) -> IdeResult<TerminalInfo> {
++        #[cfg(target_env = "ohos")]
++        return self.spawn_pipe(options, (key, viewer), sink, on_output, on_exit, launch);
++        #[cfg(not(target_env = "ohos"))]
++        {
+         let (exact, mut activation) = match launch {
+             Launch::Shell(line) => (false, line),
+             Launch::Program => (true, None),
+@@ -511,6 +522,144 @@ impl TerminalManager {
+             let _ = self.write(id, &format!(" {line}\r"));
+         }
+         Ok(info)
++        }
++    }
++
++    #[cfg(target_env = "ohos")]
++    fn spawn_pipe(
++        &self,
++        options: TerminalOptions,
++        (key, viewer): (String, String),
++        sink: SharedSink,
++        on_output: Box<dyn Fn(String) + Send>,
++        on_exit: Option<TerminalExitHook>,
++        launch: Launch<'_>,
++    ) -> IdeResult<TerminalInfo> {
++        use std::process::{Command, Stdio};
++
++        let (exact, program, args) = match launch {
++            Launch::Program => (
++                true,
++                options.shell.clone().expect("spawn_program checked shell"),
++                options.args.clone(),
++            ),
++            Launch::Shell(activation) => {
++                let (shell, mut args) = resolve_shell(options.shell.as_deref(), &options.args);
++                args.retain(|a| a != "-l");
++                if let Some(line) = activation && !line.trim().is_empty() {
++                    args = vec!["-c".to_owned(), line.to_owned()];
++                }
++                (false, shell, args)
++            }
++        };
++        let cwd = options.cwd.0.clone();
++        let cwd_text = cwd.to_string_lossy().into_owned();
++        let mut cmd = Command::new(&program);
++        cmd.args(&args)
++            .current_dir(&cwd)
++            .stdin(Stdio::piped())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::piped());
++        let mut env: std::collections::HashMap<std::ffi::OsString, std::ffi::OsString> =
++            ide_core::process::spawnable_host_vars_in(&cwd).into_iter().collect();
++        for (k, v) in &options.env {
++            if ide_core::process::is_spawnable_env_pair(std::ffi::OsStr::new(k), std::ffi::OsStr::new(v)) {
++                env.insert(k.clone().into(), v.clone().into());
++            }
++        }
++        for (k, v) in &env {
++            if ide_core::process::is_spawnable_env_pair(k.as_os_str(), v.as_os_str()) {
++                cmd.env(k, v);
++            }
++        }
++        let search = ide_core::tool_path::search_path();
++        let path = options
++            .env
++            .get("PATH")
++            .map(|extra| std::env::join_paths(std::env::split_paths(extra).chain(std::env::split_paths(&search))))
++            .transpose()
++            .ok()
++            .flatten()
++            .unwrap_or(search);
++        cmd.env("PATH", path).env("TERM", "dumb");
++
++        let mut child = cmd
++            .spawn()
++            .map_err(|e| IdeError::unavailable(format!("failed to start `{program}`: {e}")))?;
++        let stdin = child.stdin.take().ok_or_else(|| IdeError::internal("missing child stdin"))?;
++        let stdout = child.stdout.take().ok_or_else(|| IdeError::internal("missing child stdout"))?;
++        let stderr = child.stderr.take().ok_or_else(|| IdeError::internal("missing child stderr"))?;
++        let pid = child.id();
++
++        let size = pty_size(options.cols, options.rows);
++        let id = TerminalId::next();
++        let (tx, rx) = mpsc::channel::<Msg>();
++        let budget = ByteBudget::default();
++        let out1 = OutputSender { tx: tx.clone(), budget: budget.clone() };
++        let out2 = out1.clone();
++        let echo = out1.clone();
++        let out_wait = out1.clone();
++        drop(tx);
++
++        let writer = ide_core::input::InputWriter::new(
++            format!("openidea-term-write-{}", id.0),
++            Box::new(stdin),
++            || Ok(()),
++            move |e| tracing::warn!("terminal pipe input: {e}"),
++        )?;
++
++        let info = TerminalInfo { id, title: shell_title(&program), pid: Some(pid) };
++        let exited = Arc::new(AtomicBool::new(false));
++        let output = Arc::new(Mutex::new(OutputState::new(cwd_text, viewer, on_output)));
++        let sink = Arc::new(Mutex::new(sink));
++        let session = Arc::new(Session {
++            key,
++            info: info.clone(),
++            io: Io::Pipe {
++                writer,
++                echo: if exact { None } else { Some(echo) },
++                pid,
++                size: Mutex::new((size.cols, size.rows)),
++            },
++            output: output.clone(),
++            sink: sink.clone(),
++            exited: exited.clone(),
++            started: Instant::now(),
++            input_logged: AtomicBool::new(false),
++            launcher: false,
++        });
++        self.sessions.lock().insert(id, session);
++
++        spawn_reader(id, Box::new(stdout), out1, || Ok(()))?;
++        spawn_reader(id, Box::new(stderr), out2, || Ok(()))?;
++        std::thread::Builder::new()
++            .name(format!("openidea-term-wait-{}", id.0))
++            .spawn(move || {
++                let mut child = child;
++                loop {
++                    match child.try_wait() {
++                        Ok(Some(st)) => {
++                            out_wait.exited(st.code());
++                            break;
++                        }
++                        Ok(None) => std::thread::sleep(Duration::from_millis(40)),
++                        Err(_) => {
++                            out_wait.exited(None);
++                            break;
++                        }
++                    }
++                }
++            })?;
++        spawn_pump(
++            id,
++            OutputReceiver { rx, budget },
++            output,
++            exited,
++            self.sessions.clone(),
++            sink,
++            on_exit,
++        )?;
++        Ok(info)
+     }
+ 
+     /// Registers an opened `channel` as terminal `title`; its output (from `feed`)
+@@ -566,6 +715,17 @@ impl TerminalManager {
+         match &session.io {
+             Io::Pty { writer, .. } => writer.write(data.as_bytes())?,
+             Io::Channel { channel, .. } => channel.write(data.as_bytes())?,
++            #[cfg(target_env = "ohos")]
++            Io::Pipe { writer, echo, .. } => {
++                let line = data.replace('\r', "\n");
++                if let Some(echo) = echo {
++                    let text = line.replace('\n', "\r\n");
++                    if !text.contains('\x1b') {
++                        echo.data(text.as_bytes());
++                    }
++                }
++                writer.write(line.as_bytes())?;
++            }
+         }
+         Ok(())
+     }
+@@ -582,6 +742,12 @@ impl TerminalManager {
+                 *size.lock() = (new.cols, new.rows);
+                 channel.resize(new.cols, new.rows)
+             }
++            #[cfg(target_env = "ohos")]
++            Io::Pipe { size, .. } => {
++                let new = pty_size(cols, rows);
++                *size.lock() = (new.cols, new.rows);
++                Ok(())
++            }
+         }
+     }
+ 
+@@ -772,6 +938,8 @@ impl TerminalManager {
+                 Ok((size.cols, size.rows))
+             }
+             Io::Channel { size, .. } => Ok(*size.lock()),
++            #[cfg(target_env = "ohos")]
++            Io::Pipe { size, .. } => Ok(*size.lock()),
+         }
+     }
+ 
+@@ -999,6 +1167,17 @@ fn terminate(session: &Session) {
+             }
+             return;
+         }
++        #[cfg(target_env = "ohos")]
++        Io::Pipe { writer, pid, .. } => {
++            writer.close();
++            if !session.exited.load(Ordering::Acquire) {
++                unsafe {
++                    libc::kill(*pid as i32, libc::SIGHUP);
++                    libc::kill(*pid as i32, libc::SIGKILL);
++                }
++            }
++            return;
++        }
+     };
+     writer.close();
+     if session.exited.load(Ordering::Acquire) {
+diff --git a/src-tauri/src/commands/clipboard.rs b/src-tauri/src/commands/clipboard.rs
+index e40f41b70fef1cb4ba341bf21228ce76d50808dd..e540c2854dc5e1762cdff7059693d25e33af8a5a 100644
+--- a/src-tauri/src/commands/clipboard.rs
++++ b/src-tauri/src/commands/clipboard.rs
+@@ -39,6 +39,18 @@ pub async fn clipboard_write_text(app: AppHandle, window: WebviewWindow, text: S
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn clipboard_write_image(app: AppHandle, window: WebviewWindow, png: String) -> IdeResult<()> {
++    #[cfg(target_env = "ohos")]
++    {
++        let _ = window;
++        if png.len() > 90 * 1024 * 1024 {
++            return Err(ide_core::IdeError::invalid("Clipboard image is too large"));
++        }
++        let payload = serde_json::json!({ "data": png }).to_string();
++        crate::ohos_bridge::call_helper(&app, "ohosClipboardWriteImage", Some(payload), 20).await?;
++        Ok(())
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
+     use base64::Engine;
+     if png.len() > 90 * 1024 * 1024 {
+         return Err(ide_core::IdeError::invalid("Clipboard image is too large"));
+@@ -54,6 +66,7 @@ pub async fn clipboard_write_image(app: AppHandle, window: WebviewWindow, png: S
+         0
+     };
+     with_clipboard(app, move || ide_clipboard::set_png(&bytes, owner).map_err(ide_core::IdeError::from)).await
++    }
+ }
+ 
+ /// The clipboard's plain text, read natively as [`clipboard_write_text`] writes it: a Paste
+@@ -116,7 +129,23 @@ pub async fn clipboard_has_text(app: AppHandle) -> IdeResult<bool> {
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn clipboard_file_list(app: AppHandle) -> IdeResult<Vec<String>> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(target_env = "ohos")]
++    {
++        match crate::ohos_bridge::call_helper(&app, "ohosClipboardReadFiles", None, 15).await {
++            Ok(raw) => {
++                let items = serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default();
++                Ok(items
++                    .into_iter()
++                    .map(|u| crate::ohos_bridge::uri_to_local_path(&u).map(|p| slash(&p)).unwrap_or(u))
++                    .collect())
++            }
++            Err(e) => {
++                tracing::warn!("OHOS clipboard file list read failed: {e:?}");
++                Ok(Vec::new())
++            }
++        }
++    }
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     {
+         let (tx, rx) = tokio::sync::oneshot::channel();
+         app.run_on_main_thread(move || {
+@@ -137,9 +166,18 @@ pub async fn clipboard_file_list(app: AppHandle) -> IdeResult<Vec<String>> {
+ #[desktop_command(trust = always)]
+ #[tauri::command]
+ #[specta::specta]
+-pub fn clipboard_has_files() -> bool {
+-    // Synchronous Tauri commands run on the main thread, as macOS requires.
+-    ide_clipboard::has_files()
++pub async fn clipboard_has_files(app: AppHandle) -> IdeResult<bool> {
++    #[cfg(target_env = "ohos")]
++    {
++        match crate::ohos_bridge::call_helper(&app, "ohosClipboardHasFiles", None, 15).await {
++            Ok(raw) => Ok(raw.trim() == "true"),
++            Err(_) => Ok(false),
++        }
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        Ok(ide_clipboard::has_files())
++    }
+ }
+ 
+ /// Replaces the clipboard with `paths`, so Explorer can paste them. Best-effort:
+@@ -148,6 +186,15 @@ pub fn clipboard_has_files() -> bool {
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn clipboard_set_file_list(app: AppHandle, paths: Vec<PathBuf>) -> IdeResult<bool> {
++    #[cfg(target_env = "ohos")]
++    {
++        let payload = serde_json::json!({ "paths": paths }).to_string();
++        match crate::ohos_bridge::call_helper(&app, "ohosClipboardSetFiles", Some(payload), 15).await {
++            Ok(_) => Ok(true),
++            Err(_) => Ok(false),
++        }
++    }
++    #[cfg(not(target_env = "ohos"))]
+     with_clipboard(app, move || Ok(ide_clipboard::set_files(&paths))).await
+ }
+ 
+@@ -156,9 +203,18 @@ pub async fn clipboard_set_file_list(app: AppHandle, paths: Vec<PathBuf>) -> Ide
+ #[desktop_command(trust = always)]
+ #[tauri::command]
+ #[specta::specta]
+-pub fn clipboard_has_image() -> bool {
+-    // Synchronous Tauri commands run on the main thread, as macOS and GTK require.
+-    ide_clipboard::has_image()
++pub async fn clipboard_has_image(app: AppHandle) -> IdeResult<bool> {
++    #[cfg(target_env = "ohos")]
++    {
++        match crate::ohos_bridge::call_helper(&app, "ohosClipboardHasImage", None, 15).await {
++            Ok(raw) => Ok(raw.trim() == "true"),
++            Err(_) => Ok(false),
++        }
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        Ok(ide_clipboard::has_image())
++    }
+ }
+ 
+ /// The clipboard's image as a PNG data URL: for a paste whose event carried no files
+@@ -188,7 +244,17 @@ pub async fn clipboard_image(app: AppHandle) -> IdeResult<Option<String>> {
+         })?;
+         Ok(rx.await.ok().flatten().map(data_url))
+     }
+-    #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
++    #[cfg(target_env = "ohos")]
++    {
++        let _ = data_url;
++        match crate::ohos_bridge::call_helper(&app, "ohosClipboardReadImage", None, 20).await {
++            Ok(raw) => Ok(serde_json::from_str::<Option<String>>(&raw)
++                .unwrap_or(None)
++                .map(|b64| format!("data:image/png;base64,{b64}"))),
++            Err(_) => Ok(None),
++        }
++    }
++    #[cfg(all(not(target_os = "linux"), not(target_env = "ohos")))]
+     {
+         Ok(with_clipboard(app, || Ok(ide_clipboard::png())).await?.map(data_url))
+     }
+@@ -196,6 +262,7 @@ pub async fn clipboard_image(app: AppHandle) -> IdeResult<Option<String>> {
+ 
+ /// AppKit and WebKit share the general pasteboard, so a worker-side mutex cannot
+ /// protect its type cache. Await the main thread without blocking a command thread.
++#[allow(dead_code)]
+ async fn with_clipboard<T: Send + 'static>(
+     app: AppHandle,
+     f: impl FnOnce() -> IdeResult<T> + Send + 'static,
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 9e85c796edfdbbbf37528e50a6f5c5298b3789e7..a8ca9b000b9c2e858aaf52f31356c8c0b9595c3f 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -328,6 +328,8 @@ pub fn run() {
+         app.on_menu_event(on_menu_event);
+         windows::create_main_window(app.handle())?;
+         windows::ready_for_cli(app.handle());
++        #[cfg(target_env = "ohos")]
++        ohos_bridge::start_want_open_bridge(app.handle().clone());
+         window_groups::spawn_hibernation_loop(app.handle().clone());
+         jump_list::refresh(app.handle(), app.state::<AppState>().recent.list());
+         Ok(())
+diff --git a/src-tauri/src/ohos_bridge.rs b/src-tauri/src/ohos_bridge.rs
+index e56e141757965f02cc5db56a6146f0356d1e1b8a..4356bd1dd4528a6ce8459d4edd7a945e791a680e 100644
+--- a/src-tauri/src/ohos_bridge.rs
++++ b/src-tauri/src/ohos_bridge.rs
+@@ -50,3 +50,35 @@ pub fn uri_to_local_path(uri: &str) -> Result<PathBuf, String> {
+         .map_err(|e| format!("Invalid URI encoding {uri}: {e}"))?;
+     Ok(PathBuf::from(decoded.as_ref()))
+ }
++
++#[cfg(target_env = "ohos")]
++pub fn start_want_open_bridge(app: tauri::AppHandle) {
++    tauri::async_runtime::spawn(async move {
++        let mut interval = tokio::time::interval(Duration::from_millis(900));
++        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
++        loop {
++            interval.tick().await;
++            let Ok(raw) = call_helper(&app, "ohosTakePendingUris", None, 5).await else {
++                continue;
++            };
++            let Ok(items) = serde_json::from_str::<Vec<String>>(&raw) else {
++                continue;
++            };
++            let paths: Vec<PathBuf> = items
++                .iter()
++                .filter_map(|s| {
++                    if s.starts_with('/') {
++                        Some(PathBuf::from(s))
++                    } else {
++                        uri_to_local_path(s).ok()
++                    }
++                })
++                .filter(|p| p.exists())
++                .collect();
++            if !paths.is_empty() {
++                let app2 = app.clone();
++                let _ = app.run_on_main_thread(move || crate::windows::open_paths_at_launch(&app2, paths));
++            }
++        }
++    });
++}
+diff --git a/src-tauri/src/system_notifications.rs b/src-tauri/src/system_notifications.rs
+index 6316b8a9de053c5a0238bb60a9d21d836e08a2d1..ae03c3f17342eb3f2213659d79b378d72471c09a 100644
+--- a/src-tauri/src/system_notifications.rs
++++ b/src-tauri/src/system_notifications.rs
+@@ -96,6 +96,22 @@ fn deliver(app: &AppHandle, window: &str, title: &str, body: &str) {
+     if crate::application_focus::application_active(app) {
+         return;
+     }
++    #[cfg(target_env = "ohos")]
++    {
++        let handle = app.clone();
++        let title_s = title.to_owned();
++        let body_s = body.to_owned();
++        std::mem::drop(tauri::async_runtime::spawn(async move {
++            if let Ok(raw) = crate::ohos_bridge::call_helper(&handle, "ohosWindowFocused", None, 10).await && raw.trim() == "true" {
++                return;
++            }
++            let payload = serde_json::json!({ "title": title_s, "body": body_s }).to_string();
++            if let Err(e) = crate::ohos_bridge::call_helper(&handle, "ohosNotify", Some(payload), 25).await {
++                tracing::warn!("OHOS system notification failed: {e}");
++            }
++        }));
++        return;
++    }
+     init(app);
+     if !STATE.ready.load(Ordering::Acquire) {
+         return;
+diff --git a/src/workbench/WindowControls.tsx b/src/workbench/WindowControls.tsx
+index f84cdd0a98c46b263c66c29e2de865b11ec78498..512ed6fcabc3d077c968dc1eb67ee64d73cfaae0 100644
+--- a/src/workbench/WindowControls.tsx
++++ b/src/workbench/WindowControls.tsx
+@@ -107,7 +107,8 @@ export function WindowControls({
+   maximize?: boolean;
+ }) {
+   const layout = usePlatform((s) => s.windowButtons);
+-  const buttons = captionButtons(layout, side, dialog, maximize);
++  const nativeCaptions = typeof navigator !== "undefined" && navigator.userAgent.includes("OpenHarmony");
++  const buttons = nativeCaptions ? [] : captionButtons(layout, side, dialog, maximize);
+   if (buttons.length === 0) return null;
+   return (
+     <div className={clsx(styles.captions, side === "left" && styles.captionsLeft)}>
