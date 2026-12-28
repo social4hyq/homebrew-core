@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -110,6 +110,8 @@ class VscodiumDesktop < Formula
     Patches/vscodium-desktop/ohos/0011-ohos-system-color-mode.patch
     Patches/vscodium-desktop/ohos/0012-ohos-cli-open-bridge.patch
     Patches/vscodium-desktop/ohos/0013-ohos-desktop-parity.patch
+    Patches/vscodium-desktop/ohos/0014-ohos-runtime-and-dialog-parity.patch
+    Patches/vscodium-desktop/ohos/0015-ohos-disable-smartshell-ghost.patch
   ].freeze
 
   NATIVE_ADDON_FILES = {
@@ -467,6 +469,10 @@ class VscodiumDesktop < Formula
     assert_includes main_impl, ".ohos-system-color-mode"
     assert_includes main_impl, "Refusing to move filesystem root to trash"
     assert_includes main_impl, "Integrated Terminal"
+    assert_includes main_impl, "PID,PPID,%CPU,%MEM,ARGS"
+    assert_includes main_impl, "file://docs/"
+    assert_includes main_impl, "/usr/bin/zsh"
+    assert_includes main_impl, "_SMARTSHELL_PREDICTION_DISABLED"
 
     system "unzip", "-tq", hap
   end

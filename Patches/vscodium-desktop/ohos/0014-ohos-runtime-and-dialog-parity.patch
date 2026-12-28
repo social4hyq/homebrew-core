@@ -1,0 +1,224 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Improve OHOS process, shell, file dialog and keybinding parity
+
+diff --git a/src/ohosRuntime.ts b/src/ohosRuntime.ts
+index 786d075f..1c40fe43 100644
+--- a/src/ohosRuntime.ts
++++ b/src/ohosRuntime.ts
+@@ -237,6 +237,7 @@ export function defaultOhosShell(): string {
+ 	for (const candidate of [
+ 		home ? path.join(home, '.harmonybrew', 'bin', 'zsh') : '',
+ 		home ? path.join(home, '.harmonybrew', 'bin', 'bash') : '',
++		'/usr/bin/zsh',
+ 		'/bin/sh',
+ 	]) {
+ 		if (candidate && executableFile(candidate)) { return candidate; }
+@@ -322,7 +323,9 @@ if (process.platform === 'openharmony') {
+ 	process.env['XDG_CONFIG_HOME'] ||= APP_FILES_DIR;
+ 	process.env['XDG_STATE_HOME'] ||= path.join(APP_FILES_DIR, 'state');
+ 	process.env['XDG_CACHE_HOME'] ||= APP_CACHE_DIR;
+-	process.env['SHELL'] ||= defaultOhosShell();
++	if (!process.env['SHELL'] || process.env['SHELL'] === '/bin/sh') {
++		process.env['SHELL'] = defaultOhosShell();
++	}
+ 	prependPathEntry('/data/app/bin');
+ 	if (process.env['HOME']) {
+ 		prependPathEntry(path.join(process.env['HOME'], '.harmonybrew', 'bin'));
+diff --git a/src/vs/base/node/ps.ts b/src/vs/base/node/ps.ts
+index 40fbfb44..ec17725d 100644
+--- a/src/vs/base/node/ps.ts
++++ b/src/vs/base/node/ps.ts
+@@ -4,10 +4,11 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import { exec } from 'child_process';
++import { readFileSync } from 'fs';
+ import { totalmem } from 'os';
+ import { FileAccess } from '../common/network.js';
+ import { ProcessItem } from '../common/processes.js';
+-import { isWindows } from '../common/platform.js';
++import { isOhos, isWindows } from '../common/platform.js';
+ 
+ export const JS_FILENAME_PATTERN = /[a-zA-Z-]+\.js\b/g;
+ 
+@@ -164,16 +165,53 @@ export function listProcesses(rootPid: number): Promise<ProcessItem> {
+ 				// Flatten rootItem to get a list of all VSCode processes
+ 				let processes = [rootItem];
+ 				const pids: number[] = [];
++				const items: ProcessItem[] = [];
+ 				while (processes.length) {
+ 					const process = processes.shift();
+ 					if (process) {
+ 						pids.push(process.pid);
++						items.push(process);
+ 						if (process.children) {
+ 							processes = processes.concat(process.children);
+ 						}
+ 					}
+ 				}
+ 
++				if (isOhos) {
++					// Read /proc directly on OpenHarmony: cpuUsage.sh needs /bin/bash, which does not exist here.
++					const readCpuTimes = () => {
++						let total = 0;
++						const perPid = new Map<number, number>();
++						try {
++							const line = readFileSync('/proc/stat', 'utf8').split('\n')[0] || '';
++							total = line.replace(/^cpu\s+/, '').trim().split(/\s+/).reduce((acc, v) => acc + (Number(v) || 0), 0);
++						} catch { }
++						for (const pid of pids) {
++							try {
++								const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
++								const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
++								perPid.set(pid, (Number(rest[11]) || 0) + (Number(rest[12]) || 0));
++							} catch { }
++						}
++						return { total, perPid };
++					};
++					const before = readCpuTimes();
++					setTimeout(() => {
++						const after = readCpuTimes();
++						const totalDelta = after.total - before.total;
++						for (const item of items) {
++							const delta = (after.perPid.get(item.pid) ?? 0) - (before.perPid.get(item.pid) ?? 0);
++							item.load = totalDelta > 0 && delta > 0 ? Math.round((100 * delta) / totalDelta) : 0;
++						}
++						if (!rootItem) {
++							reject(new Error(`Root process ${rootPid} not found`));
++						} else {
++							resolve(rootItem);
++						}
++					}, 1000);
++					return;
++				}
++
+ 				// The cpu usage value reported on Linux is the average over the process lifetime,
+ 				// recalculate the usage over a one second interval
+ 				// JSON.stringify is needed to escape spaces, https://github.com/nodejs/node/issues/6803
+@@ -202,7 +240,7 @@ export function listProcesses(rootPid: number): Promise<ProcessItem> {
+ 
+ 			exec('which ps', {}, (err, stdout, stderr) => {
+ 				if (err || stderr) {
+-					if (process.platform !== 'linux') {
++					if (process.platform !== 'linux' && !isOhos) {
+ 						reject(err || new Error(stderr.toString()));
+ 					} else {
+ 						const cmd = JSON.stringify(FileAccess.asFileUri('vs/base/node/ps.sh').fsPath);
+@@ -217,17 +255,17 @@ export function listProcesses(rootPid: number): Promise<ProcessItem> {
+ 					}
+ 				} else {
+ 					const ps = stdout.toString().trim();
+-					const args = '-ax -o pid=,ppid=,pcpu=,pmem=,command=';
++					const args = isOhos ? '-A -o PID,PPID,%CPU,%MEM,ARGS' : '-ax -o pid=,ppid=,pcpu=,pmem=,command=';
+ 
+ 					// Set numeric locale to ensure '.' is used as the decimal separator
+-					exec(`${ps} ${args}`, { maxBuffer: 1000 * 1024, env: { LC_NUMERIC: 'en_US.UTF-8' } }, (err, stdout, stderr) => {
++					exec(`${ps} ${args}`, { maxBuffer: 1000 * 1024, env: isOhos ? { ...process.env, LC_ALL: 'C' } : { LC_NUMERIC: 'en_US.UTF-8' } }, (err, stdout, stderr) => {
+ 						// Silently ignoring the screen size is bogus error. See https://github.com/microsoft/vscode/issues/98590
+ 						if (err || (stderr && !stderr.includes('screen size is bogus'))) {
+ 							reject(err || new Error(stderr.toString()));
+ 						} else {
+ 							parsePsOutput(stdout, addToTree);
+ 
+-							if (process.platform === 'linux') {
++							if (process.platform === 'linux' || isOhos) {
+ 								calculateLinuxCpuUsage();
+ 							} else {
+ 								if (!rootItem) {
+diff --git a/src/vs/platform/agentHost/common/agentHostOperatingSystem.ts b/src/vs/platform/agentHost/common/agentHostOperatingSystem.ts
+index a9d8eeb3..28a35a27 100644
+--- a/src/vs/platform/agentHost/common/agentHostOperatingSystem.ts
++++ b/src/vs/platform/agentHost/common/agentHostOperatingSystem.ts
+@@ -51,6 +51,7 @@ async function resolveOperatingSystem(connection: IAgentConnection): Promise<Ope
+ 		case 'darwin':
+ 			return OperatingSystem.Macintosh;
+ 		case 'linux':
++		case 'openharmony':
+ 			return OperatingSystem.Linux;
+ 		default:
+ 			throw new Error(`Unsupported agent host operating system: ${os}`);
+diff --git a/src/vs/platform/agentHost/node/agentHostResources.ts b/src/vs/platform/agentHost/node/agentHostResources.ts
+index 7da8d317..2107a74b 100644
+--- a/src/vs/platform/agentHost/node/agentHostResources.ts
++++ b/src/vs/platform/agentHost/node/agentHostResources.ts
+@@ -24,7 +24,7 @@ export function collectAgentHostResources(source: IHostResourceSource = {
+ }): IAgentHostResources {
+ 	const platform = source.platform === 'win32' ? 'windows'
+ 		: source.platform === 'darwin' ? 'macos'
+-			: source.platform === 'linux' ? 'linux' : undefined;
++			: (source.platform === 'linux' || source.platform === 'openharmony') ? 'linux' : undefined;
+ 	const architecture = source.architecture.trim().length > 0 ? source.architecture : undefined;
+ 	const cpuCount = readCapacity(() => source.availableParallelism());
+ 	const totalMemoryBytes = readCapacity(() => source.totalMemory());
+diff --git a/src/vs/platform/dialogs/electron-main/dialogMainService.ts b/src/vs/platform/dialogs/electron-main/dialogMainService.ts
+index eea9621d..a9d36a89 100644
+--- a/src/vs/platform/dialogs/electron-main/dialogMainService.ts
++++ b/src/vs/platform/dialogs/electron-main/dialogMainService.ts
+@@ -10,11 +10,11 @@ import { hash } from '../../../base/common/hash.js';
+ import { mnemonicButtonLabel } from '../../../base/common/labels.js';
+ import { Disposable, dispose, IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+ import { normalizeNFC } from '../../../base/common/normalization.js';
+-import { isMacintosh, isWindows } from '../../../base/common/platform.js';
++import { isMacintosh, isOhos, isWindows } from '../../../base/common/platform.js';
+ import { Promises } from '../../../base/node/pfs.js';
+ import { localize } from '../../../nls.js';
+ import { INativeOpenDialogOptions } from '../common/dialogs.js';
+-import { massageMessageBoxOptions } from './dialogMainUtils.js';
++import { massageMessageBoxOptions, normalizeOhosFileDialogPath } from './dialogMainUtils.js';
+ import { createDecorator } from '../../instantiation/common/instantiation.js';
+ import { ILogService } from '../../log/common/log.js';
+ import { IProductService } from '../../product/common/productService.js';
+@@ -199,7 +199,9 @@ export class DialogMainService implements IDialogMainService {
+ 	private normalizePath(path: string): string;
+ 	private normalizePath(path: string | undefined): string | undefined;
+ 	private normalizePath(path: string | undefined): string | undefined {
+-		if (path && isMacintosh) {
++		if (path && isOhos) {
++			path = normalizeOhosFileDialogPath(path);
++		} else if (path && isMacintosh) {
+ 			path = normalizeNFC(path); // macOS only: normalize paths to NFC form
+ 		}
+ 
+diff --git a/src/vs/platform/dialogs/electron-main/dialogMainUtils.ts b/src/vs/platform/dialogs/electron-main/dialogMainUtils.ts
+index f6a73f31..b8f0e1d9 100644
+--- a/src/vs/platform/dialogs/electron-main/dialogMainUtils.ts
++++ b/src/vs/platform/dialogs/electron-main/dialogMainUtils.ts
+@@ -10,6 +10,24 @@ import { isLinux, isMacintosh, isWindows } from '../../../base/common/platform.j
+ import { MessageBoxOptions } from '../../../base/parts/sandbox/common/electronTypes.js';
+ import { IProductService } from '../../product/common/productService.js';
+ 
++export function normalizeOhosFileDialogPath(filePath: string): string {
++	if (!filePath || !filePath.startsWith('file://')) {
++		return filePath;
++	}
++	try {
++		if (filePath.startsWith('file://docs/')) {
++			return decodeURIComponent(filePath.slice('file://docs'.length));
++		}
++		if (filePath.startsWith('file://localhost/')) {
++			return decodeURIComponent(filePath.slice('file://localhost'.length));
++		}
++		if (filePath.startsWith('file:///')) {
++			return decodeURIComponent(filePath.slice('file://'.length));
++		}
++	} catch { }
++	return filePath;
++}
++
+ export interface IMassagedMessageBoxOptions {
+ 
+ 	/**
+diff --git a/src/vs/workbench/services/actions/common/menusExtensionPoint.ts b/src/vs/workbench/services/actions/common/menusExtensionPoint.ts
+index e6c222d4..1d313144 100644
+--- a/src/vs/workbench/services/actions/common/menusExtensionPoint.ts
++++ b/src/vs/workbench/services/actions/common/menusExtensionPoint.ts
+@@ -1278,7 +1278,8 @@ class CommandsTableRenderer extends Disposable implements IExtensionFeatureTable
+ 
+ 		switch (platform) {
+ 			case 'win32': key = rawKeyBinding.win; break;
+-			case 'linux': key = rawKeyBinding.linux; break;
++			case 'linux':
++			case 'openharmony': key = rawKeyBinding.linux; break;
+ 			case 'darwin': key = rawKeyBinding.mac; break;
+ 		}
+ 
