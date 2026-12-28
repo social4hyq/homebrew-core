@@ -193,6 +193,7 @@ class OpenideaDesktop < Formula
   end
 
   RESOURCE_FILES = %w[
+    Resources/openidea-desktop/app-package.json
     Resources/openidea-desktop/hap/AppScope/app.json5
     Resources/openidea-desktop/hap/AppScope/resources/base/element/string.json
     Resources/openidea-desktop/hap/build-profile.json5
@@ -440,6 +441,12 @@ class OpenideaDesktop < Formula
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/openidea-desktop/app-package.json").read)
+    assert_equal "com.social4hyq.openidea", package_spec["bundle_id"]
+    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET ohos.permission.NOTIFICATION],
+                 package_spec.fetch("sideload_permissions").sort
+
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/openidea-desktop", descriptor["id"]
