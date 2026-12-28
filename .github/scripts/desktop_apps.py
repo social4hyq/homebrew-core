@@ -611,16 +611,45 @@ BASE_CSS = """
     a { color: var(--primary); text-decoration: none; }
     a:hover { text-decoration: underline; }
     main { max-width: 1180px; margin: 0 auto; padding: 30px 20px 56px; }
-    .hero-brand { display: flex; gap: 16px; align-items: center; }
+    .hero-brand { display: flex; gap: 18px; align-items: center; }
     .hero-logo {
-      width: 60px; height: 60px; flex: 0 0 auto; border-radius: 14px;
-      display: block; box-shadow: 0 6px 18px rgba(10, 89, 247, 0.16);
+      width: 76px; height: 76px; flex: 0 0 auto; border-radius: 18px;
+      display: block; cursor: pointer;
+      box-shadow: 0 8px 22px rgba(17, 26, 40, 0.16);
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .hero-logo .ambient-ring { animation: hmRing 6s ease-in-out infinite; }
+    .hero-logo .ambient-back { transform-origin: 256px 426px; animation: hmBack 5.4s ease-in-out infinite; }
+    .hero-logo .ambient-front { transform-origin: 256px 426px; animation: hmFront 5.4s ease-in-out 0.45s infinite; }
+    .hero-logo .leaf-back-wrap,
+    .hero-logo .leaf-front-wrap,
+    .hero-logo .ring-wrap {
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 0.4s ease, filter 0.4s ease;
+    }
+    .hero-logo .leaf-back-wrap { transform-origin: 215px 385px; }
+    .hero-logo .leaf-front-wrap { transform-origin: 275px 395px; }
+    .hero-logo .ring-wrap { transform-origin: 256px 256px; }
+    .hero-logo:hover {
+      transform: translateY(-2px) scale(1.04);
+      box-shadow: 0 12px 28px rgba(37, 179, 158, 0.24), 0 4px 16px rgba(245, 179, 36, 0.24);
+    }
+    .hero-logo:hover .leaf-back-wrap { transform: rotate(-10deg) translate(-6px, -4px); }
+    .hero-logo:hover .leaf-front-wrap { transform: rotate(9deg) translate(6px, -6px) scale(1.03); }
+    .hero-logo:hover .ring-wrap { transform: scale(1.045); filter: brightness(1.35); }
+    @keyframes hmRing { 0%, 100% { opacity: 0.85; } 50% { opacity: 1; } }
+    @keyframes hmBack { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-2.5deg); } }
+    @keyframes hmFront { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(2.3deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .hero-logo .ambient-ring, .hero-logo .ambient-back, .hero-logo .ambient-front { animation: none; }
+      .hero-logo, .hero-logo .leaf-back-wrap, .hero-logo .leaf-front-wrap, .hero-logo .ring-wrap { transition: none; }
     }
     .hero h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: -0.02em; line-height: 1.2; }
     .hero p { margin: 0; color: var(--muted); }
     @media (max-width: 560px) {
-      .hero-brand { align-items: flex-start; gap: 12px; }
-      .hero-logo { width: 48px; height: 48px; border-radius: 12px; }
+      .hero-brand { align-items: flex-start; gap: 14px; }
+      .hero-logo { width: 58px; height: 58px; border-radius: 14px; }
       .hero h1 { font-size: 25px; }
     }
     .notice, .panel {
@@ -965,6 +994,78 @@ def _version_badge(app):
     return f"v{app.get('version')}"
 
 
+def _hero_logo_svg():
+    return """<svg class="hero-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="76" height="76" role="img" aria-label="hmapp 标志">
+        <defs>
+          <radialGradient id="hm-bg" cx="50%" cy="44%" r="70%">
+            <stop offset="0%" stop-color="#223750"/>
+            <stop offset="60%" stop-color="#172538"/>
+            <stop offset="100%" stop-color="#111a28"/>
+          </radialGradient>
+          <linearGradient id="hm-rg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.72"/>
+            <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.34"/>
+            <stop offset="100%" stop-color="#fcd34d" stop-opacity="0.58"/>
+          </linearGradient>
+          <linearGradient id="hm-jd" x1="0.1" y1="0" x2="0.9" y2="1">
+            <stop offset="0%" stop-color="#6ff2dc"/>
+            <stop offset="55%" stop-color="#25b39e"/>
+            <stop offset="100%" stop-color="#137a6e"/>
+          </linearGradient>
+          <linearGradient id="hm-gd" x1="0.1" y1="0" x2="0.9" y2="1">
+            <stop offset="0%" stop-color="#ffe17d"/>
+            <stop offset="52%" stop-color="#f5b324"/>
+            <stop offset="100%" stop-color="#cf7b12"/>
+          </linearGradient>
+          <filter id="hm-sh" x="-20%" y="-20%" width="145%" height="145%">
+            <feDropShadow dx="-8" dy="10" stdDeviation="12" flood-color="#09111c" flood-opacity="0.55"/>
+          </filter>
+          <clipPath id="hm-sq">
+            <rect x="0" y="0" width="512" height="512" rx="112" ry="112"/>
+          </clipPath>
+        </defs>
+        <g clip-path="url(#hm-sq)">
+          <rect width="512" height="512" fill="url(#hm-bg)"/>
+          <rect x="2.5" y="2.5" width="507" height="507" rx="109.5" ry="109.5" fill="none" stroke="#a6c8ff" stroke-opacity="0.14" stroke-width="3"/>
+          <g class="ring-wrap">
+            <circle class="ambient-ring" cx="256" cy="256" r="184" fill="none" stroke="url(#hm-rg)" stroke-width="11"/>
+          </g>
+          <g class="leaf-back-wrap">
+            <g transform="translate(206 254) rotate(-20) scale(0.76) translate(-256 -270)">
+              <g class="ambient-back">
+                <path d="M 256 322 C 254 368, 248 408, 236 442" fill="none" stroke="#1f9a88" stroke-width="14" stroke-linecap="round"/>
+                <path d="M 256 332 C 202 326, 140 286, 108 228 C 92 198, 92 162, 114 140 C 134 120, 166 116, 196 126 C 222 134, 240 156, 250 186 L 256 206 L 262 186 C 272 156, 290 134, 316 126 C 346 116, 378 120, 398 140 C 420 162, 420 198, 404 228 C 372 286, 310 326, 256 332 Z" fill="url(#hm-jd)"/>
+                <g fill="none" stroke="#0f3d3c" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.46">
+                  <path d="M 250 314 C 220 264, 186 210, 148 158"/>
+                  <path d="M 253 310 C 236 252, 218 198, 196 146"/>
+                  <path d="M 244 318 C 200 284, 158 248, 122 204"/>
+                  <path d="M 262 314 C 292 264, 326 210, 364 158"/>
+                  <path d="M 259 310 C 276 252, 294 198, 316 146"/>
+                </g>
+              </g>
+            </g>
+          </g>
+          <g class="leaf-front-wrap">
+            <g transform="translate(298 272) rotate(14) scale(0.84) translate(-256 -270)" filter="url(#hm-sh)">
+              <g class="ambient-front">
+                <path d="M 256 322 C 254 368, 244 408, 224 442" fill="none" stroke="#d98916" stroke-width="15" stroke-linecap="round"/>
+                <path d="M 256 332 C 202 326, 140 286, 108 228 C 92 198, 92 162, 114 140 C 134 120, 166 116, 196 126 C 222 134, 240 156, 250 186 L 256 206 L 262 186 C 272 156, 290 134, 316 126 C 346 116, 378 120, 398 140 C 420 162, 420 198, 404 228 C 372 286, 310 326, 256 332 Z" fill="url(#hm-gd)"/>
+                <path d="M 118 146 C 142 124, 182 122, 212 138 M 394 146 C 370 124, 330 122, 300 138" fill="none" stroke="#fff7d6" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+                <g fill="none" stroke="#6e3a06" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.38">
+                  <path d="M 250 314 C 220 264, 186 210, 148 158"/>
+                  <path d="M 253 310 C 236 252, 218 198, 196 146"/>
+                  <path d="M 244 318 C 200 284, 158 248, 122 204"/>
+                  <path d="M 262 314 C 292 264, 326 210, 364 158"/>
+                  <path d="M 259 310 C 276 252, 294 198, 316 146"/>
+                  <path d="M 268 318 C 312 284, 354 248, 390 204"/>
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </svg>"""
+
+
 def _favicon_links(prefix=""):
     return (
         f'  <link rel="icon" href="{prefix}assets/desktop-apps/brand/favicon.svg" type="image/svg+xml">\n'
@@ -1084,7 +1185,7 @@ def render_index(catalog):
             card_actions = []
             if is_available and app.get("atomgit_url"):
                 card_actions.append(
-                    f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}"{_download_attrs(app, "atomgit")}>AtomGit 下载 .app</a>'
+                    f'<a class="btn primary span-all" href="{esc(app["atomgit_url"], quote=True)}" title="从 AtomGit 下载 .app 安装包"{_download_attrs(app, "atomgit")}>下载</a>'
                 )
             else:
                 card_actions.append('<span class="btn disabled span-all" aria-disabled="true">暂未提供安装包</span>')
@@ -1149,7 +1250,7 @@ def render_index(catalog):
 <main>
   <header class="hero">
     <div class="hero-brand">
-      <img class="hero-logo" src="assets/desktop-apps/brand/logo.svg" width="60" height="60" alt="hmapp 标志">
+      {_hero_logo_svg()}
       <div>
         <h1>鸿蒙 PC 开发者工具与桌面应用</h1>
         <p>面向开发场景的 HarmonyOS PC 桌面工具，由 <a href="https://github.com/social4hyq/homebrew-core" target="_blank" rel="noopener noreferrer">social4hyq/homebrew-core</a> 仓库移植、适配与构建，涵盖编辑器、终端、接口调试、AI 编程工具及配套兼容层，提供已签名安装包。</p>

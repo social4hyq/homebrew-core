@@ -122,12 +122,12 @@ def test_build_catalog_and_html():
     page = desktop_apps.render_index(catalog)
     assert "alpha-desktop-1.0.1.app" in page or "alpha-new.app" in page
     assert "assets/desktop-apps/alpha-desktop/icon.png" in page
-    assert "assets/desktop-apps/brand/logo.svg" in page
+    assert 'class="hero-logo"' in page and "leaf-front-wrap" in page
     assert "assets/desktop-apps/brand/favicon.svg" in page
     assert "assets/desktop-apps/brand/apple-touch-icon.png" in page
     assert "Beta &lt;untouched&gt;" in page
     assert "https://alpha.example/" in page and "https://beta.example/" in page
-    assert "AtomGit 下载 .app" in page and "暂未提供安装包" in page
+    assert '>下载</a>' in page and "暂未提供安装包" in page
     assert "非官方兼容层 · 兼容 Alpha" in page and "适配上游版本" in page
     assert "非官方社区项目说明" in page
     assert "非官方兼容层（不含原厂安装包）" in page
