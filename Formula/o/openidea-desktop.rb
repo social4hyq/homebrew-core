@@ -13,9 +13,8 @@ class OpenideaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r5"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b4d9817419cff256f8ee2819798ed04bb2d4c9a653e784482f243d3dbf358132"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "79ec5779a022b6d21ae08563901aa2b04d0406a83e295e64cc589229f0d225c4"
   end
 
   depends_on "cmake" => :build
