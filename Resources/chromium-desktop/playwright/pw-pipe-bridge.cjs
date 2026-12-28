@@ -34,6 +34,7 @@ const ALLOWED_LAUNCH_ARG_PREFIXES = [
 ];
 
 let leasedHeadless = null;
+let leaseHeartbeatTimer = null;
 
 function findOhosDevice() {
   if (process.env.PW_OHOS_DEVICE_BIN) return process.env.PW_OHOS_DEVICE_BIN;
@@ -337,105 +338,110 @@ function readLeaseOwner(leaseDir) {
   try { return JSON.parse(fs.readFileSync(path.join(leaseDir, 'owner.json'), 'utf8')); } catch { return null; }
 }
 
-async function ensureHeadlessBrowserWs() {
+async function closeExtraPagesOnSlot(port) {
+  const wsUrl = await fetchVersionOnPort(port, 2000);
+  if (!wsUrl) return;
+  try {
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('ws err')); });
+    let nextId = 1;
+    const pending = new Map();
+    ws.onmessage = (ev) => {
+      const raw = typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString('utf8');
+      let msg;
+      try { msg = JSON.parse(raw); } catch { return; }
+      if (msg && msg.id && pending.has(msg.id)) {
+        const p = pending.get(msg.id);
+        pending.delete(msg.id);
+        msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
+      }
+    };
+    const call = (method, params = {}) => Promise.race([
+      new Promise((resolve, reject) => {
+        const id = nextId++;
+        pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      }),
+      sleep(3000).then(() => { throw new Error('timeout ' + method); }),
+    ]);
+    const res = await call('Target.getTargets');
+    const pages = (res.targetInfos || []).filter((t) => t.type === 'page');
+    for (const t of pages.slice(1)) {
+      await call('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+    }
+    ws.close();
+  } catch {}
+}
+
+async function ensureSlotBrowserWs() {
   fs.mkdirSync(POOL_DIR, { recursive: true });
   const ctrlBase = await ensureControlServer();
+  const health = await httpRequest(`${ctrlBase}/health`, 'GET', null, 3000);
+  if (!health.ok || !health.json || health.json.leaseApi !== true) {
+    throw new Error('Installed Chromium HAP does not support slot leases; update and reinstall the HAP (ohos-app install chromium-desktop --variant acl --start)');
+  }
 
   let clientUserDataDir = '';
+  let winW = 1280, winH = 800;
   for (const a of LAUNCH_ARGV) {
     if (a.startsWith('--user-data-dir=')) clientUserDataDir = a.slice('--user-data-dir='.length);
+    const m = a.match(/^--window-size=(\d+),(\d+)$/);
+    if (m) { winW = Number(m[1]); winH = Number(m[2]); }
   }
   const isPersistent = LAUNCH_ARGV.includes('about:blank') && !!clientUserDataDir;
+  const persistentProfileDir = isPersistent
+    ? `${HL_PROFILE_ROOT}/persistent-${crypto.createHash('sha256').update(path.resolve(clientUserDataDir)).digest('hex').slice(0, 24)}`
+    : '';
   const extraArgs = LAUNCH_ARGV.filter((a) => ALLOWED_LAUNCH_ARG_PREFIXES.some((p) => a.startsWith(p)));
+  const headed = !IS_HEADLESS;
 
-  const leaseOwnerPath = (leaseDir) => path.join(leaseDir, 'owner.json');
   let lastErr = null;
-
-  for (let attempt = 0; attempt < HL_SLOT_COUNT + 3; attempt++) {
-    const allocLock = path.join(POOL_DIR, 'alloc.lock');
-    if (!(await acquireDirLock(allocLock, 30000, 60000))) continue;
-    let chosenSlot = 0;
-    try {
-      for (let slot = 1; slot <= HL_SLOT_COUNT; slot++) {
-        const leaseDir = path.join(POOL_DIR, `slot-${slot}.lease`);
-        const owner = readLeaseOwner(leaseDir);
-        if (owner && isPidAlive(owner.pid)) continue;
-        if (owner || fs.existsSync(leaseDir)) releaseDirLock(leaseDir);
-
-        const port = HL_SLOT_PORT_BASE + slot - 1;
-        if (await fetchVersionOnPort(port, 800)) {
-          // Orphan browser from a crashed bridge without a lease: recycle it.
-          await httpRequest(`${ctrlBase}/stop`, 'POST', { slot }, 2000);
-          await sleep(600);
-          if (await fetchVersionOnPort(port, 600)) continue;
-        }
-        const profileDir = isPersistent
-          ? `${HL_PROFILE_ROOT}/persistent-${crypto.createHash('sha256').update(path.resolve(clientUserDataDir)).digest('hex').slice(0, 24)}`
-          : `${HL_PROFILE_ROOT}/slot-${port}-${BRIDGE_TOKEN}`;
-        try {
-          fs.mkdirSync(leaseDir);
-          fs.writeFileSync(leaseOwnerPath(leaseDir), JSON.stringify({
-            pid: process.pid, slot, port, profileDir, persistent: isPersistent, createdAt: Date.now(),
-          }));
-          chosenSlot = slot;
-          break;
-        } catch { releaseDirLock(leaseDir); }
-      }
-    } finally {
-      releaseDirLock(allocLock);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await httpRequest(`${ctrlBase}/lease`, 'POST', {
+      profileDir: persistentProfileDir,
+      headed,
+      persistent: isPersistent,
+      width: winW,
+      height: winH,
+      extraArgs,
+      timeoutMs: 120000,
+    }, 135000);
+    if (!r.ok || !r.json || !r.json.ok) {
+      lastErr = new Error(`lease failed: ${(r.json && r.json.error) || r.status || r.text.slice(0, 120)}`);
+      await sleep(1500);
+      continue;
     }
-
-    if (!chosenSlot) { await sleep(800); continue; }
-    const port = HL_SLOT_PORT_BASE + chosenSlot - 1;
-    const profileDir = isPersistent
-      ? `${HL_PROFILE_ROOT}/persistent-${crypto.createHash('sha256').update(path.resolve(clientUserDataDir)).digest('hex').slice(0, 24)}`
-      : `${HL_PROFILE_ROOT}/slot-${port}-${BRIDGE_TOKEN}`;
-    const leaseDir = path.join(POOL_DIR, `slot-${chosenSlot}.lease`);
-
-    const coldLock = path.join(POOL_DIR, 'cold-start.lock');
+    const lease = r.json;
+    const port = lease.port;
     try {
-      if (!(await acquireDirLock(coldLock, 240000, 120000))) throw new Error('cold-start lock timeout');
-      try {
-        // Another bridge may have used this slot while we waited for the cold lock.
-        if (await fetchVersionOnPort(port, 800)) {
-          await stopHeadlessSlot(ctrlBase, chosenSlot, port);
-        }
-        const started = await httpRequest(`${ctrlBase}/start`, 'POST', {
-          slot: chosenSlot, port, profileDir, width: 1280, height: 800, extraArgs,
-        }, 15000);
-        if (!started.ok || !started.json || !started.json.ok) {
-          throw new Error(`control /start failed: ${started.text.slice(0, 200)}`);
-        }
-        const deadline = Date.now() + 45000;
-        let up = false;
-        while (Date.now() < deadline) {
-          if (await fetchVersionOnPort(port, 1000)) { up = true; break; }
-          await sleep(300);
-        }
-        if (!up) throw new Error(`slot ${chosenSlot} CDP did not come up`);
-        await verifySlotRenderer(port, 15000);
-        const wsUrl = await fetchVersionOnPort(port, 2500);
-        if (!wsUrl) throw new Error('slot browser WS disappeared after probe');
-        leasedHeadless = { slot: chosenSlot, port, profileDir, leaseDir, ctrlBase };
-        releaseDirLock(coldLock);
-        return wsUrl;
-      } catch (e) {
-        releaseDirLock(coldLock);
-        lastErr = e;
-        logError(`headless slot ${chosenSlot} start failed: ${e.message || e}`);
-        await stopHeadlessSlot(ctrlBase, chosenSlot, port);
-        releaseDirLock(leaseDir);
-      }
+      if (lease.reusedWarm) await closeExtraPagesOnSlot(port);
+      await verifySlotRenderer(port, 15000);
+      const wsUrl = await fetchVersionOnPort(port, 2500);
+      if (!wsUrl) throw new Error('slot browser WS unavailable after probe');
+      leasedHeadless = {
+        slot: lease.slot,
+        port,
+        leaseId: lease.leaseId,
+        ctrlBase,
+        keepWarm: isPersistent && !headed,
+      };
+      leaseHeartbeatTimer = setInterval(() => {
+        httpRequest(`${ctrlBase}/lease-renew`, 'POST', { slot: lease.slot, leaseId: lease.leaseId }, 5000).catch(() => {});
+      }, 30000);
+      if (leaseHeartbeatTimer.unref) leaseHeartbeatTimer.unref();
+      return wsUrl;
     } catch (e) {
       lastErr = e;
+      logError(`leased slot ${lease.slot} failed health probe: ${e.message || e}`);
+      await httpRequest(`${ctrlBase}/release`, 'POST', { slot: lease.slot, leaseId: lease.leaseId, keepWarm: false }, 4000);
     }
   }
-  throw new Error(`Unable to start a headless Chromium instance: ${lastErr ? lastErr.message : 'all slots busy'}`);
+  throw new Error(`Unable to lease a healthy Chromium slot: ${lastErr ? lastErr.message : 'unknown'}`);
 }
 
 async function ensureBrowserWs() {
-  if (IS_HEADLESS) return ensureHeadlessBrowserWs();
-  return ensureGuiBrowserWs();
+  if (!IS_HEADLESS && process.env.PW_OHOS_HEADED_SHARED_GUI === '1') return ensureGuiBrowserWs();
+  return ensureSlotBrowserWs();
 }
 
 function base64ToBuffer(b64) {
@@ -666,7 +672,8 @@ async function main() {
   }
 
   function finishExit(code = 0) {
-    if (leasedHeadless) { try { releaseDirLock(leasedHeadless.leaseDir); } catch {} leasedHeadless = null; }
+    if (leaseHeartbeatTimer) { clearInterval(leaseHeartbeatTimer); leaseHeartbeatTimer = null; }
+    leasedHeadless = null;
     try { pipeRead.destroy(); } catch {}
     try { ws.close(); } catch {}
     if (activeCtrl) { try { activeCtrl.ws.close(); } catch {} }
@@ -685,12 +692,12 @@ async function main() {
   async function teardown(cleanTargets) {
     if (closing) return;
     closing = true;
-    const hardTimer = setTimeout(() => process.kill(process.pid, 'SIGKILL'), 3000);
+    const hardTimer = setTimeout(() => process.kill(process.pid, 'SIGKILL'), 12000);
 
     // Flush download transfers already queued before exiting.
     try { await Promise.race([transferQueue, sleep(1500)]); } catch {}
 
-    if (cleanTargets && !leasedHeadless && ws.readyState === WebSocket.OPEN) {
+    if (cleanTargets && (!leasedHeadless || leasedHeadless.keepWarm) && ws.readyState === WebSocket.OPEN) {
       const tasks = [];
       for (const browserContextId of ownedContexts) {
         const id = 1000000000 + (++cleanupSeq);
@@ -710,14 +717,14 @@ async function main() {
     if (leasedHeadless) {
       const info = leasedHeadless;
       leasedHeadless = null;
+      if (leaseHeartbeatTimer) { clearInterval(leaseHeartbeatTimer); leaseHeartbeatTimer = null; }
       try {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (!info.keepWarm && ws.readyState === WebSocket.OPEN) {
           rawSend({ id: 1999999001, method: 'Browser.close', params: {} });
-          await sleep(1000);
+          await sleep(600);
         }
       } catch {}
-      try { await httpRequest(`${info.ctrlBase}/stop`, 'POST', { slot: info.slot }, 2500); } catch {}
-      releaseDirLock(info.leaseDir);
+      try { await httpRequest(`${info.ctrlBase}/release`, 'POST', { slot: info.slot, leaseId: info.leaseId, keepWarm: info.keepWarm }, 5000); } catch (e) { logError('release slot failed: ' + (e && e.message)); }
     }
 
     clearTimeout(hardTimer);
@@ -869,6 +876,6 @@ async function main() {
 
 main().catch((e) => {
   logError(`fatal: ${e.stack || e.message}`);
-  if (leasedHeadless) { try { releaseDirLock(leasedHeadless.leaseDir); } catch {} }
+  leasedHeadless = null;
   process.exit(1);
 });

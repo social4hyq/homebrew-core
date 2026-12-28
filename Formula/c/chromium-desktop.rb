@@ -4,7 +4,7 @@ class ChromiumDesktop < Formula
   url "https://github.com/nimmi114514/chromium-desktop-ohos/archive/refs/tags/v1.1.3.tar.gz"
   sha256 "96725c5992a1b68d03f6d07bae170e992e9c8ae9b328400a5763e852e5a866ca"
   license "BSD-3-Clause"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -242,10 +242,14 @@ class ChromiumDesktop < Formula
 
       chromium.launch() and the test runner use the pipe bridge (with downloads
       relayed over CDP); connectOverCDP("http://127.0.0.1:9222") also works directly.
-      headless: true runs in background processes on separate profiles via a
-      loopback control service inside the HAP. On PCs without developer mode
-      (no aa / hdc), set PW_OHOS_NO_DEV_MODE=1 and open Chromium from the desktop
-      launcher once if prompted; the bridge never calls aa or hdc itself.
+      headless: true and headless: false launches run in dedicated slot processes
+      (separate profiles; headed launches get their own visible window) leased via
+      a loopback control service inside the HAP, with background warm prewarming
+      for fast repeat launches. Set PW_OHOS_HEADED_SHARED_GUI=1 for the old shared
+      9222 GUI behavior. launchPersistentContext warm-reuses its per-userDataDir
+      profile slot and stores profile data inside the HAP sandbox. On PCs without
+      developer mode (no aa / hdc), set PW_OHOS_NO_DEV_MODE=1 and open Chromium
+      from the desktop launcher once if prompted; the bridge never calls aa or hdc.
     EOS
   end
 
@@ -305,7 +309,11 @@ class ChromiumDesktop < Formula
     bytecode = Utils.safe_popen_read("unzip", "-p", hap.to_s, "ets/modules.abc").force_encoding(Encoding::BINARY)
     assert_includes bytecode, "remote-debugging-port=9222"
     assert_includes bytecode, "chromium-pw-headless-ctrl"
+    assert_includes bytecode, "lease-renew"
+    assert_includes bytecode, "pwHeaded"
     assert_includes (pkgshare/"playwright/pw-pipe-bridge.cjs").read, "chromium-pw-headless-ctrl"
+    assert_includes (pkgshare/"playwright/pw-pipe-bridge.cjs").read, "/lease"
+    assert_includes spec.fetch("sideload_permissions"), "ohos.permission.RUNNING_LOCK"
 
     Dir[(pkgshare/"playwright/*.cjs").to_s].each do |script|
       system node_bin.to_s, "--check", script
