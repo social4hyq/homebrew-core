@@ -13,9 +13,8 @@ class ChromiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chromium-desktop-v1.1.3-r4"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7336a3ec823cb0fc18b245d77d1d4c9e3534f2a14a7f2300156d86b16c12de17"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chromium-desktop-v1.1.3-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a627a81280fd34893fa55fae27ba2219f6e9b0a3a9c83e46f316c6a817e20e67"
   end
 
   depends_on "social4hyq/core/ohos-hap-clt" => :build
