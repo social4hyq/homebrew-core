@@ -1,22 +1,22 @@
 OHOS: Paint the caption buttons in the tab strip when the runtime has no title bar overlay.
 
-diff --git a/apps/shell/src/renderer/src/TabBar.tsx b/apps/shell/src/renderer/src/TabBar.tsx
-index f104de8..cdeb12a 100644
 --- a/apps/shell/src/renderer/src/TabBar.tsx
 +++ b/apps/shell/src/renderer/src/TabBar.tsx
-@@ -1,7 +1,7 @@
- import { FileBadge } from './file-badge'
- import { useEffect, useRef, useState } from 'react'
- import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
+@@ -7,7 +7,7 @@
+   PointerEvent as ReactPointerEvent,
+   ReactElement,
+ } from 'react'
 -import type { TabsApi, TabSummary } from '../../shared/tabs-api'
 +import type { TabsApi, TabSummary, WindowControl } from '../../shared/tabs-api'
  import { TEAR_OFF_SLACK, insertionIndexForX, isBeyondBand } from '../../shared/tab-drag-geometry'
- import { notifyFilesChanged } from './file-events'
- import { useI18n } from './locale'
-@@ -168,6 +168,54 @@ export function renamedFileName(currentPath: string, typedName: string): string
+ import {
+   HOVER_CARD_DELAY_MS,
+@@ -260,6 +260,54 @@
+   if (hasExtension(typedName)) return typedName
+   const ext = fileExtension(currentPath)
    return ext ? `${typedName}.${ext}` : typedName
- }
- 
++}
++
 +function WindowControls() {
 +  const { t } = useI18n()
 +  const api = window.aiOfficeTabs
@@ -63,14 +63,12 @@ index f104de8..cdeb12a 100644
 +      ))}
 +    </div>
 +  )
-+}
-+
+ }
+ 
  export function TabBar() {
-   const { t } = useI18n()
-   const [tabs, setTabs] = useState<TabSummary[]>([])
-@@ -679,6 +727,7 @@ export function TabBar() {
-           />
-         </svg>
+@@ -1163,6 +1211,7 @@
+         {/* some tabs are only in this list: say how many tabs there are in all */}
+         {collapsedCount > 0 && <span className="tab-overflow-count">{openCount}</span>}
        </button>
 +      {window.aiOfficeTabs.customWindowControls && <WindowControls />}
        <div className="tab-bar-caption-spacer" />
