@@ -1,0 +1,848 @@
+diff --git a/AppScope/app.json5 b/AppScope/app.json5
+index 63366ee..0c4fa81 100644
+--- a/AppScope/app.json5
++++ b/AppScope/app.json5
+@@ -2,6 +2,7 @@
+   "app": {
+     "bundleName": "com.social4hyq.chromium",
+     "vendor": "openharmony-tpc",
++    "maxChildProcess": 512,
+     "versionCode": 1010003,
+     "versionName": "1.1.3",
+     "icon": "$media:app_icon",
+diff --git a/chromium/src/main/ets/entryability/BrowserAbility.ets b/chromium/src/main/ets/entryability/BrowserAbility.ets
+index b3c5937..46f4f16 100755
+--- a/chromium/src/main/ets/entryability/BrowserAbility.ets
++++ b/chromium/src/main/ets/entryability/BrowserAbility.ets
+@@ -29,6 +29,7 @@
+ 
+ import window from '@ohos.window';
+ import Want from '@ohos.app.ability.Want';
++import { HeadlessControlServer } from '../utils/HeadlessControlServer';
+ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+ import { Configuration } from '@ohos.app.ability.Configuration';
+ 
+@@ -40,6 +41,7 @@ export default class BrowserAbility extends WebAbility {
+   }
+ 
+   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
++    HeadlessControlServer.ensureStarted(this.context);
+     super.onCreate(want, launchParam);
+   }
+ 
+diff --git a/chromium/src/main/ets/entryability/EntryAbility.ets b/chromium/src/main/ets/entryability/EntryAbility.ets
+index ab8199f..a5a4bcb 100755
+--- a/chromium/src/main/ets/entryability/EntryAbility.ets
++++ b/chromium/src/main/ets/entryability/EntryAbility.ets
+@@ -29,6 +29,7 @@
+ 
+ import window from '@ohos.window';
+ import Want from '@ohos.app.ability.Want';
++import { HeadlessControlServer } from '../utils/HeadlessControlServer';
+ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+ import { Configuration } from '@ohos.app.ability.Configuration';
+ 
+@@ -53,6 +54,7 @@ export default class EntryAbility extends ContinuationAbility {
+       bindingsRegistered = true;
+     }
+     super.onCreate(want, launchParam);
++    HeadlessControlServer.ensureStarted(this.context);
+   }
+ 
+   async onPrepareToTerminateAsync(): Promise<boolean> {
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility1.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility1.ets
+new file mode 100644
+index 0000000..2692c49
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility1.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility1 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility2.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility2.ets
+new file mode 100644
+index 0000000..b13e6cd
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility2.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility2 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility3.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility3.ets
+new file mode 100644
+index 0000000..9cad94b
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility3.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility3 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility4.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility4.ets
+new file mode 100644
+index 0000000..d726304
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility4.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility4 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility5.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility5.ets
+new file mode 100644
+index 0000000..c4e65e0
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility5.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility5 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility6.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility6.ets
+new file mode 100644
+index 0000000..eb3e9dd
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility6.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility6 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility7.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility7.ets
+new file mode 100644
+index 0000000..fc571a1
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility7.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility7 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessAbility8.ets b/mod/chromium/src/main/ets/entryability/HeadlessAbility8.ets
+new file mode 100644
+index 0000000..5139145
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessAbility8.ets
+@@ -0,0 +1,4 @@
++import { HeadlessBaseAbility } from './HeadlessBaseAbility';
++
++export default class HeadlessAbility8 extends HeadlessBaseAbility {
++}
+diff --git a/mod/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets b/mod/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets
+new file mode 100644
+index 0000000..dcb4ab5
+--- /dev/null
++++ b/chromium/src/main/ets/entryability/HeadlessBaseAbility.ets
+@@ -0,0 +1,247 @@
++import window from '@ohos.window';
++import Want from '@ohos.app.ability.Want';
++import AbilityConstant from '@ohos.app.ability.AbilityConstant';
++import { display } from '@kit.ArkUI';
++import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
++import fs from '@ohos.file.fs';
++import process from '@ohos.process';
++import runningLock from '@ohos.runningLock';
++import { WebAbility } from 'web_engine';
++import { WindowBound } from 'web_engine/src/main/ets/interface/CommonInterface';
++import { AbilityManager } from 'web_engine/src/main/ets/common/AbilityManager';
++import Inject from 'web_engine/src/main/ets/common/InjectModule';
++import LogUtil from 'web_engine/src/main/ets/utils/LogUtil';
++import { CmdArgsHelper } from 'web_engine/src/main/ets/utils/CmdArgsHelper';
++import { HeadlessRuntime } from 'web_engine/src/main/ets/utils/HeadlessRuntime';
++
++const TAG: string = 'HeadlessBase';
++export const PW_HEADLESS_PROFILE_ROOT = '/data/storage/el2/base/files/pw-headless';
++
++const BASE_HEADLESS_ARGS: string[] = [
++  '--disable-background-timer-throttling',
++  '--disable-backgrounding-occluded-windows',
++  '--disable-renderer-backgrounding',
++  '--disable-back-forward-cache',
++  '--force-color-profile=srgb',
++  '--password-store=basic',
++  '--use-mock-keychain',
++];
++
++const ALLOWED_EXTRA_PREFIXES: string[] = [
++  '--window-size=',
++  '--user-agent=',
++  '--lang=',
++  '--force-color-profile=',
++  '--force-device-scale-factor=',
++  '--blink-settings=',
++  '--hide-scrollbars',
++  '--mute-audio',
++  '--autoplay-policy=',
++  '--enable-features=',
++  '--disable-features=',
++];
++
++function removeDirRecursive(dir: string): void {
++  try {
++    if (!fs.lstatSync(dir).isDirectory()) {
++      fs.unlinkSync(dir);
++      return;
++    }
++    for (const name of fs.listFileSync(dir)) {
++      removeDirRecursive(dir + '/' + name);
++    }
++    fs.rmdirSync(dir);
++  } catch {}
++}
++
++export function sanitizeHeadlessExtraArgs(raw: Object | undefined): string[] {
++  const out: string[] = [];
++  if (Array.isArray(raw)) {
++    for (const item of raw as Object[]) {
++      if (typeof item !== 'string' || item.length > 256) continue;
++      for (const prefix of ALLOWED_EXTRA_PREFIXES) {
++        if ((item as string).startsWith(prefix)) {
++          out.push(item as string);
++          break;
++        }
++      }
++    }
++  }
++  return out;
++}
++
++export class HeadlessBaseAbility extends WebAbility {
++  protected hlPort: number = 19301;
++  protected hlProfile: string = '';
++  protected hlWidth: number = 1280;
++  protected hlHeight: number = 800;
++  private hlDensity: number = 1;
++  private hlSlotNum: number = 1;
++  private hlRegPath: string = '';
++  private hlExitFlag: string = '';
++  private watchTimer: number = -1;
++  private browserWasUp: boolean = false;
++
++  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
++    HeadlessRuntime.isHeadlessProcess = true;
++    super.onCreate(want, launchParam);
++    try {
++      this.hlDensity = display.getDefaultDisplaySync().densityPixels || 1;
++    } catch {
++      this.hlDensity = 1;
++    }
++    const params = want.parameters ?? {};
++    const m = (this.context.abilityInfo?.name || 'HeadlessAbility1').match(/(\d+)$/);
++    this.hlSlotNum = m ? Number(m[1]) : 1;
++
++    this.hlPort = 19300 + this.hlSlotNum;
++    const profRaw = typeof params['pwProfileDir'] === 'string' ? String(params['pwProfileDir']) : '';
++    this.hlProfile = profRaw.startsWith(PW_HEADLESS_PROFILE_ROOT + '/') && profRaw.length < 300
++      ? profRaw : `${PW_HEADLESS_PROFILE_ROOT}/slot-${this.hlPort}-default`;
++
++    try {
++      if (!fs.accessSync(PW_HEADLESS_PROFILE_ROOT)) fs.mkdirSync(PW_HEADLESS_PROFILE_ROOT, true);
++      const myName = this.hlProfile.substring(this.hlProfile.lastIndexOf('/') + 1);
++      for (const name of fs.listFileSync(PW_HEADLESS_PROFILE_ROOT)) {
++        if (name !== myName && name.startsWith(`slot-${this.hlPort}-`)) {
++          removeDirRecursive(`${PW_HEADLESS_PROFILE_ROOT}/${name}`);
++        }
++      }
++    } catch (err) {
++      LogUtil.warn(TAG, 'profile cleanup skipped');
++    }
++
++    this.hlExitFlag = `${PW_HEADLESS_PROFILE_ROOT}/exit-${this.hlSlotNum}.flag`;
++    try { if (fs.accessSync(this.hlExitFlag)) fs.unlinkSync(this.hlExitFlag); } catch {}
++
++    const w = Number(params['pwWidth'] ?? 1280);
++    const h = Number(params['pwHeight'] ?? 800);
++    this.hlWidth = Number.isFinite(w) && w >= 100 && w <= 7680 ? Math.floor(w) : 1280;
++    this.hlHeight = Number.isFinite(h) && h >= 100 && h <= 4320 ? Math.floor(h) : 800;
++
++    const extra: string[] = [
++      ...BASE_HEADLESS_ARGS,
++      `--remote-debugging-port=${this.hlPort}`,
++      `--user-data-dir=${this.hlProfile}`,
++      `--window-size=${this.hlWidth},${this.hlHeight}`,
++      ...sanitizeHeadlessExtraArgs(params['pwExtraArgs']),
++    ];
++    CmdArgsHelper.setProcessExtraArgs(extra);
++
++    try {
++      const dir = this.context.filesDir + '/pw-hl-slots';
++      if (!fs.accessSync(dir)) fs.mkdirSync(dir, true);
++      this.hlRegPath = `${dir}/slot-${this.hlSlotNum}.json`;
++      const rec: Record<string, Object> = {};
++      rec['slot'] = this.hlSlotNum;
++      rec['port'] = this.hlPort;
++      rec['pid'] = process.pid;
++      rec['profileDir'] = this.hlProfile;
++      const f = fs.openSync(this.hlRegPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
++      fs.writeSync(f.fd, JSON.stringify(rec));
++      fs.closeSync(f);
++    } catch {}
++
++    try {
++      runningLock.createRunningLock(`pw-hl-${this.hlPort}`, runningLock.RunningLockType.BACKGROUND)
++        .then((lk) => lk.lock(3600000)).catch(() => {});
++    } catch {}
++  }
++
++  private makeStorage(win: window.Window): LocalStorage {
++    const para: Record<string, Object> = {
++      'xcomponentId': this.xcomponentId,
++      'startUri': this.startUri,
++      'appId': this.appId,
++      'window': win,
++      'useDarkMode': false,
++      'statusBarBackground': '#E8EAED',
++      'statusBarHeight': 0,
++      'cmdArgs': [],
++    };
++    return new LocalStorage(para);
++  }
++
++  private bindWindowEvents(data: window.Window): void {
++    try {
++      data.on('windowSizeChange', (size) => {
++        const prop = data.getWindowProperties();
++        const top = prop.drawableRect.top;
++        const windowBound: WindowBound = {
++          left: prop.windowRect.left + prop.drawableRect.left,
++          top: prop.windowRect.top + top,
++          width: size.width - 2 * prop.drawableRect.left,
++          height: size.height - prop.drawableRect.left - top,
++        };
++        this.nativeContext.OnWindowSizeChange(this.xcomponentId, windowBound);
++      });
++      data.on('windowVisibilityChange', (visible) => {
++        this.nativeContext.OnWindowVisibilityChange(this.xcomponentId, visible);
++      });
++      data.on('windowEvent', (type) => {
++        this.nativeContext.OnWindowEvent(this.xcomponentId, type.valueOf());
++      });
++      if (deviceInfo.sdkApiVersion >= 15) {
++        this.nativeContext.RegisterWindowEventFilter(data.getWindowProperties().id);
++      }
++    } catch (err) {
++      LogUtil.error(TAG, 'bindWindowEvents failed');
++    }
++  }
++
++  onWindowStageCreate(windowStage: window.WindowStage) {
++    this.windowStage = windowStage;
++    this.originWindowId = windowStage.getMainWindowSync().getWindowProperties().id;
++    Inject.get(AbilityManager).addProxy(this);
++    const mainWin = windowStage.getMainWindowSync();
++    try { mainWin.setWindowDecorVisible(false); } catch {}
++    this.bindWindowEvents(mainWin);
++
++    windowStage.loadContent('pages/HeadlessSurface', this.makeStorage(mainWin), (err) => {
++      if (err.code) return;
++      setTimeout(() => { mainWin.minimize().catch(() => {}); }, 3500);
++    });
++
++    this.watchTimer = setInterval(() => {
++      try {
++        if (this.hlExitFlag && fs.accessSync(this.hlExitFlag)) {
++          this.cleanupExitFiles();
++          process.exit(0);
++          return;
++        }
++        if (this.nativeContext.hasBrowserMainStarted()) this.browserWasUp = true;
++        if (this.browserWasUp && this.nativeContext.BrowserDestroyed()) {
++          this.cleanupExitFiles();
++          process.exit(0);
++        }
++      } catch {}
++    }, 400);
++  }
++
++  private cleanupExitFiles(): void {
++    try { if (this.hlExitFlag && fs.accessSync(this.hlExitFlag)) fs.unlinkSync(this.hlExitFlag); } catch {}
++    try { if (this.hlRegPath && fs.accessSync(this.hlRegPath)) fs.unlinkSync(this.hlRegPath); } catch {}
++  }
++
++  protected getContentPath(): string {
++    return 'pages/HeadlessSurface';
++  }
++
++  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
++  }
++
++  onPrepareToTerminate(): boolean {
++    return false;
++  }
++
++  onWindowStageDestroy() {
++    if (this.watchTimer !== -1) { clearInterval(this.watchTimer); this.watchTimer = -1; }
++    try { Inject.get(AbilityManager).removeProxy(this.xcomponentId); } catch {}
++    super.onWindowStageDestroy();
++  }
++
++  async onDestroy(): Promise<void> {
++    this.cleanupExitFiles();
++    process.exit(0);
++  }
++}
+diff --git a/chromium/src/main/ets/entryability/StatelessAbility.ets b/chromium/src/main/ets/entryability/StatelessAbility.ets
+index e8b63a6..b9b8178 100644
+--- a/chromium/src/main/ets/entryability/StatelessAbility.ets
++++ b/chromium/src/main/ets/entryability/StatelessAbility.ets
+@@ -31,6 +31,7 @@ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+ import { Configuration } from '@ohos.app.ability.Configuration';
+ import window from '@ohos.window';
+ import Want from '@ohos.app.ability.Want';
++import { HeadlessControlServer } from '../utils/HeadlessControlServer';
+ 
+ import { deviceInfo } from '@kit.BasicServicesKit';
+ 
+@@ -43,6 +44,7 @@ export default class StatelessAbility extends WebAbility {
+  
+   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
+     super.onCreate(want, launchParam);
++    HeadlessControlServer.ensureStarted(this.context);
+   }
+  
+   async onPrepareToTerminateAsync(): Promise<boolean> {
+diff --git a/mod/chromium/src/main/ets/pages/HeadlessSurface.ets b/mod/chromium/src/main/ets/pages/HeadlessSurface.ets
+new file mode 100644
+index 0000000..415b177
+--- /dev/null
++++ b/chromium/src/main/ets/pages/HeadlessSurface.ets
+@@ -0,0 +1,15 @@
++import { WebWindow } from 'web_engine';
++
++let storage = LocalStorage.getShared();
++
++@Entry(storage)
++@Component
++struct HeadlessSurface {
++  build() {
++    Column() {
++      WebWindow()
++    }
++      .width('100%')
++      .height('100%')
++  }
++}
+diff --git a/mod/chromium/src/main/ets/utils/HeadlessControlServer.ets b/mod/chromium/src/main/ets/utils/HeadlessControlServer.ets
+new file mode 100644
+index 0000000..d74d8fa
+--- /dev/null
++++ b/chromium/src/main/ets/utils/HeadlessControlServer.ets
+@@ -0,0 +1,189 @@
++import socket from '@ohos.net.socket';
++import Want from '@ohos.app.ability.Want';
++import { common } from '@kit.AbilityKit';
++import { BusinessError } from '@kit.BasicServicesKit';
++import buffer from '@ohos.buffer';
++import fs from '@ohos.file.fs';
++import { PW_HEADLESS_PROFILE_ROOT, sanitizeHeadlessExtraArgs } from '../entryability/HeadlessBaseAbility';
++
++const CTRL_PORT_MIN = 19230;
++const CTRL_PORT_MAX = 19239;
++const MAX_SLOTS = 8;
++const SLOT_PORT_BASE = 19301;
++
++function mkBody(fields: Array<Array<string | number | boolean>>): Record<string, Object> {
++  const r: Record<string, Object> = {};
++  for (const kv of fields) {
++    r[String(kv[0])] = kv[1] as Object;
++  }
++  return r;
++}
++
++export class HeadlessControlServer {
++  private static started: boolean = false;
++  private static server: socket.TCPSocketServer | undefined = undefined;
++  private static port: number = 0;
++
++  static ensureStarted(context: common.UIAbilityContext): void {
++    if (HeadlessControlServer.started) return;
++    HeadlessControlServer.started = true;
++    HeadlessControlServer.tryListen(context, CTRL_PORT_MIN);
++  }
++
++  private static tryListen(context: common.UIAbilityContext, port: number): void {
++    if (port > CTRL_PORT_MAX) {
++      console.error('[HeadlessCtrl] no free control port');
++      return;
++    }
++    try {
++      const srv = socket.constructTCPSocketServerInstance();
++      srv.listen({ address: '127.0.0.1', port } as socket.NetAddress).then(() => {
++        HeadlessControlServer.server = srv;
++        HeadlessControlServer.port = port;
++        srv.on('connect', (conn: socket.TCPSocketConnection) => {
++          try {
++            HeadlessControlServer.handleConnection(context, conn);
++          } catch (e) {
++            console.error(`[HeadlessCtrl] setup err ${JSON.stringify(e)}`);
++          }
++        });
++      }).catch((e: BusinessError) => {
++        try { srv.close().catch(() => {}); } catch {}
++        HeadlessControlServer.tryListen(context, port + 1);
++      });
++    } catch {
++      HeadlessControlServer.tryListen(context, port + 1);
++    }
++  }
++
++  private static handleConnection(context: common.UIAbilityContext, conn: socket.TCPSocketConnection): void {
++    let buf = '';
++    let done = false;
++    const finish = (status: string, obj: Record<string, Object>): void => {
++      if (done) return;
++      done = true;
++      try {
++        const body = JSON.stringify(obj);
++        const len = buffer.from(body, 'utf-8').length;
++        const raw = `HTTP/1.1 ${status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${len}\r\nConnection: close\r\n\r\n${body}`;
++        const opt: socket.TCPSendOptions = { data: raw };
++        conn.send(opt).then(() => {
++          setTimeout(() => { conn.close().catch(() => {}); }, 50);
++        }).catch(() => {
++          conn.close().catch(() => {});
++        });
++      } catch {}
++    };
++
++    conn.on('message', (info: socket.SocketMessageInfo) => {
++      if (done) return;
++      try {
++        buf += buffer.from(info.message).toString('utf-8');
++        if (buf.length > 131072) {
++          finish('413 Payload Too Large', mkBody([['ok', false], ['error', 'request too large']]));
++          return;
++        }
++        const hdrEnd = buf.indexOf('\r\n\r\n');
++        if (hdrEnd < 0) return;
++        const headerPart = buf.substring(0, hdrEnd);
++        const lines = headerPart.split('\r\n');
++        const first = (lines[0] || '').split(' ');
++        const method = first[0] || '';
++        const path = (first[1] || '').split('?')[0];
++        let contentLength = 0;
++        for (const l of lines) {
++          if (l.toLowerCase().startsWith('content-length:')) contentLength = Number(l.substring(15).trim()) || 0;
++        }
++        const bodyBytes = buffer.from(buf.substring(hdrEnd + 4), 'utf-8').length;
++        if (bodyBytes < contentLength) return;
++
++        if (method === 'GET' && path === '/health') {
++          finish('200 OK', mkBody([
++            ['ok', true], ['service', 'chromium-pw-headless-ctrl'], ['version', 1],
++            ['maxSlots', MAX_SLOTS], ['slotPortBase', SLOT_PORT_BASE], ['bundle', context.applicationInfo.name],
++          ]));
++          return;
++        }
++
++        if (method === 'GET' && path === '/slots') {
++          const list: Array<Record<string, Object>> = [];
++          const regDir = context.filesDir + '/pw-hl-slots';
++          try {
++            if (fs.accessSync(regDir)) {
++              for (const fn of fs.listFileSync(regDir)) {
++                if (!fn.endsWith('.json')) continue;
++                try {
++                  const o = JSON.parse(fs.readTextSync(regDir + '/' + fn)) as Record<string, Object>;
++                  list.push(mkBody([
++                    ['slot', Number(o['slot'])], ['port', Number(o['port'])],
++                    ['pid', Number(o['pid'])], ['profileDir', String(o['profileDir'] ?? '')],
++                  ]));
++                } catch {}
++              }
++            }
++          } catch {}
++          const body: Record<string, Object> = mkBody([['ok', true]]);
++          body['slots'] = list;
++          finish('200 OK', body);
++          return;
++        }
++
++        if (method === 'POST' && path === '/stop') {
++          let parsed: Record<string, Object> = mkBody([]);
++          try { parsed = JSON.parse(buf.substring(hdrEnd + 4)) as Record<string, Object>; } catch {}
++          const slot = Number(parsed['slot'] ?? 0);
++          let flagOk = false;
++          try {
++            if (!fs.accessSync(PW_HEADLESS_PROFILE_ROOT)) fs.mkdirSync(PW_HEADLESS_PROFILE_ROOT, true);
++            const fp = `${PW_HEADLESS_PROFILE_ROOT}/exit-${slot}.flag`;
++            const f = fs.openSync(fp, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
++            fs.writeSync(f.fd, String(Date.now()));
++            fs.closeSync(f);
++            flagOk = true;
++          } catch {}
++          finish('200 OK', mkBody([['ok', flagOk]]));
++          return;
++        }
++
++        if (method === 'POST' && path === '/start') {
++          let parsed: Record<string, Object> = mkBody([]);
++          try { parsed = JSON.parse(buf.substring(hdrEnd + 4)) as Record<string, Object>; } catch {}
++          const slot = Number(parsed['slot'] ?? 0);
++          const port = SLOT_PORT_BASE + slot - 1;
++          if (!Number.isInteger(slot) || slot < 1 || slot > MAX_SLOTS) {
++            finish('400 Bad Request', mkBody([['ok', false], ['error', 'invalid slot']]));
++            return;
++          }
++
++          const profRaw = typeof parsed['profileDir'] === 'string' ? String(parsed['profileDir']) : '';
++          const profileDir = profRaw.startsWith(PW_HEADLESS_PROFILE_ROOT + '/') && profRaw.length < 300
++            ? profRaw : `${PW_HEADLESS_PROFILE_ROOT}/slot-${port}-${Date.now()}`;
++          const w = Number(parsed['width'] ?? 1280);
++          const h = Number(parsed['height'] ?? 800);
++          const params: Record<string, Object> = mkBody([]);
++          params['pwProfileDir'] = profileDir;
++          params['pwWidth'] = w;
++          params['pwHeight'] = h;
++          params['pwExtraArgs'] = sanitizeHeadlessExtraArgs(parsed['extraArgs']);
++          const want: Want = {
++            bundleName: context.applicationInfo.name,
++            moduleName: 'chromium',
++            abilityName: `HeadlessAbility${slot}`,
++            parameters: params,
++          };
++          context.startAbility(want).then(() => {
++            finish('200 OK', mkBody([['ok', true], ['slot', slot], ['port', port]]));
++          }).catch((err: BusinessError) => {
++            finish('500 Internal Server Error', mkBody([['ok', false], ['error', String(err.code) + ':' + err.message]]));
++          });
++          return;
++        }
++        finish('404 Not Found', mkBody([['ok', false], ['error', 'not found']]));
++      } catch {
++        finish('500 Internal Server Error', mkBody([['ok', false], ['error', 'handler error']]));
++      }
++    });
++    conn.on('close', () => { done = true; });
++    conn.on('error', () => { done = true; });
++  }
++}
+diff --git a/chromium/src/main/module.json5 b/chromium/src/main/module.json5
+index 2678900..ec0717b 100755
+--- a/chromium/src/main/module.json5
++++ b/chromium/src/main/module.json5
+@@ -14,6 +14,9 @@
+       {
+         "name": "ohos.permission.ACCESS_FIDO2_ONLINEAUTH"
+       },
++      {
++        "name": "ohos.permission.RUNNING_LOCK"
++      },
+       {
+         "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"
+       }
+@@ -137,7 +140,103 @@
+         "launchType": "specified",
+         "removeMissionAfterTerminate": true,
+         "exported": true,
+-       }
++       },
++      {
++        "name": "HeadlessAbility1",
++        "srcEntry": "./ets/entryability/HeadlessAbility1.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_1",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
++      {
++        "name": "HeadlessAbility2",
++        "srcEntry": "./ets/entryability/HeadlessAbility2.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_2",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
++      {
++        "name": "HeadlessAbility3",
++        "srcEntry": "./ets/entryability/HeadlessAbility3.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_3",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
++      {
++        "name": "HeadlessAbility4",
++        "srcEntry": "./ets/entryability/HeadlessAbility4.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_4",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
++      {
++        "name": "HeadlessAbility5",
++        "srcEntry": "./ets/entryability/HeadlessAbility5.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_5",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
++      {
++        "name": "HeadlessAbility6",
++        "srcEntry": "./ets/entryability/HeadlessAbility6.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_6",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
++      {
++        "name": "HeadlessAbility7",
++        "srcEntry": "./ets/entryability/HeadlessAbility7.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_7",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
++      {
++        "name": "HeadlessAbility8",
++        "srcEntry": "./ets/entryability/HeadlessAbility8.ets",
++        "description": "$string:EntryAbility_desc",
++        "startWindowIcon": "$media:app_icon",
++        "startWindowBackground": "$color:start_window_background",
++        "process": ":pw_hl_8",
++        "launchType": "specified",
++        "removeMissionAfterTerminate": true,
++        "exported": false,
++        "recoverable": false,
++      },
+     ],
+     "extensionAbilities": [
+       {
+diff --git a/chromium/src/main/resources/base/profile/main_pages.json b/chromium/src/main/resources/base/profile/main_pages.json
+index aa9240b..0ad0e59 100755
+--- a/chromium/src/main/resources/base/profile/main_pages.json
++++ b/chromium/src/main/resources/base/profile/main_pages.json
+@@ -5,6 +5,7 @@
+     "pages/EmbeddedWindow",
+     "pages/WindowNode",
+     "pages/NodeHandleWindow",
+-    "pages/NodeHandleSubWindow"
++    "pages/NodeHandleSubWindow",
++    "pages/HeadlessSurface"
+   ]
+ }
+diff --git a/web_engine/src/main/ets/adapter/AppWindowAdapter.ets b/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
+index d1aba53..7881ea4 100644
+--- a/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
++++ b/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
+@@ -47,6 +47,7 @@ import { NativeThemeAdapter } from './NativeThemeAdapter';
+ import { NodeHandleManager } from '../common/NodeHandleManager';
+ import { kTitleBarHeightVP } from '../common/Constants';
+ import CheckEmptyUtils from '../utils/CheckEmptyUtils';
++import { HeadlessRuntime } from '../utils/HeadlessRuntime';
+ 
+ const TAG: string = 'AppWindow';
+ 
+@@ -106,6 +107,10 @@ export class AppWindowAdapter extends BaseAdapter {
+ 
+   @LogMethod
+   createWindow(param: NewWindowParam) {
++    if (HeadlessRuntime.isHeadlessProcess) {
++      LogUtil.info(TAG, `[ohoswindow] headless slot: suppress native createWindow ${param.window_id}`);
++      return;
++    }
+     LogUtil.info(TAG, `[ohoswindow] in AppWindowAdapter createWindow, param is ${JSON.stringify(param)}`);
+     let abilityName: string = kAbilityMap.get(param.ability_type) ?? 'EntryAbility';
+     const want: Want = {
+diff --git a/web_engine/src/main/ets/utils/CmdArgsHelper.ets b/web_engine/src/main/ets/utils/CmdArgsHelper.ets
+index 4272aed..dac934c 100644
+--- a/web_engine/src/main/ets/utils/CmdArgsHelper.ets
++++ b/web_engine/src/main/ets/utils/CmdArgsHelper.ets
+@@ -105,6 +105,12 @@ export class CmdArgsHelper {
+     }
+   }
+ 
++  private static processExtraArgs: string[] = [];
++
++  public static setProcessExtraArgs(args: string[]): void {
++    CmdArgsHelper.processExtraArgs = args.slice();
++  }
++
+   public static buildArgs(startUri: string, userInputArgs?: string[], appId?: string): string[] {
+     // 添加默认参数
+     // Copy the defaults so each window gets an independent argument list.
+@@ -172,6 +178,45 @@ export class CmdArgsHelper {
+       }
+     }
+ 
++    if (CmdArgsHelper.processExtraArgs.length > 0) {
++      const combined = vec_args.concat(CmdArgsHelper.processExtraArgs);
++      const featureMerges: Map<string, string[]> = new Map();
++      for (const item of combined) {
++        if (!item.startsWith('--')) continue;
++        const eq = item.indexOf('=');
++        const name = eq > 0 ? item.slice(0, eq) : item;
++        if (name === '--enable-features' || name === '--disable-features') {
++          const val = eq > 0 ? item.slice(eq + 1) : '';
++          const list = featureMerges.get(name) ?? [];
++          for (const f of val.split(',')) {
++            const t = f.trim();
++            if (t && !list.includes(t)) list.push(t);
++          }
++          featureMerges.set(name, list);
++        }
++      }
++      const seen = new Set<string>();
++      const dedupedReversed: string[] = [];
++      for (let i = combined.length - 1; i >= 0; i--) {
++        const item = combined[i];
++        if (item.startsWith('--')) {
++          const eq = item.indexOf('=');
++          const name = eq > 0 ? item.slice(0, eq) : item;
++          if (seen.has(name)) {
++            continue;
++          }
++          seen.add(name);
++          const merged = featureMerges.get(name);
++          if (merged && merged.length > 0) {
++            dedupedReversed.push(`${name}=${merged.join(',')}`);
++            continue;
++          }
++        }
++        dedupedReversed.push(item);
++      }
++      vec_args = dedupedReversed.reverse();
++    }
++
+     return vec_args;
+   }
+ 
+diff --git a/mod/web_engine/src/main/ets/utils/HeadlessRuntime.ets b/mod/web_engine/src/main/ets/utils/HeadlessRuntime.ets
+new file mode 100644
+index 0000000..21e10cc
+--- /dev/null
++++ b/web_engine/src/main/ets/utils/HeadlessRuntime.ets
+@@ -0,0 +1,3 @@
++export class HeadlessRuntime {
++  static isHeadlessProcess: boolean = false;
++}
