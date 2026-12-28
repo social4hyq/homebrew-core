@@ -1,0 +1,160 @@
+--- a/src/open.rs
++++ b/src/open.rs
+@@ -6,7 +6,50 @@
+ 
+ use std::{ffi::OsStr, path::Path};
+ 
++#[cfg(target_env = "ohos")]
++unsafe extern "C" {
++    fn openidea_ohos_bridge_call(
++        method: *const u8,
++        method_len: usize,
++        payload: *const u8,
++        payload_len: usize,
++        out: *mut u8,
++        out_cap: usize,
++    ) -> usize;
++}
++
++#[cfg(target_env = "ohos")]
++fn open_via_ohos(target: &str, with: Option<&str>) -> crate::Result<()> {
++    let kind = if target.contains("://") || target.starts_with("mailto:") { "url" } else { "file" };
++    let payload = serde_json::json!({ "target": target, "withProgram": with, "kind": kind }).to_string();
++    let method = b"ohosOpenExternal";
++    let mut buf = vec![0u8; 8192];
++    let n = unsafe {
++        openidea_ohos_bridge_call(
++            method.as_ptr(),
++            method.len(),
++            payload.as_ptr(),
++            payload.len(),
++            buf.as_mut_ptr(),
++            buf.len(),
++        )
++    };
++    if n == usize::MAX || n > buf.len() {
++        return Err(crate::Error::Io(std::io::Error::other("OHOS open bridge failed")));
++    }
++    let text = String::from_utf8_lossy(&buf[..n]).into_owned();
++    if let Some(err) = text.strip_prefix("ERR:") {
++        return Err(crate::Error::Io(std::io::Error::other(err.to_string())));
++    }
++    Ok(())
++}
++
+ pub(crate) fn open<P: AsRef<OsStr>, S: AsRef<str>>(path: P, with: Option<S>) -> crate::Result<()> {
++    #[cfg(target_env = "ohos")]
++    {
++        open_via_ohos(&path.as_ref().to_string_lossy(), with.as_ref().map(|w| w.as_ref()))
++    }
++    #[cfg(not(target_env = "ohos"))]
+     match with {
+         Some(program) => ::open::with_detached(path, program.as_ref()),
+         None => ::open::that_detached(path),
+--- a/src/reveal_item_in_dir.rs
++++ b/src/reveal_item_in_dir.rs
+@@ -4,6 +4,46 @@
+ 
+ use std::path::{Path, PathBuf};
+ 
++#[cfg(target_env = "ohos")]
++unsafe extern "C" {
++    fn openidea_ohos_bridge_call(
++        method: *const u8,
++        method_len: usize,
++        payload: *const u8,
++        payload_len: usize,
++        out: *mut u8,
++        out_cap: usize,
++    ) -> usize;
++}
++
++#[cfg(target_env = "ohos")]
++fn reveal_ohos(paths: &[PathBuf]) -> crate::Result<()> {
++    for path in paths {
++        let target = path.to_string_lossy();
++        let payload = serde_json::json!({ "target": target, "kind": "reveal" }).to_string();
++        let method = b"ohosOpenExternal";
++        let mut buf = vec![0u8; 8192];
++        let n = unsafe {
++            openidea_ohos_bridge_call(
++                method.as_ptr(),
++                method.len(),
++                payload.as_ptr(),
++                payload.len(),
++                buf.as_mut_ptr(),
++                buf.len(),
++            )
++        };
++        if n == usize::MAX || n > buf.len() {
++            return Err(crate::Error::Io(std::io::Error::other("OHOS reveal bridge failed")));
++        }
++        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
++        if let Some(err) = text.strip_prefix("ERR:") {
++            return Err(crate::Error::Io(std::io::Error::other(err.to_string())));
++        }
++    }
++    Ok(())
++}
++
+ /// Reveal a path in the system's default explorer.
+ ///
+ /// ## Platform-specific:
+@@ -12,7 +52,10 @@
+ pub fn reveal_item_in_dir<P: AsRef<Path>>(path: P) -> crate::Result<()> {
+     let _path = canonicalize(path.as_ref())?;
+ 
+-    #[cfg(any(
++    #[cfg(target_env = "ohos")]
++    return reveal_ohos(&[_path]);
++
++    #[cfg(all(not(target_env = "ohos"), any(
+         windows,
+         target_os = "macos",
+         target_os = "linux",
+@@ -20,7 +63,7 @@
+         target_os = "freebsd",
+         target_os = "netbsd",
+         target_os = "openbsd"
+-    ))]
++    )))]
+     return imp::reveal_items_in_dir(&[_path]);
+ 
+     #[cfg(not(any(
+@@ -52,7 +95,10 @@
+         canonicalized.push(path);
+     }
+ 
+-    #[cfg(any(
++    #[cfg(target_env = "ohos")]
++    return reveal_ohos(&canonicalized);
++
++    #[cfg(all(not(target_env = "ohos"), any(
+         windows,
+         target_os = "macos",
+         target_os = "linux",
+@@ -60,7 +106,7 @@
+         target_os = "freebsd",
+         target_os = "netbsd",
+         target_os = "openbsd"
+-    ))]
++    )))]
+     return imp::reveal_items_in_dir(&canonicalized);
+ 
+     #[cfg(not(any(
+@@ -200,13 +246,13 @@
+     }
+ }
+ 
+-#[cfg(any(
++#[cfg(all(not(target_env = "ohos"), any(
+     target_os = "linux",
+     target_os = "dragonfly",
+     target_os = "freebsd",
+     target_os = "netbsd",
+     target_os = "openbsd"
+-))]
++)))]
+ mod imp {
+     use super::*;
+     use std::collections::HashMap;

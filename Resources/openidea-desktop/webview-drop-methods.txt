@@ -1,0 +1,14 @@
+.javaScriptOnDocumentStart(data?.initializationScripts)
+      .onDragEnter((event: DragEvent) => {
+        recordWebviewDrag('enter', data.webTag ?? '', event);
+      })
+      .onDragMove((event: DragEvent) => {
+        recordWebviewDrag('over', data.webTag ?? '', event);
+      })
+      .onDragLeave((_event: DragEvent) => {
+        recordWebviewDragNoData('leave', data.webTag ?? '');
+      })
+      .onDrop((event: DragEvent) => {
+        event.setResult(DragResult.DRAG_SUCCESSFUL);
+        recordWebviewDrag('drop', data.webTag ?? '', event);
+      })

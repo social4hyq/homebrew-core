@@ -1,13 +1,18 @@
 import common from '@ohos.app.ability.common';
+import { Want, wantConstant } from '@kit.AbilityKit';
+import { asset } from '@kit.AssetStoreKit';
+import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
 import process from '@ohos.process';
 import window from '@ohos.window';
 import pasteboard from '@ohos.pasteboard';
 import image from '@ohos.multimedia.image';
 import util from '@ohos.util';
+import fs from '@ohos.file.fs';
 import notificationManager from '@ohos.notificationManager';
 import { picker, fileUri, fileShare } from '@kit.CoreFileKit';
 import { NodeContent, promptAction } from '@kit.ArkUI';
+import dragController from '@ohos.arkui.dragController';
 import {
   EmbeddedWebviewManager,
   RustWebviewNodeController,
@@ -74,6 +79,11 @@ interface BridgeHelper {
   ohosClipboardReadFiles: () => Promise<string>;
   ohosClipboardHasFiles: () => Promise<string>;
   ohosNotify: (json: string) => Promise<string>;
+  ohosOpenExternal: (json: string) => string;
+  ohosAsset: (json: string) => string;
+  ohosStartDragOut: (json: string) => string;
+  ohosTakeDragOutResults: () => string;
+  ohosTakePendingDrops: () => Promise<string>;
 }
 
 interface PickFilterInput {
@@ -125,6 +135,177 @@ interface WindowStateResult {
   status: number;
   layoutFullScreen: boolean;
   isFullScreen: boolean;
+}
+
+interface OpenExternalPayload {
+  target?: string;
+  withProgram?: string | null;
+  kind?: string;
+}
+
+interface AssetOpPayload {
+  op?: string;
+  alias?: string;
+  b64?: string;
+}
+
+interface DragOutPayload {
+  id?: number;
+  paths?: string[];
+}
+
+function assetErrCode(e: Object): number {
+  const rec = e as Record<string, Object>;
+  return Number(rec['code'] ?? 0);
+}
+
+function toLocalFileUri(p: string): string {
+  if (p.startsWith('file://')) {
+    return p;
+  }
+  try {
+    const u = fileUri.getUriFromPath(p);
+    if (u && u.length > 0) {
+      return u;
+    }
+  } catch (_) {
+  }
+  if (p.startsWith('/')) {
+    const existing = toPickerDefaultUri(p);
+    if (existing !== undefined) {
+      return existing;
+    }
+  }
+  return p;
+}
+
+function makeDragPreviewPixelMap(): image.PixelMap {
+  const w = 120;
+  const h = 48;
+  const buf = new ArrayBuffer(w * h * 4);
+  const px = new Uint8Array(buf);
+  const r = 12;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let inside = true;
+      const cx = x < r ? r - 1 - x : (x >= w - r ? x - (w - r) : 0);
+      const cy = y < r ? r - 1 - y : (y >= h - r ? y - (h - r) : 0);
+      if (cx > 0 && cy > 0 && cx * cx + cy * cy > r * r) {
+        inside = false;
+      }
+      const o = (y * w + x) * 4;
+      if (inside) {
+        px[o] = 0x2d;
+        px[o + 1] = 0x62;
+        px[o + 2] = 0xd9;
+        px[o + 3] = 0xff;
+      }
+    }
+  }
+  for (let y = 12; y < 36; y++) {
+    for (let x = 47; x < 73; x++) {
+      if (x === 47 || x === 72 || y === 12 || y === 35 || y === 19 || y === 24 || y === 29) {
+        if (x >= 50 && x <= 69 || y <= 12 || y >= 35 || x === 47 || x === 72) {
+          const o = (y * w + x) * 4;
+          px[o] = 0xff;
+          px[o + 1] = 0xff;
+          px[o + 2] = 0xff;
+          px[o + 3] = 0xff;
+        }
+      }
+    }
+  }
+  return image.createPixelMapSync(buf, {
+    size: { width: w, height: h },
+    pixelFormat: image.PixelMapFormat.RGBA_8888,
+    alphaType: image.AlphaType.PREMUL,
+    editable: false,
+  });
+}
+
+interface StagedOpenEntry {
+  original: string;
+  staged: string;
+  mtimeNs: number;
+  size: number;
+  addedAt: number;
+}
+
+const stagedOpenMap = new Map<string, StagedOpenEntry>();
+let stagedSyncTimerStarted = false;
+const activeDragActions: dragController.DragAction[] = [];
+
+function ensureStagedSyncTimer(): void {
+  if (stagedSyncTimerStarted) {
+    return;
+  }
+  stagedSyncTimerStarted = true;
+  setInterval(() => {
+    const now = Date.now();
+    const stale: string[] = [];
+    stagedOpenMap.forEach((entry: StagedOpenEntry, key: string) => {
+      if (now - entry.addedAt > 30 * 60 * 1000) {
+        stale.push(key);
+        return;
+      }
+      try {
+        const st = fs.statSync(entry.staged);
+        if (Number(st.mtimeNs ?? 0) !== entry.mtimeNs || st.size !== entry.size) {
+          fs.copyFileSync(entry.staged, entry.original, 0);
+          const after = fs.statSync(entry.staged);
+          entry.mtimeNs = Number(after.mtimeNs ?? 0);
+          entry.size = after.size;
+          console.info('OpenIdeaBridge synced external edits back: ' + entry.original);
+        }
+      } catch (_) {
+      }
+    });
+    for (const k of stale) {
+      const item = stagedOpenMap.get(k);
+      stagedOpenMap.delete(k);
+      if (item) {
+        try {
+          fs.unlinkSync(item.staged);
+        } catch (_) {
+        }
+      }
+    }
+  }, 1500);
+}
+
+function stageFileForSystemOpen(localPath: string, context: common.UIAbilityContext): string {
+  try {
+    const dir = context.filesDir + '/external-open';
+    try {
+      fs.mkdirSync(dir, true);
+    } catch (_) {
+    }
+    const base = localPath.substring(localPath.lastIndexOf('/') + 1);
+    const subDir = dir + '/s' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    fs.mkdirSync(subDir, true);
+    const stagedPath = subDir + '/' + base;
+    fs.copyFileSync(localPath, stagedPath, 0);
+    const st = fs.statSync(stagedPath);
+    const u = fileUri.getUriFromPath(stagedPath);
+    console.info('OpenIdeaBridge staged external file uri=' + u);
+    if (u && u.length > 0) {
+      if (stagedOpenMap.size > 64) {
+        const oldest = Array.from(stagedOpenMap.keys())[0];
+        stagedOpenMap.delete(oldest);
+      }
+      stagedOpenMap.set(u, { original: localPath, staged: stagedPath, mtimeNs: Number(st.mtimeNs ?? 0), size: st.size, addedAt: Date.now() });
+      ensureStagedSyncTimer();
+      return u;
+    }
+  } catch (e) {
+    console.error('OpenIdeaBridge stage external file failed: ' + JSON.stringify(e));
+  }
+  return toLocalFileUri(localPath);
+}
+
+function pushJsonQueue(key: string, item: string): void {
+  const cur: string[] = AppStorage.get<string[]>(key) ?? [];
+  AppStorage.setOrCreate(key, [...cur, item]);
 }
 
 function bridgeErr(e: Object): string {
@@ -466,6 +647,210 @@ function buildHelper(
       const cur: string[] = AppStorage.get<string[]>('openideaPendingUris') ?? [];
       AppStorage.setOrCreate('openideaPendingUris', []);
       return JSON.stringify(cur);
+    },
+    ohosOpenExternal: (json: string): string => {
+      try {
+        const p = JSON.parse(json) as OpenExternalPayload;
+        const target = p.target ?? '';
+        if (target.length === 0) {
+          return 'ERR:empty target';
+        }
+        const isUrl = (p.kind ?? '') === 'url' || target.startsWith('http://') || target.startsWith('https://') ||
+          target.startsWith('mailto:') || target.startsWith('tel:');
+        const isReveal = (p.kind ?? '') === 'reveal';
+        let uri = target;
+        if (!isUrl && !isReveal) {
+          uri = stageFileForSystemOpen(target, context);
+        }
+        const want: Want = {
+          action: 'ohos.want.action.viewData',
+          uri: uri,
+          flags: isUrl
+            ? wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
+            : (wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION | wantConstant.Flags.FLAG_AUTH_WRITE_URI_PERMISSION),
+        };
+        if (isReveal) {
+          let dir = target;
+          if (!dir.endsWith('/')) {
+            const idx = dir.lastIndexOf('/');
+            dir = idx > 0 ? dir.substring(0, idx) : '/';
+          }
+          uri = 'filemanager://openDirectory';
+          want.uri = uri;
+          want.bundleName = 'com.huawei.hmos.filemanager';
+          want.parameters = { fileUri: toLocalFileUri(dir) };
+        } else if (!isUrl) {
+          const seg = target.split('/').pop() ?? '';
+          const dot = seg.lastIndexOf('.');
+          const ext = dot > 0 && dot < seg.length - 1 ? seg.substring(dot + 1).toLowerCase() : '';
+          if (ext.length > 0) {
+            try {
+              want.type = uniformTypeDescriptor.getUniformDataTypeByFilenameExtension(ext);
+            } catch (_) {
+            }
+          }
+          if (['md', 'markdown'].indexOf(ext) >= 0) {
+            want.type = 'text/markdown';
+          }
+        }
+        console.info('OpenIdeaBridge openExternal want action=' + (want.action ?? '') + ' uri=' + (want.uri ?? '') + ' type=' + (want.type ?? '') + ' flags=' + String(want.flags ?? 0));
+        const prog = p.withProgram;
+        if (prog && prog.indexOf('/') < 0 && prog.indexOf('.') > 0) {
+          want.bundleName = prog;
+        }
+        context.startAbility(want).catch((e: Object) => {
+          console.error('OpenIdeaBridge startAbility failed uri=' + uri + ' err=' + bridgeErr(e));
+        });
+        return 'ok';
+      } catch (e) {
+        return 'ERR:' + bridgeErr(e as Object);
+      }
+    },
+    ohosAsset: (json: string): string => {
+      try {
+        const p = JSON.parse(json) as AssetOpPayload;
+        const op = p.op ?? '';
+        const aliasStr = p.alias ?? '';
+        if (aliasStr.length === 0) {
+          return 'ERR:empty asset alias';
+        }
+        const aliasBytes = new util.TextEncoder().encodeInto(aliasStr);
+        const q = new Map<asset.Tag, asset.Value>();
+        q.set(asset.Tag.ALIAS, aliasBytes);
+        if (op === 'set') {
+          const valueBytes = new util.Base64Helper().decodeSync(p.b64 ?? '');
+          const copy = new Uint8Array(valueBytes.length);
+          copy.set(valueBytes);
+          const m = new Map<asset.Tag, asset.Value>();
+          m.set(asset.Tag.ALIAS, aliasBytes);
+          m.set(asset.Tag.SECRET, copy);
+          m.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_UNLOCKED);
+          m.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
+          m.set(asset.Tag.DATA_LABEL_NORMAL_1, new util.TextEncoder().encodeInto('openidea.secret'));
+          asset.addSync(m);
+          return 'ok';
+        }
+        if (op === 'get') {
+          q.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
+          let rows: Array<asset.AssetMap> = [];
+          try {
+            rows = asset.querySync(q);
+          } catch (e) {
+            if (assetErrCode(e as Object) === 24000002) {
+              return '{"found":false}';
+            }
+            throw e as Error;
+          }
+          if (rows.length === 0) {
+            return '{"found":false}';
+          }
+          const v = rows[0].get(asset.Tag.SECRET);
+          if (!(v instanceof Uint8Array)) {
+            return '{"found":false}';
+          }
+          const b64 = new util.Base64Helper().encodeToStringSync(v);
+          return '{"found":true,"b64":"' + b64 + '"}';
+        }
+        if (op === 'del') {
+          try {
+            asset.removeSync(q);
+          } catch (e) {
+            if (assetErrCode(e as Object) === 24000002) {
+              return 'ok';
+            }
+            throw e as Error;
+          }
+          return 'ok';
+        }
+        return 'ERR:unknown asset op';
+      } catch (e) {
+        return 'ERR:' + bridgeErr(e as Object);
+      }
+    },
+    ohosStartDragOut: (json: string): string => {
+      try {
+        const p = JSON.parse(json) as DragOutPayload;
+        const paths = p.paths ?? [];
+        const dragId = p.id ?? 0;
+        if (paths.length === 0) {
+          return 'ERR:empty drag paths';
+        }
+        const records: unifiedDataChannel.File[] = [];
+        const dragDir = context.filesDir + '/drag-out-files';
+        try {
+          fs.mkdirSync(dragDir, true);
+        } catch (_) {
+        }
+        const batchDir = dragDir + '/b' + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36);
+        try {
+          fs.mkdirSync(batchDir, true);
+        } catch (e) {
+          return 'ERR:create drag batch dir failed ' + bridgeErr(e as Object);
+        }
+        for (const path of paths) {
+          const base = path.substring(path.lastIndexOf('/') + 1);
+          const stagedPath = batchDir + '/' + base;
+          try {
+            fs.copyFileSync(path, stagedPath, 0);
+          } catch (e) {
+            return 'ERR:stage drag file failed ' + base + ': ' + bridgeErr(e as Object);
+          }
+          const f = new unifiedDataChannel.File();
+          f.uri = fileUri.getUriFromPath(stagedPath);
+          records.push(f);
+        }
+        console.info('OpenIdeaBridge dragOut staged ' + String(records.length) + ' files uri0=' + records[0].uri);
+        const ud = new unifiedDataChannel.UnifiedData(records[0]);
+        for (const f of records.slice(1)) {
+          ud.addRecord(f);
+        }
+        const preview: DragItemInfo = { pixelMap: makeDragPreviewPixelMap() };
+        const win = context.windowStage.getMainWindowSync();
+        const dc = win.getUIContext().getDragController();
+        const da = dc.createDragAction([preview], { pointerId: 0, data: ud });
+        activeDragActions.push(da);
+        let finished = false;
+        const finish = (dropped: boolean): void => {
+          if (finished) {
+            return;
+          }
+          finished = true;
+          const idx = activeDragActions.indexOf(da);
+          if (idx >= 0) {
+            activeDragActions.splice(idx, 1);
+          }
+          try {
+            da.off('statusChange');
+          } catch (_) {
+          }
+          pushJsonQueue('openideaDragOutResults', '{"id":' + String(dragId) + ',"dropped":' + (dropped ? 'true' : 'false') + '}');
+        };
+        da.on('statusChange', (info: dragController.DragAndDropInfo) => {
+          console.info('OpenIdeaBridge dragAction status=' + String(info.status));
+          if (Number(info.status) === 1) {
+            const code = Number(info.event.getResult());
+            console.info('OpenIdeaBridge dragAction end result=' + String(code));
+            finish(code === 0);
+          }
+        });
+        da.startDrag().catch((e: Object) => {
+          console.error('OpenIdeaBridge startDrag error: ' + bridgeErr(e as Object));
+          finish(false);
+        });
+        return 'ok';
+      } catch (e) {
+        return 'ERR:' + bridgeErr(e as Object);
+      }
+    },
+    ohosTakeDragOutResults: (): string => {
+      const cur: string[] = AppStorage.get<string[]>('openideaDragOutResults') ?? [];
+      AppStorage.setOrCreate('openideaDragOutResults', []);
+      return '[' + cur.join(',') + ']';
+    },
+    ohosTakePendingDrops: async (): Promise<string> => {
+      const cur: string[] = AppStorage.get<string[]>('openideaPendingDrops') ?? [];
+      AppStorage.setOrCreate('openideaPendingDrops', []);
+      return '[' + cur.join(',') + ']';
     },
     ohosClipboardWriteImage: async (json: string): Promise<string> => {
       try {

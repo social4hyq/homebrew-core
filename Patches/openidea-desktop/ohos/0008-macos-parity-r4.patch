@@ -1,0 +1,810 @@
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -326,6 +326,8 @@
+         }
+         #[cfg(not(target_env = "ohos"))]
+         app.on_menu_event(on_menu_event);
++        #[cfg(target_env = "ohos")]
++        ohos_bridge::init_early(app.handle());
+         windows::create_main_window(app.handle())?;
+         windows::ready_for_cli(app.handle());
+         #[cfg(target_env = "ohos")]
+--- a/src-tauri/src/ohos_bridge.rs
++++ b/src-tauri/src/ohos_bridge.rs
+@@ -1,9 +1,14 @@
+ use std::path::PathBuf;
++use std::sync::OnceLock;
+ use std::time::Duration;
+ 
+ use ide_core::{IdeError, IdeResult};
+ use percent_encoding::percent_decode_str;
+-use tauri::AppHandle;
++use serde::Deserialize;
++use tauri::{AppHandle, Emitter, Manager};
++
++static OHOS_APP: OnceLock<AppHandle> = OnceLock::new();
++static MAIN_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
+ 
+ pub async fn call_helper(
+     app: &AppHandle,
+@@ -51,6 +56,133 @@
+     Ok(PathBuf::from(decoded.as_ref()))
+ }
+ 
++pub fn init_early(app: &AppHandle) {
++    let _ = OHOS_APP.set(app.clone());
++    let _ = MAIN_THREAD.set(std::thread::current().id());
++    ide_ssh::ohos_store::install();
++    start_drop_bridge(app.clone());
++}
++
++pub fn call_helper_sync(method: &str, payload: Option<String>, timeout_secs: u64) -> Result<String, String> {
++    if MAIN_THREAD.get() == Some(&std::thread::current().id()) {
++        return run_sync_on_main(method, payload.as_deref());
++    }
++    let app = OHOS_APP.get().cloned().ok_or_else(|| "OHOS app handle not initialized".to_string())?;
++    let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
++    let owned_method = method.to_string();
++    app.run_on_main_thread(move || {
++        let result = run_sync_on_main(&owned_method, payload.as_deref());
++        let _ = tx.send(result);
++    })
++    .map_err(|e| format!("dispatch sync helper {method} failed: {e}"))?;
++    rx.recv_timeout(Duration::from_secs(timeout_secs))
++        .map_err(|e| format!("sync helper {method} timed out or failed: {e}"))?
++}
++
++fn run_sync_on_main(method: &str, payload: Option<&str>) -> Result<String, String> {
++    let raw = openharmony_ability::call_helper_sync_string(method, payload)
++        .map_err(|e| format!("helper {method} napi call failed: {e}"))?;
++    if let Some(err) = raw.strip_prefix("ERR:") {
++        return Err(err.to_string());
++    }
++    Ok(raw)
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn openidea_ohos_bridge_call(
++    method_ptr: *const u8,
++    method_len: usize,
++    payload_ptr: *const u8,
++    payload_len: usize,
++    out: *mut u8,
++    out_cap: usize,
++) -> usize {
++    let result = (|| {
++        if method_ptr.is_null() || (payload_ptr.is_null() && payload_len > 0) || (out.is_null() && out_cap > 0) {
++            return Err("null pointer in bridge call".to_string());
++        }
++        let method_bytes = unsafe { std::slice::from_raw_parts(method_ptr, method_len) };
++        let payload_bytes = unsafe { std::slice::from_raw_parts(payload_ptr, payload_len) };
++        let method_str = std::str::from_utf8(method_bytes).map_err(|e| e.to_string())?;
++        let payload_str = std::str::from_utf8(payload_bytes).map_err(|e| e.to_string())?;
++        let owned_payload = if payload_str.is_empty() { None } else { Some(payload_str.to_string()) };
++        call_helper_sync(method_str, owned_payload, 60)
++    })();
++    let text = match result {
++        Ok(v) => v,
++        Err(e) => format!("ERR:{e}"),
++    };
++    let bytes = text.as_bytes();
++    if bytes.len() > out_cap || (out.is_null() && !bytes.is_empty()) {
++        return usize::MAX;
++    }
++    if !bytes.is_empty() {
++        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
++    }
++    bytes.len()
++}
++
++#[derive(Deserialize)]
++struct NativeDropItem {
++    kind: String,
++    tag: String,
++    uris: Vec<String>,
++    x: f64,
++    y: f64,
++}
++
++fn drop_item_to_local_path(uri: &str) -> Option<PathBuf> {
++    if uri.starts_with('/') {
++        return Some(PathBuf::from(uri));
++    }
++    if let Ok(p) = uri_to_local_path(uri) {
++        return Some(p);
++    }
++    uri.strip_prefix("file://").map(PathBuf::from)
++}
++
++fn start_drop_bridge(app: tauri::AppHandle) {
++    tauri::async_runtime::spawn(async move {
++        let mut interval = tokio::time::interval(Duration::from_millis(120));
++        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
++        loop {
++            interval.tick().await;
++            let Ok(raw) = call_helper(&app, "ohosTakePendingDrops", None, 5).await else {
++                continue;
++            };
++            let Ok(items) = serde_json::from_str::<Vec<NativeDropItem>>(&raw) else {
++                continue;
++            };
++            for item in items {
++                let ev_name = match item.kind.as_str() {
++                    "enter" => "tauri://drag-enter",
++                    "over" => "tauri://drag-over",
++                    "drop" => "tauri://drag-drop",
++                    "leave" => "tauri://drag-leave",
++                    _ => continue,
++                };
++                let scale = app
++                    .get_webview_window(&item.tag)
++                    .and_then(|w| w.scale_factor().ok())
++                    .unwrap_or(1.0);
++                let pos = serde_json::json!({ "x": item.x * scale, "y": item.y * scale });
++                let payload = if item.kind == "leave" {
++                    serde_json::json!({ "position": pos })
++                } else {
++                    let paths: Vec<String> = item
++                        .uris
++                        .iter()
++                        .filter_map(|u| drop_item_to_local_path(u))
++                        .map(|p| p.to_string_lossy().into_owned())
++                        .collect();
++                    serde_json::json!({ "paths": paths, "position": pos })
++                };
++                let _ = app.emit_to(tauri::EventTarget::labeled(&item.tag), ev_name, payload);
++            }
++        }
++    });
++}
++
+ #[cfg(target_env = "ohos")]
+ pub fn start_want_open_bridge(app: tauri::AppHandle) {
+     tauri::async_runtime::spawn(async move {
+--- a/crates/ide-ssh/src/lib.rs
++++ b/crates/ide-ssh/src/lib.rs
+@@ -8,6 +8,8 @@
+ pub mod ftp;
+ pub mod git_creds;
+ pub mod manager;
++#[cfg(target_env = "ohos")]
++pub mod ohos_store;
+ pub mod secrets;
+ pub mod session;
+ pub mod sftp;
+--- a/crates/ide-tools/src/lib.rs
++++ b/crates/ide-tools/src/lib.rs
+@@ -837,7 +837,25 @@
+         {
+             return Some(why);
+         }
+-        self.method_missing(self.install_method(spec))
++        #[cfg(target_env = "ohos")]
++        if spec.name == "marksman" && self.which("marksman").is_none() {
++            return Some(
++                "marksman upstream only publishes glibc-linked Linux binaries, which cannot run on OpenHarmony (musl), and Harmonybrew has no marksman formula yet. Set a custom executable path in Settings if you have a native build."
++                    .to_string(),
++            );
++        }
++        #[cfg(target_env = "ohos")]
++        let skip_release_missing = matches!(self.install_method(spec), Method::Release { .. })
++            && ohos_brew_formula(spec.name).is_some()
++            && self.which("brew").is_some();
++        #[cfg(not(target_env = "ohos"))]
++        let skip_release_missing = false;
++        let install_missing = if skip_release_missing {
++            None
++        } else {
++            self.method_missing(self.install_method(spec))
++        };
++        install_missing
+             .or_else(|| spec.needs.iter().find(|(cmd, _)| self.which(cmd).is_none()).map(|(_, why)| why.to_string()))
+     }
+ 
+@@ -1030,6 +1048,8 @@
+         }
+         let main = spec.commands[0];
+         let managed = managed_bin_dir(&self.root, spec, self.platform).and_then(|d| self.exe_in(&d, main));
++        #[cfg(target_env = "ohos")]
++        let managed = managed.filter(|p| !elf_needs_glibc_loader(p));
+         if let Some(path) = managed {
+             let version = match spec.method {
+                 Method::Npm { packages } => self.npm_package_version(npm_name(packages[0])),
+@@ -1253,10 +1273,23 @@
+                 Method::PipTarget { package, module } => {
+                     self.install_pip_target(spec, package, module, cancel, emit)?
+                 }
+-                Method::Release { source, assets, locate } => match &downloaded {
+-                    Some(update) => self.install_downloaded_release(spec, update, locate, cancel, emit)?,
+-                    None => self.install_release(spec, source, assets, locate, cancel, emit)?,
+-                },
++                Method::Release { source, assets, locate } => {
++                    let ohos_brew = if cfg!(target_env = "ohos") { ohos_brew_formula(spec.name) } else { None }
++                        .and_then(|formula| self.which("brew").map(|brew| (formula, brew)));
++                    if let Some((formula, brew)) = ohos_brew {
++                        emit(InstallEvent::Line {
++                            text: format!("Running brew install {formula} (native OpenHarmony package)…"),
++                        });
++                        let mut c = self.command(&brew);
++                        c.args(["install", formula]);
++                        run_streamed(c, cancel, emit)?;
++                    } else {
++                        match &downloaded {
++                            Some(update) => self.install_downloaded_release(spec, update, locate, cancel, emit)?,
++                            None => self.install_release(spec, source, assets, locate, cancel, emit)?,
++                        }
++                    }
++                }
+             }
+             // The IDE's own copy decides whether the new install is kept: `info` also reflects
+             // the path chosen in settings and copies on `PATH`.
+@@ -1918,6 +1951,13 @@
+             .collect();
+         let found = archive::locate(&pkg, &names)
+             .ok_or_else(|| IdeError::new(ErrorKind::Io, format!("`{main}` was not found in {}", dl.name)))?;
++        #[cfg(target_env = "ohos")]
++        if elf_needs_glibc_loader(&found) {
++            return Err(IdeError::unavailable(format!(
++                "{} ({}) links against a glibc loader that does not exist on OpenHarmony (musl); install it from Harmonybrew or use a musl build instead",
++                spec.display, dl.name
++            )));
++        }
+         let rel = found.strip_prefix(&pkg).expect("inside pkg").to_path_buf();
+         let final_dir = self.root.join(spec.name);
+         // Downloads made by the IDE itself are not quarantined, but archives may carry the flag.
+@@ -2344,3 +2384,57 @@
+ 
+ #[cfg(test)]
+ mod tests;
++
++
++fn ohos_brew_formula(tool_name: &str) -> Option<&'static str> {
++    match tool_name {
++        "clangd" => Some("llvm"),
++        "taplo" => Some("taplo"),
++        _ => None,
++    }
++}
++
++#[cfg(target_env = "ohos")]
++fn elf_needs_glibc_loader(path: &std::path::Path) -> bool {
++    use std::io::Read;
++    let Ok(mut f) = std::fs::File::open(path) else {
++        return false;
++    };
++    let mut buf = Vec::new();
++    if f.by_ref().take(262144).read_to_end(&mut buf).is_err() || buf.len() < 64 {
++        return false;
++    }
++    if &buf[0..4] != b"\x7fELF" || buf[4] != 2 || buf[5] != 1 {
++        return false;
++    }
++    let u16_at = |off: usize| u16::from_le_bytes([buf[off], buf[off + 1]]) as usize;
++    let u32_at = |off: usize| u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
++    let u64_at = |off: usize| u64::from_le_bytes(buf[off..off + 8].try_into().unwrap());
++    let phoff = u64_at(32) as usize;
++    let phentsize = u16_at(54);
++    let phnum = u16_at(56);
++    if phentsize < 56 {
++        return false;
++    }
++    for i in 0..phnum {
++        let base = phoff + i * phentsize;
++        if base + 56 > buf.len() {
++            break;
++        }
++        if u32_at(base) != 3 {
++            continue;
++        }
++        let p_offset = u64_at(base + 8) as usize;
++        let p_filesz = u64_at(base + 32) as usize;
++        if p_offset >= buf.len() {
++            return false;
++        }
++        let end = (p_offset + p_filesz).min(buf.len());
++        let interp = String::from_utf8_lossy(&buf[p_offset..end]).trim_end_matches('\0').to_string();
++        if interp.contains("ld-musl") {
++            return false;
++        }
++        return !std::path::Path::new(&interp).exists();
++    }
++    false
++}
+--- a/crates/ide-tools/src/platform.rs
++++ b/crates/ide-tools/src/platform.rs
+@@ -70,6 +70,25 @@
+             .filter(|r| r.os == platform.os && r.arch.is_none_or(|a| a == arch))
+             .find_map(|r| names.iter().copied().find(|n| glob_match(r.pattern, n)))
+     };
++    #[cfg(target_env = "ohos")]
++    if platform.os == Os::Linux {
++        let musl_pats: &[&str] = if platform.arch == Arch::Arm64 {
++            &["*musl*aarch64*", "*musl*arm64*", "*aarch64*musl*", "*arm64*musl*"]
++        } else {
++            &["*musl*x86_64*", "*musl*x64*", "*x86_64*musl*", "*x64*musl*"]
++        };
++        for pat in musl_pats {
++            if let Some(n) = names.iter().copied().find(|n| {
++                glob_match(pat, n)
++                    && !n.ends_with(".sha256")
++                    && !n.ends_with(".asc")
++                    && !n.ends_with(".sig")
++                    && !n.contains("checksum")
++            }) {
++                return Some(n);
++            }
++        }
++    }
+     pick(platform.arch).or_else(|| {
+         (matches!(platform.os, Os::Mac | Os::Windows) && platform.arch == Arch::Arm64)
+             .then(|| pick(Arch::X64))
+--- a/crates/ide-core/src/tool_path.rs
++++ b/crates/ide-core/src/tool_path.rs
+@@ -189,7 +189,21 @@
+                 out.push(d);
+             }
+         }
++        let opt = r.join(".harmonybrew/opt");
++        if let Ok(entries) = std::fs::read_dir(&opt) {
++            for entry in entries.flatten() {
++                let base = entry.path();
++                for sub in ["bin", "sbin", "libexec"] {
++                    let d = base.join(sub);
++                    if d.is_dir() && !out.contains(&d) {
++                        out.push(d);
++                    }
++                }
++            }
++        }
+     }
++    out.sort();
++    out.dedup();
+     out
+ }
+ 
+--- a/crates/ide-drag-out/src/lib.rs
++++ b/crates/ide-drag-out/src/lib.rs
+@@ -179,11 +179,105 @@
+     use super::Outcome;
+     use std::io;
+     use std::path::PathBuf;
++    use std::sync::atomic::{AtomicU64, Ordering};
++    use std::time::{Duration, Instant};
+ 
+-    pub fn pointer_over_other_window<W>(_window: &W) -> io::Result<bool> { Ok(false) }
++    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+ 
+-    pub fn start<W>(_window: &W, _paths: Vec<PathBuf>, _done: impl FnOnce(Outcome) + 'static) -> io::Result<()> {
+-        Err(io::Error::new(io::ErrorKind::Unsupported, "native file drag-out is not yet bridged on OpenHarmony"))
++    unsafe extern "C" {
++        fn openidea_ohos_bridge_call(
++            method: *const u8,
++            method_len: usize,
++            payload: *const u8,
++            payload_len: usize,
++            out: *mut u8,
++            out_cap: usize,
++        ) -> usize;
++    }
++
++    fn bridge(method: &str, payload: &str) -> Result<String, String> {
++        let mut buf = vec![0u8; 65536];
++        let n = unsafe {
++            openidea_ohos_bridge_call(
++                method.as_ptr(),
++                method.len(),
++                payload.as_ptr(),
++                payload.len(),
++                buf.as_mut_ptr(),
++                buf.len(),
++            )
++        };
++        if n == usize::MAX || n > buf.len() {
++            return Err("OHOS drag bridge failed".into());
++        }
++        let s = String::from_utf8_lossy(&buf[..n]).into_owned();
++        if let Some(err) = s.strip_prefix("ERR:") {
++            return Err(err.to_string());
++        }
++        Ok(s)
++    }
++
++    fn json_escape(s: &str) -> String {
++        let mut out = String::with_capacity(s.len() + 8);
++        for ch in s.chars() {
++            match ch {
++                '"' => out.push_str("\\\""),
++                '\\' => out.push_str("\\\\"),
++                '\n' => out.push_str("\\n"),
++                '\r' => out.push_str("\\r"),
++                '\t' => out.push_str("\\t"),
++                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
++                c => out.push(c),
++            }
++        }
++        out
++    }
++
++    fn parse_drag_result(raw: &str, want_id: u64) -> Option<bool> {
++        let needle = format!("\"id\":{want_id}");
++        let pos = raw.find(&needle)?;
++        let rest = &raw[pos..];
++        let end = rest.find('}').unwrap_or(rest.len());
++        let obj = &rest[..end];
++        if obj.contains("\"dropped\":true") {
++            Some(true)
++        } else if obj.contains("\"dropped\":false") {
++            Some(false)
++        } else {
++            None
++        }
++    }
++
++    pub fn pointer_over_other_window<W>(_window: &W) -> io::Result<bool> {
++        Ok(false)
++    }
++
++    pub fn start<W>(window: &W, paths: Vec<PathBuf>, done: impl FnOnce(Outcome) + Send + 'static) -> io::Result<()> {
++        let _ = window;
++        if paths.is_empty() {
++            return Err(io::Error::new(io::ErrorKind::InvalidInput, "no files to drag"));
++        }
++        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
++        let list = paths.iter().map(|p| format!("\"{}\"", json_escape(&p.to_string_lossy()))).collect::<Vec<_>>().join(",");
++        let payload = format!("{{\"id\":{id},\"paths\":[{list}]}}");
++        bridge("ohosStartDragOut", &payload).map_err(io::Error::other)?;
++        std::thread::Builder::new()
++            .name("ohos-drag-out".into())
++            .spawn(move || {
++                let deadline = Instant::now() + Duration::from_secs(600);
++                while Instant::now() < deadline {
++                    std::thread::sleep(Duration::from_millis(300));
++                    if let Ok(raw) = bridge("ohosTakeDragOutResults", "") {
++                        if let Some(dropped) = parse_drag_result(&raw, id) {
++                            done(if dropped { Outcome::Dropped } else { Outcome::Cancelled });
++                            return;
++                        }
++                    }
++                }
++                done(Outcome::Cancelled);
++            })
++            .map_err(io::Error::other)?;
++        Ok(())
+     }
+ }
+ 
+--- a/crates/ide-web/src/browsers.rs
++++ b/crates/ide-web/src/browsers.rs
+@@ -154,6 +154,23 @@
+ 
+ /// The known browsers installed on this machine, in a fixed order.
+ pub fn installed() -> Vec<Browser> {
++    #[cfg(target_env = "ohos")]
++    {
++        let mut out = vec![Browser {
++            id: "system".into(),
++            name: "System Browser".into(),
++            executable: None,
++        }];
++        out.extend(KNOWN.iter().filter_map(|k| {
++            let app = locate(k)?;
++            Some(Browser {
++                id: k.id.into(),
++                name: k.name.into(),
++                executable: executable(&app).map(|p| p.to_string_lossy().into_owned()),
++            })
++        }));
++        return out;
++    }
+     KNOWN
+         .iter()
+         .filter_map(|k| {
+@@ -167,30 +184,94 @@
+         .collect()
+ }
+ 
++#[cfg(target_env = "ohos")]
++unsafe extern "C" {
++    fn openidea_ohos_bridge_call(
++        method: *const u8,
++        method_len: usize,
++        payload: *const u8,
++        payload_len: usize,
++        out: *mut u8,
++        out_cap: usize,
++    ) -> usize;
++}
++
++#[cfg(target_env = "ohos")]
++fn open_url_ohos_want(url: &str) -> IdeResult<()> {
++    let mut escaped = String::new();
++    for ch in url.chars() {
++        match ch {
++            '"' => escaped.push_str("\\\""),
++            '\\' => escaped.push_str("\\\\"),
++            c if (c as u32) < 0x20 => escaped.push_str(&format!("\\u{:04x}", c as u32)),
++            c => escaped.push(c),
++        }
++    }
++    let payload = format!("{{\"target\":\"{escaped}\",\"kind\":\"url\"}}");
++    let method = b"ohosOpenExternal";
++    let mut buf = vec![0u8; 8192];
++    let n = unsafe {
++        openidea_ohos_bridge_call(
++            method.as_ptr(),
++            method.len(),
++            payload.as_ptr(),
++            payload.len(),
++            buf.as_mut_ptr(),
++            buf.len(),
++        )
++    };
++    if n == usize::MAX || n > buf.len() {
++        return Err(IdeError::unavailable("OHOS browser open bridge failed"));
++    }
++    let text = String::from_utf8_lossy(&buf[..n]).into_owned();
++    if let Some(err) = text.strip_prefix("ERR:") {
++        return Err(IdeError::unavailable(format!("cannot open the browser: {err}")));
++    }
++    Ok(())
++}
++
+ /// Opens `url` in browser `id`, or in the system default browser.
+ pub fn open(url: &str, id: Option<&str>) -> IdeResult<()> {
+     if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")) {
+         return Err(IdeError::invalid(format!("not a web URL: {url}")));
+     }
+-    let app = match id {
+-        None => None,
+-        Some(id) => {
+-            let known =
+-                KNOWN.iter().find(|k| k.id == id).ok_or_else(|| IdeError::invalid(format!("unknown browser: {id}")))?;
+-            Some(locate(known).ok_or_else(|| IdeError::unavailable(format!("{} is not installed", known.name)))?)
++    #[cfg(target_env = "ohos")]
++    {
++        if matches!(id, None | Some("system")) {
++            return open_url_ohos_want(url);
+         }
+-    };
+-    #[cfg(target_os = "linux")]
+-    let result = spawn_with_host_env(match &app {
+-        None => open::commands(url),
+-        Some(app) => vec![open::with_command(url, app.to_string_lossy())],
+-    });
+-    #[cfg(not(target_os = "linux"))]
+-    let result = match &app {
+-        None => open::that_detached(url),
+-        Some(app) => open::with_detached(url, app.to_string_lossy().as_ref()),
+-    };
+-    result.map_err(|e| IdeError::unavailable(format!("cannot open the browser: {e}")))
++        let known = KNOWN
++            .iter()
++            .find(|k| k.id == id.unwrap_or_default())
++            .ok_or_else(|| IdeError::invalid(format!("unknown browser: {}", id.unwrap_or_default())))?;
++        let app = locate(known).ok_or_else(|| IdeError::unavailable(format!("{} is not installed", known.name)))?;
++        return spawn_with_host_env(vec![open::with_command(url, app.to_string_lossy())])
++            .map_err(|e| IdeError::unavailable(format!("cannot open the browser: {e}")));
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        let app = match id {
++            None => None,
++            Some(id) => {
++                let known = KNOWN
++                    .iter()
++                    .find(|k| k.id == id)
++                    .ok_or_else(|| IdeError::invalid(format!("unknown browser: {id}")))?;
++                Some(locate(known).ok_or_else(|| IdeError::unavailable(format!("{} is not installed", known.name)))?)
++            }
++        };
++        #[cfg(target_os = "linux")]
++        let result = spawn_with_host_env(match &app {
++            None => open::commands(url),
++            Some(app) => vec![open::with_command(url, app.to_string_lossy())],
++        });
++        #[cfg(not(target_os = "linux"))]
++        let result = match &app {
++            None => open::that_detached(url),
++            Some(app) => open::with_detached(url, app.to_string_lossy().as_ref()),
++        };
++        result.map_err(|e| IdeError::unavailable(format!("cannot open the browser: {e}")))
++    }
+ }
+ 
+ /// Starts the first launcher that runs (`xdg-open`, `gio`, ...), with the host's environment
+--- /dev/null
++++ b/crates/ide-ssh/src/ohos_store.rs
+@@ -0,0 +1,193 @@
++use std::any::Any;
++use std::collections::HashMap;
++use std::sync::Arc;
++
++use keyring_core::api::{CredentialApi, CredentialStoreApi};
++use keyring_core::{CredentialStore, Entry, Error as StoreError, Result as StoreResult};
++
++unsafe extern "C" {
++    fn openidea_ohos_bridge_call(
++        method: *const u8,
++        method_len: usize,
++        payload: *const u8,
++        payload_len: usize,
++        out: *mut u8,
++        out_cap: usize,
++    ) -> usize;
++}
++
++fn bridge(method: &str, payload: &str) -> Result<String, String> {
++    let mut buf = vec![0u8; 262144];
++    let n = unsafe {
++        openidea_ohos_bridge_call(
++            method.as_ptr(),
++            method.len(),
++            payload.as_ptr(),
++            payload.len(),
++            buf.as_mut_ptr(),
++            buf.len(),
++        )
++    };
++    if n == usize::MAX || n > buf.len() {
++        return Err("OHOS bridge response buffer overflow".to_string());
++    }
++    buf.truncate(n);
++    let s = String::from_utf8(buf).map_err(|e| e.to_string())?;
++    if let Some(err) = s.strip_prefix("ERR:") {
++        return Err(err.to_string());
++    }
++    Ok(s)
++}
++
++fn b64_encode(data: &[u8]) -> String {
++    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
++    for chunk in data.chunks(3) {
++        let b0 = chunk[0] as u32;
++        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
++        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
++        let triple = (b0 << 16) | (b1 << 8) | b2;
++        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
++        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
++        if chunk.len() > 1 {
++            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
++        } else {
++            out.push('=');
++        }
++        if chunk.len() > 2 {
++            out.push(TABLE[(triple & 0x3f) as usize] as char);
++        } else {
++            out.push('=');
++        }
++    }
++    out
++}
++
++fn b64_decode(text: &str) -> Option<Vec<u8>> {
++    fn val(c: u8) -> Option<u32> {
++        match c {
++            b'A'..=b'Z' => Some((c - b'A') as u32),
++            b'a'..=b'z' => Some((c - b'a' + 26) as u32),
++            b'0'..=b'9' => Some((c - b'0' + 52) as u32),
++            b'+' => Some(62),
++            b'/' => Some(63),
++            _ => None,
++        }
++    }
++    let clean: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
++    if clean.len() % 4 != 0 {
++        return None;
++    }
++    let mut out = Vec::with_capacity(clean.len() / 4 * 3);
++    for chunk in clean.chunks(4) {
++        let a = val(chunk[0])?;
++        let b = val(chunk[1])?;
++        let c = if chunk[2] == b'=' { 0 } else { val(chunk[2])? };
++        let d = if chunk[3] == b'=' { 0 } else { val(chunk[3])? };
++        let triple = (a << 18) | (b << 12) | (c << 6) | d;
++        out.push((triple >> 16) as u8);
++        if chunk[2] != b'=' {
++            out.push((triple >> 8) as u8);
++        }
++        if chunk[3] != b'=' {
++            out.push(triple as u8);
++        }
++    }
++    Some(out)
++}
++
++fn fnv1a64(text: &[u8], seed: u64) -> u64 {
++    let mut hash = seed;
++    for b in text {
++        hash ^= *b as u64;
++        hash = hash.wrapping_mul(0x100000001b3);
++    }
++    hash
++}
++
++struct OhosCredential {
++    service: String,
++    user: String,
++}
++
++impl OhosCredential {
++    fn alias(&self) -> String {
++        let pair = format!("{}\u{0}{}", self.service, self.user);
++        format!(
++            "oik.{:016x}{:016x}",
++            fnv1a64(pair.as_bytes(), 0xcbf29ce484222325),
++            fnv1a64(pair.as_bytes(), 0x84222325cbf29ce4),
++        )
++    }
++}
++
++impl CredentialApi for OhosCredential {
++    fn set_secret(&self, secret: &[u8]) -> StoreResult<()> {
++        let payload = serde_json::json!({
++            "op": "set",
++            "alias": self.alias(),
++            "b64": b64_encode(secret),
++        })
++        .to_string();
++        bridge("ohosAsset", &payload).map_err(|e| StoreError::Invalid("ohos_asset".into(), e))?;
++        Ok(())
++    }
++
++    fn get_secret(&self) -> StoreResult<Vec<u8>> {
++        let payload = serde_json::json!({ "op": "get", "alias": self.alias() }).to_string();
++        let raw = bridge("ohosAsset", &payload).map_err(|e| StoreError::Invalid("ohos_asset".into(), e))?;
++        let v: serde_json::Value =
++            serde_json::from_str(&raw).map_err(|e| StoreError::Invalid("ohos_asset".into(), format!("bad response: {e}")))?;
++        if v.get("found").and_then(|f| f.as_bool()) != Some(true) {
++            return Err(StoreError::NoEntry);
++        }
++        let b64 = v.get("b64").and_then(|b| b.as_str()).ok_or_else(|| StoreError::NoEntry)?;
++        b64_decode(b64).ok_or_else(|| StoreError::Invalid("ohos_asset".into(), "invalid base64".into()))
++    }
++
++    fn delete_credential(&self) -> StoreResult<()> {
++        let payload = serde_json::json!({ "op": "del", "alias": self.alias() }).to_string();
++        bridge("ohosAsset", &payload).map_err(|e| StoreError::Invalid("ohos_asset".into(), e))?;
++        Ok(())
++    }
++
++    fn get_credential(&self) -> StoreResult<Option<Arc<keyring_core::Credential>>> {
++        Ok(None)
++    }
++
++    fn get_specifiers(&self) -> Option<(String, String)> {
++        Some((self.service.clone(), self.user.clone()))
++    }
++
++    fn as_any(&self) -> &dyn Any {
++        self
++    }
++}
++
++struct OhosStore;
++
++impl CredentialStoreApi for OhosStore {
++    fn vendor(&self) -> String {
++        "harmonyos-asset-store".into()
++    }
++
++    fn id(&self) -> String {
++        "harmonyos-asset-store-1".into()
++    }
++
++    fn build(&self, service: &str, user: &str, _modifiers: Option<&HashMap<&str, &str>>) -> StoreResult<Entry> {
++        Ok(Entry::new_with_credential(Arc::new(OhosCredential {
++            service: service.to_owned(),
++            user: user.to_owned(),
++        })))
++    }
++
++    fn as_any(&self) -> &dyn Any {
++        self
++    }
++}
++
++pub fn install() {
++    let store: Arc<CredentialStore> = Arc::new(OhosStore);
++    keyring_core::set_default_store(store);
++}
