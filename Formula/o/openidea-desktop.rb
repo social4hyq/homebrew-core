@@ -4,7 +4,7 @@ class OpenideaDesktop < Formula
   url "https://github.com/l0ng-ai/openidea/archive/refs/tags/v0.1.63.tar.gz"
   sha256 "d879399e74cff9d3f451c3f645f83da98d9adcb328f0297b6a894140a274c9b8"
   license "Apache-2.0"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class OpenideaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "81ed06866e5715bfa19d978965092b072cb436a592d745601cc6fdc08fef1af6"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "863b5dcbb0c83c1f5548a7428ab51a8c87c54b7ba4ae910ba660c94432bf1cde"
   end
 
   depends_on "cmake" => :build
