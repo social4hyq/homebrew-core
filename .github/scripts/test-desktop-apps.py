@@ -281,19 +281,17 @@ def test_repo_content_catalog():
         assert info["icon_source_url"], f"{formula} missing icon source"
         assert info["icon_terms"], f"{formula} missing icon terms"
         assert info["icon_terms_url"], f"{formula} missing icon terms URL"
-    assert formulas["codex-desktop"]["name"] == "Hybrora GPT"
+    assert formulas["herdr-app-desktop"]["name"] == "Herdr"
+    for formula, info in formulas.items():
+        if formula != "herdr-app-desktop":
+            assert info["name"] == "alpha", (formula, info["name"])
     assert "ChatGPT" in formulas["codex-desktop"]["compat"]
-    assert formulas["claude-code-desktop"]["name"] == "Hybrora CC"
-    assert formulas["antigravity-desktop"]["name"] == "Hybrora AGY"
-    assert formulas["obsidian-desktop"]["name"] == "Hybrora OBN"
     assert formulas["codex-desktop"]["category"] == "compat"
     assert formulas["brewui-desktop"]["category"] == "self"
     assert formulas["bruno-desktop"]["category"] == "oss"
     assert formulas["ghostty-desktop"]["category"] == "oss"
     assert formulas["ghostty-desktop"]["homepage"].startswith("https://")
-    assert formulas["deepseek-harness-desktop"]["name"] == "DSH 社区桌面版"
     assert formulas["deepseek-harness-desktop"]["icon"].endswith("icon.svg")
-    assert formulas["t3-code-desktop"]["name"] == "社区桌面版（基于 T3 Code）"
     assert formulas["t3-code-desktop"]["icon"].endswith("icon.svg")
     assert formulas["zcode-desktop"]["icon"].endswith("icon.svg")
     for formula in ("antigravity-desktop", "claude-code-desktop", "codex-desktop", "obsidian-desktop"):
