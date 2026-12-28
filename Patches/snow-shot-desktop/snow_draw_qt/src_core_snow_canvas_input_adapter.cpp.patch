@@ -1,7 +1,5 @@
 OHOS: adapt snow_draw_qt/src/core/snow_canvas_input_adapter.cpp to avoid pixmap cursor crashes on OHOS.
 
-diff --git a/src/core/snow_canvas_input_adapter.cpp b/src/core/snow_canvas_input_adapter.cpp
-index 7c41ce7..8a7b2ff 100644
 --- a/src/core/snow_canvas_input_adapter.cpp
 +++ b/src/core/snow_canvas_input_adapter.cpp
 @@ -18,11 +18,17 @@
@@ -22,7 +20,7 @@ index 7c41ce7..8a7b2ff 100644
  }
  
  namespace snow_canvas_input {
-@@ -51,6 +57,14 @@ QByteArray serialNumberCursorKey(const SnowCanvasSceneItem& item, const QFont& f
+@@ -51,6 +57,14 @@
  
  QCursor serialNumberCursor(const SnowCanvasSceneItem& preview, const QFont& font, double zoom,
                             qreal devicePixelRatio) {
@@ -37,7 +35,7 @@ index 7c41ce7..8a7b2ff 100644
      SnowCanvasSceneItem item(preview);
      item.center_x = 0.0;
      item.center_y = 0.0;
-@@ -89,10 +103,19 @@ QCursor serialNumberCursor(const SnowCanvasSceneItem& preview, const QFont& font
+@@ -89,10 +103,19 @@
      snow_canvas_renderer::renderSceneItems(request);
      painter.end();
      return QCursor(pixmap, radius, radius);
@@ -57,7 +55,7 @@ index 7c41ce7..8a7b2ff 100644
      diameter = std::isfinite(diameter) ? std::clamp(diameter, 1.0, 1024.0) : 1.0;
      const qreal dpr =
          std::isfinite(devicePixelRatio) && devicePixelRatio > 0.0 ? devicePixelRatio : 1.0;
-@@ -126,6 +149,7 @@ QCursor strokeCursor(double diameter, const std::optional<QColor>& color, bool c
+@@ -131,6 +154,7 @@
      }
      painter.end();
      return QCursor(pixmap, radius, radius);

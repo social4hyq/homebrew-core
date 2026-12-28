@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidge
 
 --- a/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
 +++ b/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
-@@ -96,8 +96,16 @@
+@@ -94,8 +94,16 @@
                           maximumExtent);
  }
  
@@ -17,5 +17,5 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidge
 +
 +void ScreenshotScrollingThumbnailWidget::initialize() {
      setObjectName(QStringLiteral("screenshot-scrolling-thumbnail"));
- #ifdef Q_OS_WIN
-     snow_shot::platform::windows::detail::enableCaptureExclusionCompositionFallback(this);
+     snow_shot::platform::prepareWindowForCaptureExclusion(this);
+     setAttribute(Qt::WA_OpaquePaintEvent, false);
