@@ -1,0 +1,54 @@
+interface WebviewDragItem {
+  kind: string;
+  tag: string;
+  uris: string[];
+  x: number;
+  y: number;
+}
+
+function pickRecordString(obj: Object, keys: string[]): string {
+  const rec = obj as Record<string, Object>;
+  for (const k of keys) {
+    const v = rec[k];
+    if (typeof v === 'string' && (v as string).length > 0) {
+      return v as string;
+    }
+  }
+  return '';
+}
+
+function extractDragUris(event: DragEvent): string[] {
+  const uris: string[] = [];
+  try {
+    const ud = event.getData();
+    const recs = ud.getRecords();
+    for (const r of recs) {
+      const uri = pickRecordString(r, ['uri', 'folderUri']);
+      if (uri.length > 0) {
+        uris.push(uri);
+        continue;
+      }
+      const text = pickRecordString(r, ['textContent', 'value']);
+      if (text.startsWith('file://') || text.startsWith('/')) {
+        uris.push(text);
+      }
+    }
+  } catch (_) {
+  }
+  return uris;
+}
+
+function pushWebviewDrag(item: WebviewDragItem): void {
+  const cur: string[] = AppStorage.get<string[]>('openideaPendingDrops') ?? [];
+  AppStorage.setOrCreate('openideaPendingDrops', [...cur, JSON.stringify(item)]);
+}
+
+function recordWebviewDrag(kind: string, tag: string, event: DragEvent): void {
+  pushWebviewDrag({ kind: kind, tag: tag, uris: extractDragUris(event), x: event.getWindowX(), y: event.getWindowY() });
+}
+
+function recordWebviewDragNoData(kind: string, tag: string): void {
+  pushWebviewDrag({ kind: kind, tag: tag, uris: [], x: -1, y: -1 });
+}
+
+declare class WebviewController extends

@@ -4,7 +4,7 @@ class OpenideaDesktop < Formula
   url "https://github.com/l0ng-ai/openidea/archive/refs/tags/v0.1.63.tar.gz"
   sha256 "d879399e74cff9d3f451c3f645f83da98d9adcb328f0297b6a894140a274c9b8"
   license "Apache-2.0"
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -126,6 +126,10 @@ class OpenideaDesktop < Formula
     patch do
       file "Patches/openidea-desktop/tauri-plugin-opener/ohos_desktop_open.patch"
     end
+
+    patch do
+      file "Patches/openidea-desktop/tauri-plugin-opener/ohos_want_open.patch"
+    end
   end
 
   # OHOS updater reports unsupported install rather than touching AppImage self-replace.
@@ -213,6 +217,8 @@ class OpenideaDesktop < Formula
     Resources/openidea-desktop/hap/hvigorfile.ts
     Resources/openidea-desktop/hap/oh-package.json5
     Resources/openidea-desktop/lockfiles/Cargo.lock
+    Resources/openidea-desktop/webview-drop-methods.txt
+    Resources/openidea-desktop/webview-drop-helpers.txt
   ].freeze
 
   def retrying(attempts = 3)
@@ -371,6 +377,13 @@ class OpenideaDesktop < Formula
                         ".javaScriptAccess(data?.javascriptEnable)\n    .domStorageAccess(true)"
         inreplace file, "this.rootNode?.removeChild(node.getFrameNode())",
                         "this.rootNode?.removeChild(node.getFrameNode())\n    node.dispose()"
+        hdr_import = 'import { WebHeader } from "@kit.ArkUI";'
+        udmf_import = 'import unifiedDataChannel from "@ohos.data.unifiedDataChannel";'
+        inreplace file, hdr_import, "#{hdr_import}\n#{udmf_import}"
+        inreplace file, ".javaScriptOnDocumentStart(data?.initializationScripts)",
+                        (res/"webview-drop-methods.txt").read.strip
+        inreplace file, "declare class WebviewController extends",
+                        (res/"webview-drop-helpers.txt").read
       end
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
              "--mode", "module", "-p", "product=default", "--no-daemon"
