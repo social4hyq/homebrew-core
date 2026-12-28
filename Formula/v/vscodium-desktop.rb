@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -109,6 +109,7 @@ class VscodiumDesktop < Formula
     Patches/vscodium-desktop/ohos/0010-ohos-child-process-node-fallback.patch
     Patches/vscodium-desktop/ohos/0011-ohos-system-color-mode.patch
     Patches/vscodium-desktop/ohos/0012-ohos-cli-open-bridge.patch
+    Patches/vscodium-desktop/ohos/0013-ohos-desktop-parity.patch
   ].freeze
 
   NATIVE_ADDON_FILES = {
@@ -449,6 +450,9 @@ class VscodiumDesktop < Formula
     assert_predicate (bin/"codium"), :executable?
     assert_includes cli_script.read, version.to_s
     assert_equal "#{version}\n#{product["commit"]}\narm64\n", shell_output("#{bin}/codium --version")
+    assert_includes shell_output("#{bin}/codium --help"), "--status"
+    assert_includes shell_output("#{bin}/codium tunnel 2>&1", 2), "not supported on OpenHarmony"
+    assert_includes cli_script.read, "kind: 'status'"
 
     abilities = manifest.dig("module", "abilities")
     skill_uris = abilities.flat_map { |a| a["skills"] || [] }.flat_map { |s| s["uris"] || [] }
@@ -461,6 +465,8 @@ class VscodiumDesktop < Formula
     assert_includes main_impl, "ohos-cli"
     assert_includes main_impl, "ohos-open"
     assert_includes main_impl, ".ohos-system-color-mode"
+    assert_includes main_impl, "Refusing to move filesystem root to trash"
+    assert_includes main_impl, "Integrated Terminal"
 
     system "unzip", "-tq", hap
   end
