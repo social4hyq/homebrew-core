@@ -35,6 +35,7 @@ jobs:
           - antigravity-desktop
           - brewui-desktop
           - bruno-desktop
+          - chromium-desktop
           - claude-code-desktop
           - codex-desktop
           - deepseek-harness-desktop
@@ -46,10 +47,12 @@ jobs:
           - multica-desktop
           - obsidian-desktop
           - opencode-desktop
+          - openidea-desktop
           - orca-desktop
           - rscode-desktop
           - snow-shot-desktop
           - t3-code-desktop
+          - vscodium-desktop
           - warp-desktop
           - zcode-desktop
           - zed-desktop
