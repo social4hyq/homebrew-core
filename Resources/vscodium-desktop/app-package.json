@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "VSCodium",
+  "bundle_id": "com.social4hyq.vscodium",
+  "base_hap": "libexec/vscodium-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.GET_NETWORK_INFO"
+  ]
+}

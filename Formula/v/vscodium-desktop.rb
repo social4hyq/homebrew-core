@@ -92,6 +92,7 @@ class VscodiumDesktop < Formula
   end
 
   RESOURCE_FILES = %w[
+    Resources/vscodium-desktop/app-package.json
     Resources/vscodium-desktop/codium-cli.js
     Resources/vscodium-desktop/package_app.py
   ].freeze
@@ -349,6 +350,12 @@ class VscodiumDesktop < Formula
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/vscodium-desktop/app-package.json").read)
+    assert_equal "com.social4hyq.vscodium", package_spec["bundle_id"]
+    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+                 package_spec.fetch("sideload_permissions").sort
+
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/vscodium-desktop", descriptor["id"]
