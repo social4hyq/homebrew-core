@@ -3,7 +3,7 @@
   "apps": [
     {
       "formula": "antigravity-desktop",
-      "title": "alpha",
+      "title": "Hybrora AGY",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 Antigravity",
       "description": "面向 HarmonyOS PC 的本地运行兼容外壳，用于适配用户自行导入的 Google Antigravity 安装包；本安装包不包含 Antigravity 本体。",
@@ -22,7 +22,7 @@
     },
     {
       "formula": "brewui-desktop",
-      "title": "alpha",
+      "title": "BrewUI",
       "category": "self",
       "description": "HarmonyOS PC 上的 Homebrew 图形界面，使用纯 ArkTS 构建，用于浏览、搜索、安装、升级和管理 Homebrew 软件包与服务。",
       "homepage": "https://github.com/social4hyq/homebrew-core",
@@ -39,7 +39,7 @@
     },
     {
       "formula": "bruno-desktop",
-      "title": "alpha",
+      "title": "Bruno",
       "category": "oss",
       "description": "基于 Bruno 项目构建的 HarmonyOS PC 社区移植版，非 Bruno 官方发布；用于本地调试 REST、GraphQL、gRPC 与 WebSocket 等 API。",
       "homepage": "https://www.usebruno.com/",
@@ -56,7 +56,7 @@
     },
     {
       "formula": "claude-code-desktop",
-      "title": "alpha",
+      "title": "Hybrora CC",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 Claude Code / Claude Desktop",
       "description": "面向 HarmonyOS PC 的兼容外壳，用于适配用户自行导入的 Claude 桌面组件与 Linux ARM64 CLI；本安装包不包含 Anthropic 专有组件。",
@@ -75,7 +75,7 @@
     },
     {
       "formula": "codex-desktop",
-      "title": "alpha",
+      "title": "Hybrora GPT",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 ChatGPT",
       "description": "面向 HarmonyOS PC 的兼容外壳，用于适配用户自行导入的 ChatGPT 桌面组件；本安装包不包含 OpenAI 官方程序。",
@@ -94,7 +94,7 @@
     },
     {
       "formula": "deepseek-harness-desktop",
-      "title": "alpha",
+      "title": "DSH 社区桌面版",
       "category": "oss",
       "description": "基于 DeepSeek Harness（dsh）开源项目的 HarmonyOS PC 社区桌面封装，提供本地 Web UI 窗口与智能体框架运行入口，非 DeepSeek 官方发布。",
       "homepage": "https://github.com/deepseek-ai/deepseek-harness",
@@ -111,7 +111,7 @@
     },
     {
       "formula": "genoffice-desktop",
-      "title": "alpha",
+      "title": "GenOffice",
       "category": "oss",
       "description": "基于 GenOffice 开源项目的 HarmonyOS PC 社区移植版，提供 Docs、Sheets、Slides、PDF、Markdown、HTML 与内置 AI 面板，非 GenOffice 官方发布。",
       "homepage": "https://genoffice.ai/",
@@ -145,7 +145,7 @@
     },
     {
       "formula": "magpie-desktop",
-      "title": "alpha",
+      "title": "Magpie",
       "category": "oss",
       "description": "开源模型网关项目的 HarmonyOS PC 社区桌面封装，支持统一接入多个 AI 模型与 Agent 服务；使用时请自行遵守各模型服务商的条款与计费规则。",
       "homepage": "https://usemagpie.ai/zh/",
@@ -162,7 +162,7 @@
     },
     {
       "formula": "multica-desktop",
-      "title": "alpha",
+      "title": "Multica",
       "category": "oss",
       "description": "基于 Multica 项目构建的 HarmonyOS PC 社区桌面封装，用于将多个编程 Agent 接入共享看板，非 Multica 官方发布。",
       "homepage": "https://multica.ai/",
@@ -179,7 +179,7 @@
     },
     {
       "formula": "obsidian-desktop",
-      "title": "alpha",
+      "title": "Hybrora OBN",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 Obsidian",
       "description": "面向 HarmonyOS PC 的本地笔记兼容外壳，用于适配用户自行导入的 Obsidian Linux 安装包；本安装包不包含 Obsidian 本体。",
@@ -198,7 +198,7 @@
     },
     {
       "formula": "opencode-desktop",
-      "title": "alpha",
+      "title": "OpenCode",
       "category": "oss",
       "description": "基于 OpenCode 开源项目的 HarmonyOS PC 社区桌面封装，用于运行本地 OpenCode 编程 Agent，非 OpenCode 官方发布。",
       "homepage": "https://opencode.ai/",
@@ -215,7 +215,7 @@
     },
     {
       "formula": "orca-desktop",
-      "title": "alpha",
+      "title": "Orca",
       "category": "oss",
       "description": "基于 Orca 开源项目的 HarmonyOS PC 社区桌面封装，用于并行运行和管理多个编程 Agent，非 Orca 官方发布。",
       "homepage": "https://orca.dev/",
@@ -232,7 +232,7 @@
     },
     {
       "formula": "snow-shot-desktop",
-      "title": "alpha",
+      "title": "Snow Shot",
       "category": "oss",
       "description": "基于 Snow Shot 开源项目构建的 HarmonyOS PC 社区移植版，提供截图、标注、OCR 与录屏等工具能力，非 Snow Shot 官方发布。",
       "homepage": "https://snowshot.top/",
@@ -249,7 +249,7 @@
     },
     {
       "formula": "t3-code-desktop",
-      "title": "alpha",
+      "title": "社区桌面版（基于 T3 Code）",
       "category": "oss",
       "description": "基于 T3 Code 开源项目的 HarmonyOS PC 社区桌面封装，用于在本地运行与连接 T3 Code 服务，非 T3 Code 官方发布。",
       "homepage": "https://t3.codes/",
@@ -266,7 +266,7 @@
     },
     {
       "formula": "zcode-desktop",
-      "title": "alpha",
+      "title": "ZCode",
       "category": "oss",
       "description": "基于 ZCode 项目的 HarmonyOS PC 社区桌面封装，提供本地 zcode --web 桌面窗口，非 ZCode 官方发布。",
       "homepage": "https://zcode.z.ai/",
@@ -283,7 +283,7 @@
     },
     {
       "formula": "ghostty-desktop",
-      "title": "alpha",
+      "title": "Ghostty",
       "category": "oss",
       "description": "基于 Ghostty 开源项目构建的 HarmonyOS PC 社区移植版，提供终端模拟器界面与多标签、分屏等窗口操作，非 Ghostty 官方发布。",
       "homepage": "https://ghostty.org/",
@@ -300,7 +300,7 @@
     },
     {
       "formula": "harbor-desktop",
-      "title": "alpha",
+      "title": "Harbor",
       "category": "self",
       "description": "Harbor 是 ohos-systemd 的常驻托盘服务管理宿主，用于在 HarmonyOS PC 上管理服务与定时器，属于本项目维护的配套应用。",
       "homepage": "https://github.com/social4hyq/homebrew-core",
@@ -317,7 +317,7 @@
     },
     {
       "formula": "rscode-desktop",
-      "title": "alpha",
+      "title": "RSCode",
       "category": "oss",
       "description": "基于 RSCode 开源项目构建的 HarmonyOS PC 社区移植版，提供代码编辑器界面与 VS Code 兼容配置，非 RSCode 官方发布。",
       "homepage": "https://github.com/rokartur/rscode",
@@ -334,7 +334,7 @@
     },
     {
       "formula": "warp-desktop",
-      "title": "alpha",
+      "title": "Warp",
       "category": "oss",
       "description": "基于 Warp 开源仓库构建的 HarmonyOS PC 社区移植版，提供桌面终端与开发环境界面，非 Warp 官方发布。",
       "homepage": "https://www.warp.dev/",
@@ -351,7 +351,7 @@
     },
     {
       "formula": "zed-desktop",
-      "title": "alpha",
+      "title": "Zed",
       "category": "oss",
       "description": "基于 Zed 开源项目构建的 HarmonyOS PC 社区移植版，提供代码编辑与协作界面，非 Zed 官方发布。",
       "homepage": "https://zed.dev/",
@@ -368,7 +368,7 @@
     },
     {
       "formula": "chromium-desktop",
-      "title": "alpha",
+      "title": "Chromium（社区移植）",
       "category": "oss",
       "description": "基于开源 Chromium 158 及社区 HarmonyOS 桌面移植构建的非官方浏览器，支持官方 Playwright 无头/有头独立实例自动化与本机回环 CDP。",
       "homepage": "https://github.com/nimmi114514/chromium-desktop-ohos",
@@ -386,7 +386,7 @@
     },
     {
       "formula": "vscodium-desktop",
-      "title": "alpha",
+      "title": "VSCodium",
       "category": "oss",
       "description": "基于 VSCodium 开源项目构建的 OpenHarmony PC 社区桌面移植版，非 VSCodium 官方发布；提供代码编辑、集成终端与 Open VSX 扩展支持。",
       "homepage": "https://vscodium.com/",
@@ -403,7 +403,7 @@
     },
     {
       "formula": "openidea-desktop",
-      "title": "alpha",
+      "title": "OpenIDEA 社区桌面版",
       "category": "oss",
       "description": "灵感源自 IntelliJ IDEA 的开源桌面 IDE（Tauri 原生窗口与本地 IPC + ArkWeb），源码交叉构建为原生 HAP，支持原生文件/文件夹/保存选择器、语法高亮编辑、全局搜索、Git 与原生消息弹窗。",
       "homepage": "https://github.com/l0ng-ai/openidea",
