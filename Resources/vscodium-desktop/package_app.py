@@ -536,6 +536,16 @@ def main():
     web_mod["module"]["requestPermissions"] = BASE_PERMISSIONS
     write_json(web_mod_path, web_mod)
 
+    cmd_args_path = shell / "web_engine/src/main/ets/utils/CmdArgsHelper.ets"
+    ca_text = cmd_args_path.read_text(encoding="utf-8")
+    ca_text = replace_once(
+        ca_text,
+        '    "--inspect",\n',
+        '',
+        "remove default Node inspector flag from CmdArgsHelper DEFAULT_ARGS",
+    )
+    cmd_args_path.write_text(ca_text, encoding="utf-8")
+
 
 if __name__ == "__main__":
     main()

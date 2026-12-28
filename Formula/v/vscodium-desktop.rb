@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class VscodiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ef52ab514ed4a8766d82fd7c17a2ba403e61c71462afd0a7c742b811bb74d316"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "62fb9867761b6fd1abb7cc9fe43e09d22c3b9df35aff4dd835206304e6fc1214"
   end
 
   depends_on "bash" => :build
@@ -110,6 +110,8 @@ class VscodiumDesktop < Formula
     Patches/vscodium-desktop/ohos/0011-ohos-system-color-mode.patch
     Patches/vscodium-desktop/ohos/0012-ohos-cli-open-bridge.patch
     Patches/vscodium-desktop/ohos/0013-ohos-desktop-parity.patch
+    Patches/vscodium-desktop/ohos/0014-ohos-runtime-and-dialog-parity.patch
+    Patches/vscodium-desktop/ohos/0015-ohos-disable-smartshell-ghost.patch
   ].freeze
 
   NATIVE_ADDON_FILES = {
@@ -467,6 +469,10 @@ class VscodiumDesktop < Formula
     assert_includes main_impl, ".ohos-system-color-mode"
     assert_includes main_impl, "Refusing to move filesystem root to trash"
     assert_includes main_impl, "Integrated Terminal"
+    assert_includes main_impl, "PID,PPID,%CPU,%MEM,ARGS"
+    assert_includes main_impl, "file://docs/"
+    assert_includes main_impl, "/usr/bin/zsh"
+    assert_includes main_impl, "_SMARTSHELL_PREDICTION_DISABLED"
 
     system "unzip", "-tq", hap
   end

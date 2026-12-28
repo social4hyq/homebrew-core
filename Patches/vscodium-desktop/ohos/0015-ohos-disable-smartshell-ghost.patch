@@ -1,0 +1,30 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Disable SmartShell ghost suggestions in OHOS integrated terminals
+
+diff --git a/src/vs/platform/terminal/node/terminalProcess.ts b/src/vs/platform/terminal/node/terminalProcess.ts
+index 422d310c..ef843138 100644
+--- a/src/vs/platform/terminal/node/terminalProcess.ts
++++ b/src/vs/platform/terminal/node/terminalProcess.ts
+@@ -9,7 +9,7 @@ import { timeout } from '../../../base/common/async.js';
+ import { Emitter, Event } from '../../../base/common/event.js';
+ import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+ import * as path from '../../../base/common/path.js';
+-import { IProcessEnvironment, isLinux, isMacintosh, isWindows } from '../../../base/common/platform.js';
++import { IProcessEnvironment, isLinux, isMacintosh, isOhos, isWindows } from '../../../base/common/platform.js';
+ import { findExecutable } from '../../../base/node/processes.js';
+ import { URI } from '../../../base/common/uri.js';
+ import { localize } from '../../../nls.js';
+@@ -170,6 +170,13 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
+ 			// This option will force conpty to not redraw the whole viewport on launch
+ 			conptyInheritCursor: useConpty && !!shellLaunchConfig.initialText
+ 		};
++		if (isOhos) {
++			// SmartShell (/etc/smartshell.zsh) renders OSC 9278 ghost suggestions via POSTDISPLAY which
++			// garble line display in xterm.js; its double-disabled mode is fully transparent to ZLE.
++			this._ptyOptions.env ||= {};
++			this._ptyOptions.env['_SMARTSHELL_COMPLETION_DISABLED'] ??= '1';
++			this._ptyOptions.env['_SMARTSHELL_PREDICTION_DISABLED'] ??= '1';
++		}
+ 		// Delay resizes to avoid conpty not respecting very early resize calls
+ 		if (isWindows) {
+ 			if (useConpty && cols === 0 && rows === 0 && this.shellLaunchConfig.executable?.endsWith('Git\\bin\\bash.exe')) {
