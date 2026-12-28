@@ -95,7 +95,7 @@ bottle 在 PR 合入时由 CI 构建并发布到公开 atomgit release，formula
 
 不依赖 `brew` 的用户可以从[桌面应用下载页](https://social4hyq.github.io/homebrew-core/)下载各应用最新发布的安装包：
 
-1. 先确认两项侧载前置版本同时达标：**HarmonyOS 系统版本 ≥ 7.0.0.130SP7**、**应用市场版本 ≥ 7.10.1.300**（缺一不可），并在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」；
+1. 先确认两项侧载前置版本同时达标：**HarmonyOS 系统版本 ≥ 7.0.0.136SP7**、**应用市场版本 ≥ 7.10.1.300**（缺一不可），并在「设置 → 隐私和安全 → 高级」打开「允许非应用市场的应用」；
 2. 优先点击 **AtomGit 下载**，得到 `<formula>-<version>.app`；直接双击 `.app`，按系统提示完成侧载安装；
 3. **GitHub 镜像** 提供 `<formula>-<version>-app.tar.xz`（GitHub Release 不允许直接上传 `.app` 扩展名），解压后双击其中的 `.app`；
 4. 可对照页面或 release 中的 SHA-256 校验下载文件。
