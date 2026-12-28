@@ -148,6 +148,20 @@ def test_build_catalog_and_html():
         assert card.count('>官方网站 ↗</a>') + card.count('>官方仓库 ↗</a>') == 1
         assert card.index('class="actions"') > card.index("desc")
         assert "侧载需系统" not in card and "sideload-requirements" not in card
+        assert '<span class="badge alpha"' in card
+        assert card.index('class="badge alpha"') > card.index("</h3>")
+        assert card.index('class="badge alpha"') < card.index('class="desc"')
+    assert desktop_apps._alpha_badge({"formula": "herdr-app-desktop"}) == ""
+    herdr_catalog = {
+        "schema_version": 1,
+        "generated_at": catalog["generated_at"],
+        "apps": [dict(catalog["apps"][0], formula="herdr-app-desktop", name="Herdr",
+                      detail_url="apps/herdr-app-desktop.html")],
+    }
+    herdr_page = desktop_apps.render_index(herdr_catalog)
+    herdr_card = herdr_page.split('<article class="card', 1)[1].split("</article>", 1)[0]
+    assert "<h3>Herdr</h3>" in herdr_card
+    assert 'class="badge alpha"' not in herdr_card
 
     alpha_page = desktop_apps.render_detail(alpha, catalog)
     assert "应用说明 Alpha &lt;demo&gt;" in alpha_page
@@ -281,17 +295,19 @@ def test_repo_content_catalog():
         assert info["icon_source_url"], f"{formula} missing icon source"
         assert info["icon_terms"], f"{formula} missing icon terms"
         assert info["icon_terms_url"], f"{formula} missing icon terms URL"
-    assert formulas["herdr-app-desktop"]["name"] == "Herdr"
-    for formula, info in formulas.items():
-        if formula != "herdr-app-desktop":
-            assert info["name"] == "alpha", (formula, info["name"])
+    assert formulas["codex-desktop"]["name"] == "Hybrora GPT"
     assert "ChatGPT" in formulas["codex-desktop"]["compat"]
+    assert formulas["claude-code-desktop"]["name"] == "Hybrora CC"
+    assert formulas["antigravity-desktop"]["name"] == "Hybrora AGY"
+    assert formulas["obsidian-desktop"]["name"] == "Hybrora OBN"
     assert formulas["codex-desktop"]["category"] == "compat"
     assert formulas["brewui-desktop"]["category"] == "self"
     assert formulas["bruno-desktop"]["category"] == "oss"
     assert formulas["ghostty-desktop"]["category"] == "oss"
     assert formulas["ghostty-desktop"]["homepage"].startswith("https://")
+    assert formulas["deepseek-harness-desktop"]["name"] == "DSH 社区桌面版"
     assert formulas["deepseek-harness-desktop"]["icon"].endswith("icon.svg")
+    assert formulas["t3-code-desktop"]["name"] == "社区桌面版（基于 T3 Code）"
     assert formulas["t3-code-desktop"]["icon"].endswith("icon.svg")
     assert formulas["zcode-desktop"]["icon"].endswith("icon.svg")
     for formula in ("antigravity-desktop", "claude-code-desktop", "codex-desktop", "obsidian-desktop"):

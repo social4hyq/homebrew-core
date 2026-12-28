@@ -715,6 +715,10 @@ BASE_CSS = """
       background: var(--badge); color: var(--muted); font-size: 12px; white-space: nowrap;
     }
     .badge.compat { background: var(--soft); color: var(--primary); }
+    .badge.alpha {
+      flex: 0 0 auto; background: var(--soft); color: var(--primary);
+      font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
+    }
     .badge.unofficial, .badge.pending { background: var(--warn-bg); color: var(--warn); }
     .desc { margin: 0; color: var(--muted); font-size: 14px; flex: 1; }
     .actions {
@@ -988,6 +992,12 @@ def _category_label(category):
     return category or ""
 
 
+def _alpha_badge(app):
+    if app.get("formula") == "herdr-app-desktop":
+        return ""
+    return '<span class="badge alpha" title="Alpha 阶段">alpha</span>'
+
+
 def _version_badge(app):
     if app.get("category") == "compat":
         return f"适配上游版本 v{app.get('version')}"
@@ -1224,6 +1234,7 @@ def render_index(catalog):
             <h3>{esc(app["name"])}</h3>
             <div class="badges">{''.join(badges)}</div>
           </div>
+          {_alpha_badge(app)}
         </div>
         <p class="desc">{esc(app.get("description") or "")}</p>
         {card_meta}
