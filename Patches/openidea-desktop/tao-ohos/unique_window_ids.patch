@@ -1,0 +1,214 @@
+diff --git a/src/platform_impl/ohos/mod.rs b/src/platform_impl/ohos/mod.rs
+--- a/src/platform_impl/ohos/mod.rs
++++ b/src/platform_impl/ohos/mod.rs
+@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
+ use std::collections::VecDeque;
+ use std::hash::Hash;
+ use std::marker::PhantomData;
+-use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ use std::sync::mpsc;
+ 
+ use keycodes::{to_location, to_logical};
+@@ -108,7 +108,7 @@ impl<T: 'static> EventLoop<T> {
+   fn handle_input_event(&self, event: &InputEvent) {
+     match event {
+       InputEvent::TouchEvent(motion_event) => {
+-        let window_id = window::WindowId(WindowId);
++        let window_id = window::WindowId(WindowId(current_window_id()));
+         let device_id = event::DeviceId(DeviceId(motion_event.device_id as _));
+         let action = motion_event.event_type;
+ 
+@@ -163,7 +163,7 @@ impl<T: 'static> EventLoop<T> {
+             let logical_key = to_logical(keycode);
+ 
+             let event = event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::KeyboardInput {
+                 device_id: event::DeviceId(DeviceId(key.device_id as _)),
+                 event: event::KeyEvent {
+@@ -189,7 +189,7 @@ impl<T: 'static> EventLoop<T> {
+         ImeEvent::TextInputEvent(s) => {
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             h(event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::ReceivedImeText(s.text.clone()),
+             })
+           }
+@@ -199,7 +199,7 @@ impl<T: 'static> EventLoop<T> {
+             // Mock keyboard input event
+             let _ = [ElementState::Pressed, ElementState::Released].map(|state| {
+               h(event::Event::WindowEvent {
+-                window_id: window::WindowId(WindowId),
++                window_id: window::WindowId(WindowId(current_window_id())),
+                 event: event::WindowEvent::KeyboardInput {
+                   device_id: event::DeviceId(DeviceId(0)),
+                   event: event::KeyEvent {
+@@ -223,7 +223,7 @@ impl<T: 'static> EventLoop<T> {
+             // Mock keyboard input event
+             let _ = [ElementState::Pressed, ElementState::Released].map(|state| {
+               h(event::Event::WindowEvent {
+-                window_id: window::WindowId(WindowId),
++                window_id: window::WindowId(WindowId(current_window_id())),
+                 event: event::WindowEvent::KeyboardInput {
+                   device_id: event::DeviceId(DeviceId(0)),
+                   event: event::KeyEvent {
+@@ -247,7 +247,7 @@ impl<T: 'static> EventLoop<T> {
+               // Mock keyboard input event that make sure egui can receive the event and trigger onblur event
+               for state in [ElementState::Pressed, ElementState::Released] {
+                 h(event::Event::WindowEvent {
+-                  window_id: window::WindowId(WindowId),
++                  window_id: window::WindowId(WindowId(current_window_id())),
+                   event: event::WindowEvent::KeyboardInput {
+                     device_id: event::DeviceId(DeviceId(0)),
+                     event: event::KeyEvent {
+@@ -310,7 +310,7 @@ impl<T: 'static> EventLoop<T> {
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             h(event::Event::NewEvents(StartCause::Init));
+             h(event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::Resumed,
+             });
+           }
+@@ -318,7 +318,7 @@ impl<T: 'static> EventLoop<T> {
+         MainEvent::SurfaceDestroy { .. } => {
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             h(event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::Suspended,
+             });
+           }
+@@ -326,7 +326,7 @@ impl<T: 'static> EventLoop<T> {
+         MainEvent::WindowResize(size) => {
+           let size = PhysicalSize::new(size.width as _, size.height as _);
+           let event = event::Event::WindowEvent {
+-            window_id: window::WindowId(WindowId),
++            window_id: window::WindowId(WindowId(current_window_id())),
+             event: event::WindowEvent::Resized(size),
+           };
+ 
+@@ -335,7 +335,7 @@ impl<T: 'static> EventLoop<T> {
+           }
+         }
+         MainEvent::WindowRedraw { .. } => {
+-          let event = event::Event::RedrawRequested(window::WindowId(WindowId));
++          let event = event::Event::RedrawRequested(window::WindowId(WindowId(current_window_id())));
+ 
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             h(event);
+@@ -349,7 +349,7 @@ impl<T: 'static> EventLoop<T> {
+ 
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             h(event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::Focused(true),
+             });
+           }
+@@ -359,7 +359,7 @@ impl<T: 'static> EventLoop<T> {
+ 
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             h(event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::Focused(true),
+             });
+           }
+@@ -369,7 +369,7 @@ impl<T: 'static> EventLoop<T> {
+           let scale = self.openharmony_app.scale();
+           let mut size = PhysicalSize::new(size.width as _, size.height as _);
+           let event = event::Event::WindowEvent {
+-            window_id: window::WindowId(WindowId),
++            window_id: window::WindowId(WindowId(current_window_id())),
+             event: event::WindowEvent::ScaleFactorChanged {
+               new_inner_size: &mut size,
+               scale_factor: scale as _,
+@@ -387,7 +387,7 @@ impl<T: 'static> EventLoop<T> {
+         MainEvent::Resume { .. } => {
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             h(event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::Resumed,
+             });
+           }
+@@ -405,7 +405,7 @@ impl<T: 'static> EventLoop<T> {
+         MainEvent::WindowDestroy => {
+           if let Some(ref mut h) = *self.event_handler.borrow_mut() {
+             let e = event::Event::WindowEvent {
+-              window_id: window::WindowId(WindowId),
++              window_id: window::WindowId(WindowId(current_window_id())),
+               event: event::WindowEvent::CloseRequested,
+             };
+             h(e);
+@@ -521,24 +521,31 @@ impl<T: 'static> EventLoopWindowTarget<T> {
+   }
+ }
+ 
++static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
++static CURRENT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
++
++fn current_window_id() -> u64 {
++  CURRENT_WINDOW_ID.load(Ordering::Relaxed)
++}
++
+ #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+-pub(crate) struct WindowId;
++pub(crate) struct WindowId(u64);
+ 
+ impl WindowId {
+   pub const fn dummy() -> Self {
+-    WindowId
++    WindowId(0)
+   }
+ }
+ 
+ impl From<WindowId> for u64 {
+-  fn from(_: WindowId) -> Self {
+-    0
++  fn from(id: WindowId) -> Self {
++    id.0
+   }
+ }
+ 
+ impl From<u64> for WindowId {
+-  fn from(_: u64) -> Self {
+-    Self
++  fn from(id: u64) -> Self {
++    WindowId(id)
+   }
+ }
+ 
+@@ -556,6 +563,7 @@ pub struct PlatformSpecificWindowBuilderAttributes;
+ 
+ pub(crate) struct Window {
+   app: OpenHarmonyApp,
++  id: WindowId,
+ }
+ 
+ fn helper_window_action(action: &str) {
+@@ -592,8 +600,11 @@ impl Window {
+   ) -> Result<Self, error::OsError> {
+     // FIXME this ignores requested window attributes
+ 
++    let raw_id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
++    CURRENT_WINDOW_ID.store(raw_id, Ordering::Relaxed);
+     Ok(Self {
+       app: el.app.clone(),
++      id: WindowId(raw_id),
+     })
+   }
+ 
+@@ -606,7 +617,7 @@ impl Window {
+   }
+ 
+   pub fn id(&self) -> WindowId {
+-    WindowId
++    self.id
+   }
+ 
+   pub fn scale_factor(&self) -> f64 {

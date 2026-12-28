@@ -240,11 +240,15 @@ function buildHelper(
       applyStyle(s);
     };
     ctrl.dispose = (): void => {
-      if (isMain) {
-        webviewController.removeWebview(ret.webTag);
-      } else {
-        embeddedWebviewManager.removeWebview(ret.webTag);
-      }
+      const tag = ret.webTag;
+      applyStyle({ visible: false });
+      setTimeout((): void => {
+        if (isMain) {
+          webviewController.removeWebview(tag);
+        } else {
+          embeddedWebviewManager.removeWebview(tag);
+        }
+      }, 150);
     };
     return ctrl;
   };
