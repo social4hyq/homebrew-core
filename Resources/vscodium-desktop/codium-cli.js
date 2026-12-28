@@ -60,6 +60,7 @@ Options
      --locate-extension <id>                 Print the path of an installed extension.
      --open-url                              Open URLs in the editor.
      --version                               Print version.
+     --status                                Print status of the running VSCodium instance.
   -                                           Read content from standard input.`);
 }
 
@@ -189,7 +190,7 @@ async function runExtensionCommand(rawArgs) {
     fs.mkdirSync(SPOOL_DIR, { recursive: true });
     fs.writeFileSync(reqPath, JSON.stringify({
       kind: 'extensions', args: rawArgs, cwd: process.cwd(),
-      env: Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']
+      env: Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR']
         .filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]])),
     }), 'utf8');
   } catch (error) {
@@ -237,6 +238,51 @@ async function runExtensionCommand(rawArgs) {
   return 1;
 }
 
+async function runStatusCommand() {
+  const id = crypto.randomUUID();
+  const reqPath = path.join(SPOOL_DIR, `${id}.json`);
+  const resPath = path.join(SPOOL_DIR, `${id}.result.json`);
+  try {
+    fs.mkdirSync(SPOOL_DIR, { recursive: true });
+    fs.writeFileSync(reqPath, JSON.stringify({ kind: 'status', args: [], cwd: process.cwd() }), 'utf8');
+  } catch (error) {
+    console.error(`codium: cannot write status request: ${error.message}`);
+    return 1;
+  }
+  const sent = dispatchUrl(`vscodium://ohos-cli/${id}`);
+  if (!sent.ok) {
+    try { fs.unlinkSync(reqPath); } catch {}
+    console.error(`codium: ${sent.error}`);
+    return 1;
+  }
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    if (fs.existsSync(resPath)) {
+      try {
+        const reply = JSON.parse(fs.readFileSync(resPath, 'utf8'));
+        fs.unlinkSync(resPath);
+        if (reply.stdout) {
+          const text = reply.stdout.trim();
+          try {
+            console.log(JSON.stringify(JSON.parse(text), null, 2));
+          } catch {
+            process.stdout.write(reply.stdout);
+          }
+        }
+        if (reply.stderr) { process.stderr.write(reply.stderr); }
+        return Number(reply.code) || 0;
+      } catch (error) {
+        console.error(`codium: invalid status response: ${error.message}`);
+        return 1;
+      }
+    }
+    await sleep(200);
+  }
+  try { fs.unlinkSync(reqPath); } catch {}
+  console.error('codium: timed out waiting for --status from the editor.');
+  return 1;
+}
+
 async function waitForMarker(marker) {
   while (fs.existsSync(marker)) {
     await sleep(300);
@@ -256,6 +302,13 @@ async function main() {
     return 0;
   }
 
+  if (rawArgs.includes('--status')) {
+    return await runStatusCommand();
+  }
+  if (rawArgs[0] === 'tunnel' || rawArgs.includes('--tunnel')) {
+    console.error('codium: the tunnel server command is not supported on OpenHarmony (no openharmony-arm64 server package is published). Use an SSH remote extension or connect to a remote host from the integrated terminal instead.');
+    return 2;
+  }
   if (isExtensionCommand(rawArgs)) {
     return await runExtensionCommand(rawArgs);
   }

@@ -1,0 +1,487 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Add OpenHarmony trash, external terminal, shell env and CLI bridges
+
+diff --git a/src/ohosRuntime.ts b/src/ohosRuntime.ts
+index 3460c9bc..786d075f 100644
+--- a/src/ohosRuntime.ts
++++ b/src/ohosRuntime.ts
+@@ -222,6 +222,98 @@ function installChildProcessNodeFallback(): void {
+ 	} catch { }
+ }
+ 
++
++function executableFile(filePath: string): boolean {
++	try {
++		fs.accessSync(filePath, fs.constants.X_OK);
++		return fs.statSync(filePath).isFile();
++	} catch {
++		return false;
++	}
++}
++
++export function defaultOhosShell(): string {
++	const home = process.env['HOME'] || '';
++	for (const candidate of [
++		home ? path.join(home, '.harmonybrew', 'bin', 'zsh') : '',
++		home ? path.join(home, '.harmonybrew', 'bin', 'bash') : '',
++		'/bin/sh',
++	]) {
++		if (candidate && executableFile(candidate)) { return candidate; }
++	}
++	return '/bin/sh';
++}
++
++interface IOhosTrashEntry {
++	originalPath: string;
++	trashedName: string;
++	trashedAt: string;
++}
++
++function moveIntoTrashDir(source: string, trashDir: string): string {
++	fs.mkdirSync(trashDir, { recursive: true });
++	const baseName = path.basename(source) || 'item';
++	let dest = path.join(trashDir, baseName);
++	for (let i = 1; fs.existsSync(dest); i++) {
++		dest = i <= 1000 ? path.join(trashDir, `${baseName} ${i}`) : path.join(trashDir, `${baseName}-${randomUUID().slice(0, 8)}`);
++	}
++	try {
++		fs.renameSync(source, dest);
++	} catch (error) {
++		if ((error as NodeJS.ErrnoException)?.code !== 'EXDEV') { throw error; }
++		try {
++			fs.cpSync(source, dest, { recursive: true, verbatimSymlinks: true });
++		} catch (copyError) {
++			try { fs.rmSync(dest, { recursive: true, force: true }); } catch { }
++			throw copyError;
++		}
++		fs.rmSync(source, { recursive: true, force: true });
++	}
++	return path.basename(dest);
++}
++
++function recordOhosTrashManifest(trashDir: string, entry: IOhosTrashEntry): void {
++	try {
++		const manifestPath = path.join(trashDir, '.trash-manifest.json');
++		let entries: IOhosTrashEntry[] = [];
++		try {
++			const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
++			if (Array.isArray(parsed)) { entries = parsed; }
++		} catch { }
++		entries.push(entry);
++		const tmp = `${manifestPath}.${randomUUID().slice(0, 8)}.tmp`;
++		fs.writeFileSync(tmp, JSON.stringify(entries.slice(-2000)), { mode: 0o600 });
++		fs.renameSync(tmp, manifestPath);
++	} catch { }
++}
++
++/** Electron-OH's shell.trashItem is unimplemented; move to $HOME/.Trash with an app-private fallback. */
++export async function moveToTrashOhos(fullPath: string): Promise<void> {
++	if (!fullPath || typeof fullPath !== 'string') {
++		throw new Error('Invalid path for OpenHarmony trash');
++	}
++	const resolved = path.resolve(fullPath);
++	if (resolved === path.parse(resolved).root) {
++		throw new Error('Refusing to move filesystem root to trash');
++	}
++	fs.lstatSync(resolved);
++
++	const home = process.env['HOME'] || os.homedir();
++	const systemTrash = home ? path.join(home, '.Trash') : '';
++	if (systemTrash && resolved !== systemTrash && !resolved.startsWith(systemTrash + path.sep)) {
++		try {
++			moveIntoTrashDir(resolved, systemTrash);
++			return;
++		} catch {
++			if (!fs.existsSync(resolved)) { throw new Error(`Failed to move '${fullPath}' to trash`); }
++		}
++	}
++
++	const privateTrash = path.join(APP_FILES_DIR, 'Trash');
++	const trashedName = moveIntoTrashDir(resolved, privateTrash);
++	recordOhosTrashManifest(privateTrash, { originalPath: resolved, trashedName, trashedAt: new Date().toISOString() });
++}
++
+ if (process.platform === 'openharmony') {
+ 	restoreUtilityEnv();
+ 	fs.mkdirSync(APP_CACHE_DIR, { recursive: true });
+@@ -230,7 +322,7 @@ if (process.platform === 'openharmony') {
+ 	process.env['XDG_CONFIG_HOME'] ||= APP_FILES_DIR;
+ 	process.env['XDG_STATE_HOME'] ||= path.join(APP_FILES_DIR, 'state');
+ 	process.env['XDG_CACHE_HOME'] ||= APP_CACHE_DIR;
+-	process.env['SHELL'] ||= '/bin/sh';
++	process.env['SHELL'] ||= defaultOhosShell();
+ 	prependPathEntry('/data/app/bin');
+ 	if (process.env['HOME']) {
+ 		prependPathEntry(path.join(process.env['HOME'], '.harmonybrew', 'bin'));
+diff --git a/src/vs/code/electron-main/app.ts b/src/vs/code/electron-main/app.ts
+index c95cabca..4af5e0e5 100644
+--- a/src/vs/code/electron-main/app.ts
++++ b/src/vs/code/electron-main/app.ts
+@@ -50,7 +50,7 @@ import { getResolvedShellEnv } from '../../platform/shell/node/shellEnv.js';
+ import { IExtensionHostStarter, ipcExtensionHostStarterChannelName } from '../../platform/extensions/common/extensionHostStarter.js';
+ import { ExtensionHostStarter } from '../../platform/extensions/electron-main/extensionHostStarter.js';
+ import { IExternalTerminalMainService } from '../../platform/externalTerminal/electron-main/externalTerminal.js';
+-import { LinuxExternalTerminalService, MacExternalTerminalService, WindowsExternalTerminalService } from '../../platform/externalTerminal/node/externalTerminalService.js';
++import { LinuxExternalTerminalService, MacExternalTerminalService, OhosExternalTerminalService, WindowsExternalTerminalService } from '../../platform/externalTerminal/node/externalTerminalService.js';
+ import { ISandboxHelperMainService } from '../../platform/sandbox/electron-main/sandboxHelperService.js';
+ import { SandboxHelperService } from '../../platform/sandbox/node/sandboxHelper.js';
+ import { LOCAL_FILE_SYSTEM_CHANNEL_NAME } from '../../platform/files/common/diskFileSystemProviderClient.js';
+@@ -1150,13 +1150,13 @@ export class CodeApplication extends Disposable {
+ 							const envExec: IProcessEnvironment = { ...process.env };
+ 							delete envExec['ELECTRON_RUN_AS_NODE'];
+ 							const reqEnv = req.env && typeof req.env === 'object' ? req.env as Record<string, unknown> : {};
+-							for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']) {
++							for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR']) {
+ 								if (typeof reqEnv[k] === 'string') { envExec[k] = reqEnv[k] as string; }
+ 							}
+ 							// Electron-OH patches child_process.spawn to force ELECTRON_RUN_AS_NODE=1 on every child;
+ 							// execFile avoids that path so Homebrew node runs cli.js as plain Node.
+ 							const res = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+-								execFile(nodeBin, ['--no-deprecation', cliJs, ...extraArgs, ...args], { env: envExec, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
++								execFile(nodeBin, ['--no-deprecation', cliJs, ...extraArgs, ...args], { env: envExec, cwd: typeof req.cwd === 'string' && req.cwd.length > 0 && existsSync(req.cwd) ? req.cwd : undefined, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+ 									const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+ 									resolve({ code, stdout: stdout || '', stderr: (stderr || '') + (error && typeof error.code !== 'number' && !stderr ? String(error) : '') });
+ 								});
+@@ -1437,6 +1437,8 @@ export class CodeApplication extends Disposable {
+ 			services.set(IExternalTerminalMainService, new SyncDescriptor(WindowsExternalTerminalService));
+ 		} else if (isMacintosh) {
+ 			services.set(IExternalTerminalMainService, new SyncDescriptor(MacExternalTerminalService));
++		} else if (isOhos) {
++			services.set(IExternalTerminalMainService, new SyncDescriptor(OhosExternalTerminalService, [this.windowsMainService]));
+ 		} else if (isLinux) {
+ 			services.set(IExternalTerminalMainService, new SyncDescriptor(LinuxExternalTerminalService));
+ 		}
+diff --git a/src/vs/platform/externalTerminal/node/externalTerminalService.ts b/src/vs/platform/externalTerminal/node/externalTerminalService.ts
+index bef34303..9561211f 100644
+--- a/src/vs/platform/externalTerminal/node/externalTerminalService.ts
++++ b/src/vs/platform/externalTerminal/node/externalTerminalService.ts
+@@ -4,6 +4,7 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import * as cp from 'child_process';
++import * as fs from 'fs';
+ import { memoize } from '../../../base/common/decorators.js';
+ import { FileAccess } from '../../../base/common/network.js';
+ import * as path from '../../../base/common/path.js';
+@@ -14,6 +15,7 @@ import * as processes from '../../../base/node/processes.js';
+ import * as nls from '../../../nls.js';
+ import { DEFAULT_TERMINAL_OSX, IExternalTerminalService, IExternalTerminalSettings, ITerminalForPlatform } from '../common/externalTerminal.js';
+ import { ITerminalEnvironment } from '../../terminal/common/terminal.js';
++import type { IWindowsMainService } from '../../windows/electron-main/windows.js';
+ 
+ const TERMINAL_TITLE = nls.localize('console.title', "VSCodium Console");
+ 
+@@ -351,6 +353,80 @@ function improveError(err: Error & { errno?: string; path?: string }): Error {
+ 	return err;
+ }
+ 
++/**
++ * OpenHarmony has no X11/gnome-terminal binaries inside the HAP sandbox. Route external terminal
++ * requests to a new integrated terminal with the exact cwd/argv/env, while honoring explicit linuxExec.
++ */
++export class OhosExternalTerminalService extends ExternalTerminalService implements IExternalTerminalService {
++	constructor(private readonly windowsMainService: IWindowsMainService | undefined) {
++		super();
++	}
++
++	public override async getDefaultTerminalForPlatforms(): Promise<ITerminalForPlatform> {
++		return {
++			windows: WindowsExternalTerminalService.getDefaultTerminalWindows(),
++			linux: 'Integrated Terminal',
++			osx: DEFAULT_TERMINAL_OSX
++		};
++	}
++
++	private sendToWindowAction(id: string, args: unknown[]): void {
++		const lastActive = this.windowsMainService?.getLastActiveWindow()?.win;
++		const visibleWins = (this.windowsMainService?.getWindows() || [])
++			.map(w => w.win)
++			.filter((w): w is NonNullable<typeof w> => !!w && !w.isDestroyed() && w.isVisible() && w.getBounds().height > 100);
++		const win = (lastActive && !lastActive.isDestroyed() && visibleWins.includes(lastActive) ? lastActive : undefined)
++			|| visibleWins[visibleWins.length - 1]
++			|| lastActive;
++		if (!win || win.isDestroyed()) {
++			throw new Error(nls.localize('ohosExternalTerminal.noWindow', 'No active VSCodium window is available to open a terminal.'));
++		}
++		try { win.show(); } catch { }
++		try { win.focus(); } catch { }
++		win.webContents.send('vscode:runAction', { id, from: 'systemWideKeybinding', args });
++	}
++
++	private normalizeCwd(cwd: string | undefined): string | undefined {
++		if (!cwd) { return undefined; }
++		try {
++			if (fs.existsSync(cwd) && fs.statSync(cwd).isDirectory()) { return cwd; }
++		} catch { }
++		// Stale history/active-file folders can no longer exist; let the terminal pick its default cwd.
++		return undefined;
++	}
++
++	public async openTerminal(configuration: IExternalTerminalSettings, cwd?: string): Promise<void> {
++		if (configuration.linuxExec) {
++			return new LinuxExternalTerminalService().openTerminal(configuration, cwd);
++		}
++		const validCwd = this.normalizeCwd(cwd);
++		this.sendToWindowAction('workbench.action.terminal.new', [validCwd ? { cwd: validCwd } : {}]);
++	}
++
++	public async runInTerminal(title: string, cwd: string, args: string[], envVars: ITerminalEnvironment, settings: IExternalTerminalSettings): Promise<number | undefined> {
++		if (settings.linuxExec) {
++			return new LinuxExternalTerminalService().runInTerminal(title, cwd, args, envVars, settings);
++		}
++		const validCwd = this.normalizeCwd(cwd);
++		if (!args.length) {
++			await this.openTerminal(settings, validCwd);
++			return undefined;
++		}
++		const quoted = args.map(a => "'" + a.replace(/'/g, "'\\''") + "'").join(' ');
++		const script = `${quoted}; __vsc_rc=$?; printf '\\nPress Enter to close this terminal...\\n'; read -r _; exit $__vsc_rc`;
++		const config = {
++			name: title || TERMINAL_TITLE,
++			executable: '/bin/sh',
++			args: ['-c', script],
++			cwd: validCwd,
++			env: envVars,
++			ignoreConfigurationCwd: true
++		};
++		this.sendToWindowAction('workbench.action.terminal.new', [{ cwd: validCwd, config }]);
++		return undefined;
++	}
++}
++
+ /**
+  * Attaches error handling to a spawned child process for terminal launching.
+  */
+diff --git a/src/vs/platform/files/electron-main/diskFileSystemProviderServer.ts b/src/vs/platform/files/electron-main/diskFileSystemProviderServer.ts
+index 649a620f..bfca2a5e 100644
+--- a/src/vs/platform/files/electron-main/diskFileSystemProviderServer.ts
++++ b/src/vs/platform/files/electron-main/diskFileSystemProviderServer.ts
+@@ -5,7 +5,8 @@
+ 
+ import { shell } from 'electron';
+ import { localize } from '../../../nls.js';
+-import { isWindows } from '../../../base/common/platform.js';
++import { isOhos, isWindows } from '../../../base/common/platform.js';
++import { moveToTrashOhos } from '../../../../ohosRuntime.js';
+ import { Emitter } from '../../../base/common/event.js';
+ import { URI, UriComponents } from '../../../base/common/uri.js';
+ import { IFileDeleteOptions, IFileChange, IWatchOptions, createFileSystemProviderError, FileSystemProviderErrorCode } from '../common/files.js';
+@@ -46,7 +47,11 @@ export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProvide
+ 		const resource = this.transformIncoming(uriTransformer, _resource);
+ 		const filePath = normalize(resource.fsPath);
+ 		try {
+-			await shell.trashItem(filePath);
++			if (isOhos) {
++				await moveToTrashOhos(filePath);
++			} else {
++				await shell.trashItem(filePath);
++			}
+ 		} catch (error) {
+ 			throw createFileSystemProviderError(isWindows ? localize('binFailed', "Failed to move '{0}' to the recycle bin ({1})", basename(filePath), toErrorMessage(error)) : localize('trashFailed', "Failed to move '{0}' to the trash ({1})", basename(filePath), toErrorMessage(error)), FileSystemProviderErrorCode.Unknown);
+ 		}
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+index 177ec7ef..69ee3855 100644
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -13,7 +13,8 @@ import { Emitter, Event } from '../../../base/common/event.js';
+ import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
+ import { matchesSomeScheme, Schemas } from '../../../base/common/network.js';
+ import { dirname, join, posix, resolve, win32 } from '../../../base/common/path.js';
+-import { isLinux, isMacintosh, isWindows } from '../../../base/common/platform.js';
++import { isLinux, isMacintosh, isOhos, isWindows } from '../../../base/common/platform.js';
++import { moveToTrashOhos } from '../../../../ohosRuntime.js';
+ import { AddFirstParameterToFunctions, hasKey } from '../../../base/common/types.js';
+ import { URI, UriComponents } from '../../../base/common/uri.js';
+ import { virtualMachineHint } from '../../../base/node/id.js';
+@@ -810,7 +811,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 	}
+ 
+ 	moveItemToTrash(windowId: number | undefined, fullPath: string): Promise<void> {
+-		return shell.trashItem(fullPath);
++		return isOhos ? moveToTrashOhos(fullPath) : shell.trashItem(fullPath);
+ 	}
+ 
+ 	async getMediaAccessStatus(windowId: number | undefined, mediaType: 'microphone' | 'camera' | 'screen'): Promise<'not-determined' | 'granted' | 'denied' | 'restricted' | 'unknown'> {
+diff --git a/src/vs/platform/shell/node/shellEnv.ts b/src/vs/platform/shell/node/shellEnv.ts
+index b041fcb9..095f020e 100644
+--- a/src/vs/platform/shell/node/shellEnv.ts
++++ b/src/vs/platform/shell/node/shellEnv.ts
+@@ -4,7 +4,9 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import { spawn } from 'child_process';
+-import { basename } from '../../../base/common/path.js';
++import * as fs from 'fs';
++import { delimiter } from 'path';
++import { basename, join } from '../../../base/common/path.js';
+ import { localize } from '../../../nls.js';
+ import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
+ import { toErrorMessage } from '../../../base/common/errorMessage.js';
+@@ -31,8 +33,8 @@ let unixShellEnvPromise: Promise<typeof process.env> | undefined = undefined;
+  */
+ export async function getResolvedShellEnv(configurationService: IConfigurationService, logService: ILogService, args: NativeParsedArgs, env: IProcessEnvironment): Promise<typeof process.env> {
+ 
+-	// Skip on OpenHarmony (environment comes from the HAP shell) or with --force-disable-user-env
+-	if (args['force-disable-user-env'] || isOhos) {
++	// Skip if --force-disable-user-env
++	if (args['force-disable-user-env']) {
+ 		logService.trace('resolveShellEnv(): skipped (--force-disable-user-env)');
+ 
+ 		return {};
+@@ -67,7 +69,7 @@ export async function getResolvedShellEnv(configurationService: IConfigurationSe
+ 			unixShellEnvPromise = Promises.withAsyncBody<NodeJS.ProcessEnv>(async (resolve, reject) => {
+ 				const cts = new CancellationTokenSource();
+ 
+-				let timeoutValue = 10000; // default to 10 seconds
++				let timeoutValue = isOhos ? 5000 : 10000; // 5s on OpenHarmony, 10s elsewhere
+ 				const configuredTimeoutValue = configurationService.getValue<unknown>('application.shellEnvironmentResolutionTimeout');
+ 				if (typeof configuredTimeoutValue === 'number') {
+ 					timeoutValue = clamp(configuredTimeoutValue, 1, 120) * 1000 /* convert from seconds */;
+@@ -109,15 +111,23 @@ async function doResolveUnixShellEnv(logService: ILogService, token: Cancellatio
+ 	const mark = generateUuid().replace(/-/g, '').substr(0, 12);
+ 	const regex = new RegExp(mark + '({.*})' + mark);
+ 
+-	const env = {
++	const env: Record<string, string | undefined> = {
+ 		...process.env,
+ 		ELECTRON_RUN_AS_NODE: '1',
+ 		ELECTRON_NO_ATTACH_CONSOLE: '1',
+ 		VSCODE_RESOLVING_ENVIRONMENT: '1'
+ 	};
++	const ohosNodeExecutable = isOhos ? resolveOhosNodeExecutable(env) : undefined;
++	if (isOhos) {
++		// process.execPath is a non-existent Electron binary path on OHOS; use Homebrew node.
++		delete env['ELECTRON_RUN_AS_NODE'];
++		if (!ohosNodeExecutable) {
++			return {};
++		}
++	}
+ 
+ 	logService.trace('getUnixShellEnvironment#env', env);
+-	const systemShellUnix = await getSystemShell(OS, env);
++	const systemShellUnix = isOhos ? resolveOhosShellForEnv(env) : await getSystemShell(OS, env);
+ 	logService.trace('getUnixShellEnvironment#shell', systemShellUnix);
+ 
+ 	return new Promise<typeof process.env>((resolve, reject) => {
+@@ -132,21 +142,21 @@ async function doResolveUnixShellEnv(logService: ILogService, token: Cancellatio
+ 		if (/^(?:pwsh|powershell)(?:-preview)?$/.test(name)) {
+ 			// Older versions of PowerShell removes double quotes sometimes so we use "double single quotes" which is how
+ 			// you escape single quotes inside of a single quoted string.
+-			command = `& '${process.execPath}' ${extraArgs} -p '''${mark}'' + JSON.stringify(process.env) + ''${mark}'''`;
++			command = `& '${ohosNodeExecutable || process.execPath}' ${extraArgs} -p '''${mark}'' + JSON.stringify(process.env) + ''${mark}'''`;
+ 			shellArgs = ['-Login', '-Command'];
+ 		} else if (name === 'nu') { // nushell requires ^ before quoted path to treat it as a command
+-			command = `^'${process.execPath}' ${extraArgs} -p '"${mark}" + JSON.stringify(process.env) + "${mark}"'`;
++			command = `^'${ohosNodeExecutable || process.execPath}' ${extraArgs} -p '"${mark}" + JSON.stringify(process.env) + "${mark}"'`;
+ 			shellArgs = ['-i', '-l', '-c'];
+ 		} else if (name === 'xonsh') { // #200374: native implementation is shorter
+ 			command = `import os, json; print("${mark}", json.dumps(dict(os.environ)), "${mark}")`;
+ 			shellArgs = ['-i', '-l', '-c'];
+ 		} else {
+-			command = `'${process.execPath}' ${extraArgs} -p '"${mark}" + JSON.stringify(process.env) + "${mark}"'`;
++			command = `'${ohosNodeExecutable || process.execPath}' ${extraArgs} -p '"${mark}" + JSON.stringify(process.env) + "${mark}"'`;
+ 
+ 			if (name === 'tcsh' || name === 'csh') {
+ 				shellArgs = ['-ic'];
+ 			} else {
+-				shellArgs = ['-i', '-l', '-c'];
++				shellArgs = isOhos && name === 'sh' ? ['-lc'] : ['-i', '-l', '-c'];
+ 			}
+ 		}
+ 
+@@ -154,6 +164,7 @@ async function doResolveUnixShellEnv(logService: ILogService, token: Cancellatio
+ 
+ 		const child = spawn(systemShellUnix, [...shellArgs, command], {
+ 			detached: true,
++			cwd: isOhos ? (env['HOME'] || undefined) : undefined,
+ 			stdio: ['ignore', 'pipe', 'pipe'],
+ 			env
+ 		});
+@@ -211,6 +222,18 @@ async function doResolveUnixShellEnv(logService: ILogService, token: Cancellatio
+ 				// https://github.com/microsoft/vscode/issues/22593#issuecomment-336050758
+ 				delete env['XDG_RUNTIME_DIR'];
+ 
++				if (isOhos) {
++					for (const key of ['TMPDIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME']) {
++						if (process.env[key]) { env[key] = process.env[key]; } else { delete env[key]; }
++					}
++					const seen = new Set<string>();
++					const merged: string[] = [];
++					for (const entry of [...(env['PATH'] || '').split(delimiter), ...(process.env['PATH'] || '').split(delimiter)]) {
++						if (entry && !seen.has(entry)) { seen.add(entry); merged.push(entry); }
++					}
++					env['PATH'] = merged.join(delimiter);
++				}
++
+ 				logService.trace('getUnixShellEnvironment#result', env);
+ 				resolve(env);
+ 			} catch (err) {
+@@ -220,3 +243,30 @@ async function doResolveUnixShellEnv(logService: ILogService, token: Cancellatio
+ 		});
+ 	});
+ }
++
++function resolveOhosNodeExecutable(env: Record<string, string | undefined>): string | undefined {
++	const home = env['HOME'] || process.env['HOME'] || '';
++	const candidates = [
++		home ? join(home, '.harmonybrew', 'bin', 'node') : '',
++		...(env['PATH'] || '').split(delimiter).filter(Boolean).map(p => join(p, 'node')),
++	];
++	for (const candidate of candidates) {
++		if (!candidate) { continue; }
++		try { fs.accessSync(candidate, fs.constants.X_OK); return candidate; } catch { }
++	}
++	return undefined;
++}
++
++function resolveOhosShellForEnv(env: Record<string, string | undefined>): string {
++	const home = env['HOME'] || process.env['HOME'] || '';
++	for (const candidate of [
++		env['SHELL'] || '',
++		home ? join(home, '.harmonybrew', 'bin', 'zsh') : '',
++		home ? join(home, '.harmonybrew', 'bin', 'bash') : '',
++		'/bin/sh',
++	]) {
++		if (!candidate) { continue; }
++		try { fs.accessSync(candidate, fs.constants.X_OK); return candidate; } catch { }
++	}
++	return '/bin/sh';
++}
+diff --git a/src/vs/workbench/api/node/extHostDebugService.ts b/src/vs/workbench/api/node/extHostDebugService.ts
+index 4bb7524f..d31427f6 100644
+--- a/src/vs/workbench/api/node/extHostDebugService.ts
++++ b/src/vs/workbench/api/node/extHostDebugService.ts
+@@ -207,6 +207,9 @@ export class ExtHostDebugService extends ExtHostDebugServiceBase {
+ 			return shellProcessId;
+ 
+ 		} else if (args.kind === 'external') {
++			if (platform.isOhos) {
++				return this.$runInTerminal({ ...args, kind: 'integrated' }, sessionId);
++			}
+ 			return runInExternalTerminal(args, await this._configurationService.getConfigProvider());
+ 		}
+ 		return super.$runInTerminal(args, sessionId);
+diff --git a/src/vs/workbench/contrib/terminal/browser/terminalActions.ts b/src/vs/workbench/contrib/terminal/browser/terminalActions.ts
+index 4d881d9c..bc81840a 100644
+--- a/src/vs/workbench/contrib/terminal/browser/terminalActions.ts
++++ b/src/vs/workbench/contrib/terminal/browser/terminalActions.ts
+@@ -1233,15 +1233,16 @@ export function registerTerminalActions() {
+ 
+ 			if (c.service.isProcessSupportRegistered) {
+ 				eventOrOptions = !eventOrOptions || isMouseEvent(eventOrOptions) ? {} : eventOrOptions;
++				const hasExplicitTerminalTarget = !!eventOrOptions.cwd || !!eventOrOptions.config;
+ 
+ 				if (isAuxiliaryWindow(getActiveWindow()) && !eventOrOptions.location) {
+ 					eventOrOptions.location = { viewColumn: editorGroupToColumn(editorGroupsService, editorGroupsService.activeGroup) };
+ 				}
+ 
+ 				let instance: ITerminalInstance | undefined;
+-				if (folders.length <= 1) {
+-					// Allow terminal service to handle the path when there is only a
+-					// single root
++				if (folders.length <= 1 || hasExplicitTerminalTarget) {
++					// Allow terminal service to handle the path when there is only a single root
++					// or an explicit cwd/config was supplied by the caller.
+ 					instance = await c.service.createTerminal(eventOrOptions);
+ 				} else {
+ 					const cwd = (await pickTerminalCwd(accessor))?.cwd;
