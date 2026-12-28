@@ -1,0 +1,91 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Bridge OpenHarmony system dark and light mode to theme main service
+
+diff --git a/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts b/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts
+index ad158d39..8b1162e1 100644
+--- a/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts
++++ b/src/vs/platform/theme/electron-main/themeMainServiceImpl.ts
+@@ -4,6 +4,7 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import electron from 'electron';
++import { existsSync, readFileSync } from 'fs';
+ import { Emitter, Event } from '../../../base/common/event.js';
+ import { Disposable } from '../../../base/common/lifecycle.js';
+ import { isLinux, isMacintosh, isOhos, isWindows } from '../../../base/common/platform.js';
+@@ -75,6 +76,8 @@ export class ThemeMainService extends Disposable implements IThemeMainService {
+ 	private readonly _onDidChangeColorScheme = this._register(new Emitter<IColorScheme>());
+ 	readonly onDidChangeColorScheme = this._onDidChangeColorScheme.event;
+ 
++	private ohosSystemDark: boolean | undefined;
++
+ 	constructor(
+ 		@IStateService private stateService: IStateService,
+ 		@IConfigurationService private configurationService: IConfigurationService,
+@@ -83,14 +86,20 @@ export class ThemeMainService extends Disposable implements IThemeMainService {
+ 		super();
+ 
+ 		// System Theme
+-		if (!isLinux) {
++		if (!isLinux || isOhos) {
+ 			this._register(this.configurationService.onDidChangeConfiguration(e => {
+ 				if (e.affectsConfiguration(Setting.SYSTEM_COLOR_THEME.key) || e.affectsConfiguration(Setting.DETECT_COLOR_SCHEME.key)) {
+ 					this.updateSystemColorTheme();
+ 					this.logThemeSettings();
++					if (isOhos && e.affectsConfiguration(Setting.DETECT_COLOR_SCHEME.key)) {
++						this._onDidChangeColorScheme.fire(this.getColorScheme());
++					}
+ 				}
+ 			}));
+ 		}
++		if (isOhos) {
++			this.initOhosSystemColorMode();
++		}
+ 		this.updateSystemColorTheme();
+ 		this.logThemeSettings();
+ 
+@@ -112,9 +121,33 @@ export class ThemeMainService extends Disposable implements IThemeMainService {
+ 		}
+ 	}
+ 
++	private initOhosSystemColorMode(): void {
++		const filePath = '/data/storage/el2/base/files/.ohos-system-color-mode';
++		const readSystemDark = (): boolean => {
++			try {
++				if (existsSync(filePath)) {
++					const value = readFileSync(filePath, 'utf8').trim();
++					if (value === 'dark') { return true; }
++					if (value === 'light') { return false; }
++				}
++			} catch { }
++			return electron.nativeTheme.shouldUseDarkColors;
++		};
++		this.ohosSystemDark = readSystemDark();
++		const timer = setInterval(() => {
++			const next = readSystemDark();
++			if (next !== this.ohosSystemDark) {
++				this.ohosSystemDark = next;
++				this._onDidChangeColorScheme.fire(this.getColorScheme());
++			}
++		}, 1000);
++		timer.unref();
++		this._register({ dispose: () => clearInterval(timer) });
++	}
++
+ 	private updateSystemColorTheme(): void {
+ 		if (isOhos) {
+-			const baseTheme = this.getStoredBaseTheme();
++			const baseTheme = this.getPreferredBaseTheme() ?? this.getStoredBaseTheme();
+ 			electron.nativeTheme.themeSource = baseTheme === ThemeTypeSelector.VS || baseTheme === ThemeTypeSelector.HC_LIGHT ? 'light' : 'dark';
+ 			return;
+ 		}
+@@ -143,6 +176,9 @@ export class ThemeMainService extends Disposable implements IThemeMainService {
+ 	}
+ 
+ 	getColorScheme(): IColorScheme {
++		if (isOhos && this.ohosSystemDark !== undefined) {
++			return { dark: this.ohosSystemDark, highContrast: false };
++		}
+ 
+ 		// high contrast is reflected by the shouldUseInvertedColorScheme property
+ 		if (isWindows) {

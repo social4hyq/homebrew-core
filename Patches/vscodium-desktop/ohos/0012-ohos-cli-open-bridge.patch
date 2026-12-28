@@ -1,0 +1,222 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Add local URL bridge for codium CLI, cold Want URLs and file opens
+
+diff --git a/src/vs/code/electron-main/app.ts b/src/vs/code/electron-main/app.ts
+index 10280679..c95cabca 100644
+--- a/src/vs/code/electron-main/app.ts
++++ b/src/vs/code/electron-main/app.ts
+@@ -6,7 +6,9 @@
+ import { app, BrowserWindow, desktopCapturer, globalShortcut, powerMonitor, protocol, screen as electronScreen, session, Session, systemPreferences, WebFrameMain } from 'electron';
+ import { addUNCHostToAllowlist, disableUNCAccessRestrictions } from '../../base/node/unc.js';
+ import { validatedIpcMain } from '../../base/parts/ipc/electron-main/ipcMain.js';
+-import { hostname, release } from 'os';
++import { hostname, homedir, release } from 'os';
++import { existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
++import { execFile } from 'child_process';
+ import { initWindowsVersionInfo } from '../../base/node/windowsVersion.js';
+ import { VSBuffer } from '../../base/common/buffer.js';
+ import { toErrorMessage } from '../../base/common/errorMessage.js';
+@@ -17,7 +19,7 @@ import { Disposable, DisposableStore, toDisposable } from '../../base/common/lif
+ import { Schemas, VSCODE_AUTHORITY } from '../../base/common/network.js';
+ import { join, posix } from '../../base/common/path.js';
+ import { mark } from '../../base/common/performance.js';
+-import { IProcessEnvironment, isLinux, isLinuxSnap, isMacintosh, isWindows, OS } from '../../base/common/platform.js';
++import { IProcessEnvironment, isLinux, isLinuxSnap, isMacintosh, isOhos, isWindows, OS } from '../../base/common/platform.js';
+ import { assertType } from '../../base/common/types.js';
+ import { URI } from '../../base/common/uri.js';
+ import { generateUuid } from '../../base/common/uuid.js';
+@@ -43,7 +45,7 @@ import { BrowserViewMainService, IBrowserViewMainService } from '../../platform/
+ import { BrowserViewGroupMainService, IBrowserViewGroupMainService } from '../../platform/browserView/electron-main/browserViewGroupMainService.js';
+ import { NativeParsedArgs } from '../../platform/environment/common/argv.js';
+ import { IEnvironmentMainService } from '../../platform/environment/electron-main/environmentMainService.js';
+-import { isLaunchedFromCli } from '../../platform/environment/node/argvHelper.js';
++import { isLaunchedFromCli, parseMainProcessArgv } from '../../platform/environment/node/argvHelper.js';
+ import { getResolvedShellEnv } from '../../platform/shell/node/shellEnv.js';
+ import { IExtensionHostStarter, ipcExtensionHostStarterChannelName } from '../../platform/extensions/common/extensionHostStarter.js';
+ import { ExtensionHostStarter } from '../../platform/extensions/electron-main/extensionHostStarter.js';
+@@ -852,6 +854,12 @@ export class CodeApplication extends Disposable {
+ 		// the URLs into a window process to be handled there.
+ 
+ 		const app = this;
++		if (isOhos) {
++			const launchMainService = accessor.get(ILaunchMainService);
++			urlService.registerHandler({
++				handleURL: (uri: URI) => this.handleOhosLocalUrl(uri, windowsMainService, launchMainService)
++			});
++		}
+ 		urlService.registerHandler({
+ 			async handleURL(uri: URI, options?: IOpenURLOptions): Promise<boolean> {
+ 				return app.handleProtocolUrl(windowsMainService, dialogMainService, urlService, uri, options);
+@@ -890,7 +898,7 @@ export class CodeApplication extends Disposable {
+ 		 */
+ 
+ 		// Windows/Linux: protocol handler invokes CLI with --open-url
+-		const protocolUrlsFromCommandLine = this.environmentMainService.args['open-url'] ? this.environmentMainService.args._urls || [] : [];
++		const protocolUrlsFromCommandLine = [...(this.environmentMainService.args['open-url'] ? this.environmentMainService.args._urls || [] : [])];
+ 		if (protocolUrlsFromCommandLine.length > 0) {
+ 			this.logService.trace('app#resolveInitialProtocolUrls() protocol urls from command line:', protocolUrlsFromCommandLine);
+ 		}
+@@ -1070,6 +1078,123 @@ export class CodeApplication extends Disposable {
+ 		return undefined;
+ 	}
+ 
++	private async handleOhosLocalUrl(uri: URI, windowsMainService: IWindowsMainService, launchMainService: ILaunchMainService): Promise<boolean> {
++		if (uri.scheme !== this.productService.urlProtocol) {
++			return false;
++		}
++
++		if (uri.authority === 'ohos-open') {
++			try {
++				const rawUri = new URLSearchParams(uri.query).get('p') || '';
++				const target = URI.parse(rawUri);
++				if (target.scheme !== Schemas.file) {
++					return false;
++				}
++				const stat = statSync(target.fsPath);
++				await windowsMainService.open({
++					context: OpenContext.DESKTOP,
++					cli: { ...this.environmentMainService.args },
++					urisToOpen: [stat.isDirectory() ? { folderUri: target } : { fileUri: target }]
++				});
++				return true;
++			} catch (error) {
++				this.logService.error('[ohos-open] failed to open URI', uri.toString(), error);
++				return true;
++			}
++		}
++
++		if (uri.authority !== 'ohos-cli') {
++			return false;
++		}
++
++		const home = process.env['HOME'] || homedir();
++		const spoolDir = join(home, '.cache', 'vscodium-cli');
++		const id = uri.path.replace(/^\/+/, '');
++		if (!/^[A-Za-z0-9-]+$/.test(id)) {
++			return false;
++		}
++		const requestPath = join(spoolDir, `${id}.json`);
++		const resultPath = join(spoolDir, `${id}.result.json`);
++		if (!existsSync(requestPath)) {
++			return false;
++		}
++
++		try {
++			const req = JSON.parse(readFileSync(requestPath, 'utf8')) as { kind?: string; args?: unknown; cwd?: string; cleanup?: unknown; env?: unknown };
++			try { unlinkSync(requestPath); } catch { }
++			if (!req || !Array.isArray(req.args) || !req.args.every(a => typeof a === 'string')) {
++				return false;
++			}
++			const args = req.args as string[];
++
++			if (req.kind === 'extensions' || req.kind === 'status') {
++				void (async () => {
++					let payload: { code: number; stdout: string; stderr: string };
++					try {
++						if (req.kind === 'status') {
++							payload = { code: 0, stdout: JSON.stringify({ running: true, pid: process.pid, windows: windowsMainService.getWindowCount(), version: this.productService.version }) + '\n', stderr: '' };
++						} else {
++							const homeNode = join(home, '.harmonybrew', 'bin', 'node');
++							const nodeBin = existsSync(homeNode) ? homeNode : 'node';
++							const cliJs = join(this.environmentMainService.appRoot, 'out', 'cli.js');
++							const extraArgs: string[] = [];
++							if (!args.some(a => a === '--user-data-dir' || a.startsWith('--user-data-dir='))) {
++								extraArgs.push('--user-data-dir', this.environmentMainService.userDataPath);
++							}
++							if (!args.some(a => a === '--extensions-dir' || a.startsWith('--extensions-dir='))) {
++								extraArgs.push('--extensions-dir', join(home, this.productService.dataFolderName || '.vscode-oss', 'extensions'));
++							}
++							const env: IProcessEnvironment = { ...process.env };
++							delete env['ELECTRON_RUN_AS_NODE'];
++							const timeoutMs = args.includes('--list-extensions') || args.includes('--locate-extension') ? 30000 : 120000;
++							const envExec: IProcessEnvironment = { ...process.env };
++							delete envExec['ELECTRON_RUN_AS_NODE'];
++							const reqEnv = req.env && typeof req.env === 'object' ? req.env as Record<string, unknown> : {};
++							for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']) {
++								if (typeof reqEnv[k] === 'string') { envExec[k] = reqEnv[k] as string; }
++							}
++							// Electron-OH patches child_process.spawn to force ELECTRON_RUN_AS_NODE=1 on every child;
++							// execFile avoids that path so Homebrew node runs cli.js as plain Node.
++							const res = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
++								execFile(nodeBin, ['--no-deprecation', cliJs, ...extraArgs, ...args], { env: envExec, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
++									const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
++									resolve({ code, stdout: stdout || '', stderr: (stderr || '') + (error && typeof error.code !== 'number' && !stderr ? String(error) : '') });
++								});
++							});
++							payload = res;
++						}
++					} catch (error) {
++						payload = { code: 1, stdout: '', stderr: String(error) + '\n' };
++					}
++					try {
++						writeFileSync(resultPath + '.tmp', JSON.stringify(payload), { encoding: 'utf8' });
++						renameSync(resultPath + '.tmp', resultPath);
++					} catch (error) {
++						this.logService.error('[ohos-cli] failed to write result', error);
++					}
++				})();
++				return true;
++			}
++
++			try {
++				const parsed = parseMainProcessArgv(['electron', ...args]);
++				const userEnv: IProcessEnvironment = { ...process.env, VSCODE_CLI: '1' };
++				const cleanups = Array.isArray(req.cleanup) ? req.cleanup.filter((p): p is string => typeof p === 'string') : [];
++				void launchMainService.start(parsed, userEnv).catch(err => this.logService.error('[ohos-cli] launch failed', err)).finally(() => {
++					for (const p of cleanups) {
++						setTimeout(() => { try { unlinkSync(p); } catch { } }, 30_000).unref();
++					}
++				});
++			} catch (error) {
++				this.logService.error('[ohos-cli] invalid launch arguments', args, error);
++			}
++			return true;
++		} catch (error) {
++			this.logService.error('[ohos-cli] request handling failed', error);
++			return true;
++		}
++	}
++
+ 	private async handleProtocolUrl(windowsMainService: IWindowsMainService, dialogMainService: IDialogMainService, urlService: IURLService, uri: URI, options?: IOpenURLOptions): Promise<boolean> {
+ 		this.logService.trace('app#handleProtocolUrl():', uri.toString(true), options);
+ 
+diff --git a/src/vs/code/electron-main/main.ts b/src/vs/code/electron-main/main.ts
+index 93527ec8..b9009ee1 100644
+--- a/src/vs/code/electron-main/main.ts
++++ b/src/vs/code/electron-main/main.ts
+@@ -18,7 +18,7 @@ import { getPathLabel } from '../../base/common/labels.js';
+ import { Schemas } from '../../base/common/network.js';
+ import { basename, join, resolve } from '../../base/common/path.js';
+ import { mark } from '../../base/common/performance.js';
+-import { IProcessEnvironment, isLinux, isMacintosh, isWindows, OS } from '../../base/common/platform.js';
++import { IProcessEnvironment, isLinux, isMacintosh, isOhos, isWindows, OS } from '../../base/common/platform.js';
+ import { cwd } from '../../base/common/process.js';
+ import { rtrim, trim } from '../../base/common/strings.js';
+ import { Promises as FSPromises } from '../../base/node/pfs.js';
+@@ -649,6 +649,26 @@ class CodeMain {
+ 			args._ = [];
+ 		}
+ 
++		if (isOhos) {
++			// CPF Electron places initial Want URIs into argv as positional arguments.
++			const wantUris: string[] = [];
++			args._ = args._.filter(arg => {
++				if (arg.startsWith(`${product.urlProtocol}://`)) {
++					wantUris.push(arg);
++					return false;
++				}
++				if (arg.startsWith('file://')) {
++					wantUris.push(`${product.urlProtocol}://ohos-open?p=${encodeURIComponent(arg)}`);
++					return false;
++				}
++				return true;
++			});
++			if (wantUris.length > 0) {
++				args['open-url'] = true;
++				args._urls = [...(args._urls || []), ...wantUris];
++			}
++		}
++
+ 		// Normalize paths and watch out for goto line mode
+ 		if (!args['remote']) {
+ 			const paths = this.doValidatePaths(args._, args.goto);

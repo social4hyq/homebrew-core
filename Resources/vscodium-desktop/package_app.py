@@ -441,12 +441,95 @@ def main():
             break
     else:
         metadata.append({"name": "electron_exec_path_ohos", "value": "/data/storage/el1/bundle/libs/arm64/electron"})
+    code_file_types = [
+        "text/plain", "text/markdown", "application/json", "application/xml",
+        "text/css", "application/javascript", "text/javascript",
+        "application/typescript", "text/typescript", "application/x-sh",
+        "application/x-shellscript", "text/x-python", "application/x-python",
+        "text/x-c", "text/x-c++", "text/x-java-source", "application/x-yaml",
+        "text/yaml", "application/toml", "text/x-toml", "application/x-php",
+        "text/x-go", "text/x-rust",
+    ]
     for ability in mod.get("abilities", []):
         for skill in ability.get("skills", []):
-            for uri in skill.get("uris", []):
+            uris = skill.get("uris", [])
+            for uri in uris:
                 if uri.get("scheme") == "electron":
                     uri["scheme"] = "vscodium"
+            if any(u.get("scheme") == "vscodium" for u in uris):
+                existing = {(u.get("scheme"), u.get("type")) for u in uris}
+                for mime in code_file_types:
+                    if ("file", mime) not in existing:
+                        uris.append({"type": mime, "scheme": "file", "linkFeature": "FileOpen"})
+                        existing.add(("file", mime))
     write_json(module_path, {"module": mod})
+
+    theme_adapter = shell / "web_engine/src/main/ets/adapter/NativeThemeAdapter.ets"
+    ta_text = theme_adapter.read_text(encoding="utf-8")
+    ta_text = "import fs from '@ohos.file.fs';\n" + ta_text
+    ta_text = replace_once(
+        ta_text,
+        "  @LogMethod\n  getSystemNativeTheme(): ConfigurationConstant.ColorMode {",
+        "  public writeSystemColorModeFile(mode?: ConfigurationConstant.ColorMode): void {\n"
+        "    try {\n"
+        "      const ctx = this.ctxAdapter.getActiveContext() as common.UIAbilityContext;\n"
+        "      const resolved = mode !== undefined ? mode : (ctx && ctx.config && ctx.config.colorMode !== undefined ? ctx.config.colorMode : this.themeSource);\n"
+        "      if (resolved === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ||\n"
+        "          resolved === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {\n"
+        "        const filePath = '/data/storage/el2/base/files/.ohos-system-color-mode';\n"
+        "        const f = fs.openSync(filePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);\n"
+        "        try {\n"
+        "          fs.writeSync(f.fd, resolved === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ? 'dark' : 'light');\n"
+        "        } finally {\n"
+        "          fs.closeSync(f);\n"
+        "        }\n"
+        "      }\n"
+        "    } catch (e) {}\n"
+        "  }\n\n"
+        "  @LogMethod\n  getSystemNativeTheme(): ConfigurationConstant.ColorMode {",
+        "NativeThemeAdapter writeSystemColorModeFile helper",
+    )
+    ta_text = replace_once(
+        ta_text,
+        "    this.themeSource = themeSource;\n    this.nativeContext.SetThemeSource(themeSource);",
+        "    this.themeSource = themeSource;\n    this.nativeContext.SetThemeSource(themeSource);\n    this.writeSystemColorModeFile(themeSource);",
+        "NativeThemeAdapter setSystemNativeTheme persistence",
+    )
+    ta_text = replace_once(
+        ta_text,
+        "    this.themeSource = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;\n  }",
+        "    this.themeSource = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;\n    setTimeout(() => this.writeSystemColorModeFile(), 1000);\n  }",
+        "NativeThemeAdapter constructor initial write",
+    )
+    theme_adapter.write_text(ta_text, encoding="utf-8")
+
+    web_ability = shell / "web_engine/src/main/ets/ability/WebAbility.ets"
+    wa_text = web_ability.read_text(encoding="utf-8")
+    wa_text = replace_once(
+        wa_text,
+        '      if (uri.startsWith("file://docs/")) {\n'
+        '        this.openNewWindow(uri.replace("file://docs/", "file:///"));\n'
+        '      } else if (uri.startsWith("file:///")) {\n'
+        '        this.openNewWindow(uri);\n',
+        '      if (uri.startsWith("file://docs/")) {\n'
+        '        this.openURL("vscodium://ohos-open?p=" + encodeURIComponent(uri.replace("file://docs/", "file:///")));\n'
+        '      } else if (uri.startsWith("file:///")) {\n'
+        '        this.openURL("vscodium://ohos-open?p=" + encodeURIComponent(uri));\n',
+        "WebAbility onNewWant file URI open bridge",
+    )
+    wa_text = replace_once(
+        wa_text,
+        "    if (config.colorMode !== undefined) {\n      this.nativeThemeAdapter?.setSystemNativeTheme(config.colorMode);\n    }",
+        "    if (config.colorMode !== undefined) {\n      this.nativeThemeAdapter?.setSystemNativeTheme(config.colorMode);\n      this.nativeThemeAdapter?.writeSystemColorModeFile(config.colorMode);\n    }",
+        "WebAbility onConfigurationUpdate write color mode",
+    )
+    wa_text = replace_once(
+        wa_text,
+        "    this.nativeContext.OnAbilityCreated(this.abilityId);",
+        "    this.nativeContext.OnAbilityCreated(this.abilityId);\n    setTimeout(() => this.nativeThemeAdapter?.writeSystemColorModeFile(), 500);",
+        "WebAbility onCreate initial color mode write",
+    )
+    web_ability.write_text(wa_text, encoding="utf-8")
 
     web_mod_path = shell / "web_engine/src/main/module.json5"
     web_mod = loads_json5(web_mod_path.read_text())
