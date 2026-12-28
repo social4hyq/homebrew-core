@@ -1,92 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Hybrora Golden Ginkgo 20A animated logo">
   <defs>
-    <!-- Moody dark sapphire-slate glass background matching real Hybrora icons -->
-    <radialGradient id="bg12" cx="50%" cy="46%" r="68%">
-      <stop offset="0%" stop-color="#223456"/>
-      <stop offset="55%" stop-color="#1b263c"/>
-      <stop offset="100%" stop-color="#171e2d"/>
+    <radialGradient id="bg20a" cx="50%" cy="44%" r="70%">
+      <stop offset="0%" stop-color="#223750"/>
+      <stop offset="60%" stop-color="#172538"/>
+      <stop offset="100%" stop-color="#111a28"/>
     </radialGradient>
-    <radialGradient id="amb12" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#4ba0ff" stop-opacity="0.22"/>
-      <stop offset="65%" stop-color="#1e6fff" stop-opacity="0.06"/>
-      <stop offset="100%" stop-color="#1e6fff" stop-opacity="0"/>
-    </radialGradient>
-    <!-- Neon ice-blue HarmonyOS ring bloom filters -->
-    <filter id="ringOuterGlow12" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="16" result="b1"/>
-      <feGaussianBlur stdDeviation="6" result="b2"/>
-      <feMerge>
-        <feMergeNode in="b1"/>
-        <feMergeNode in="b2"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
+    <linearGradient id="ring20a" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#fcd34d" stop-opacity="0.58"/>
+    </linearGradient>
+    <linearGradient id="jade20a" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#6ff2dc"/>
+      <stop offset="55%" stop-color="#25b39e"/>
+      <stop offset="100%" stop-color="#137a6e"/>
+    </linearGradient>
+    <linearGradient id="gold20a" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#ffe17d"/>
+      <stop offset="52%" stop-color="#f5b324"/>
+      <stop offset="100%" stop-color="#cf7b12"/>
+    </linearGradient>
+    <filter id="leafShadow20a" x="-20%" y="-20%" width="145%" height="145%">
+      <feDropShadow dx="-8" dy="10" stdDeviation="12" flood-color="#09111c" flood-opacity="0.55"/>
     </filter>
-    <filter id="tileGlow12" x="-35%" y="-35%" width="170%" height="170%">
-      <feGaussianBlur stdDeviation="9" result="b"/>
-      <feMerge>
-        <feMergeNode in="b"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    <!-- Translucent 3D frosted glass tile gradients matching the 4 Hybrora app tints -->
-    <linearGradient id="gBlue12" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#8fd0ff" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#2e83ff" stop-opacity="0.46"/>
-    </linearGradient>
-    <linearGradient id="gCoral12" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ffba96" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#e06f48" stop-opacity="0.48"/>
-    </linearGradient>
-    <linearGradient id="gTeal12" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#9cf2dc" stop-opacity="0.80"/>
-      <stop offset="100%" stop-color="#24a582" stop-opacity="0.46"/>
-    </linearGradient>
-    <linearGradient id="gViolet12" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#d2b5ff" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#8257f0" stop-opacity="0.48"/>
-    </linearGradient>
-    <clipPath id="sq12">
-      <rect x="0" y="0" width="512" height="512" rx="108" ry="108"/>
+    <clipPath id="sq20a">
+      <rect x="0" y="0" width="512" height="512" rx="112" ry="112"/>
     </clipPath>
+    <style>
+      .g-ring { transform-origin: 256px 256px; animation: ringGlow20a 6s ease-in-out infinite; }
+      .g-back { transform-origin: 256px 426px; animation: swayBack20a 5.4s ease-in-out infinite; }
+      .g-front { transform-origin: 256px 426px; animation: swayFront20a 5.4s ease-in-out 0.45s infinite; }
+      @keyframes ringGlow20a {
+        0%, 100% { opacity: 0.85; }
+        50% { opacity: 1; }
+      }
+      @keyframes swayBack20a {
+        0%, 100% { transform: rotate(0deg); }
+        50% { transform: rotate(-2.8deg); }
+      }
+      @keyframes swayFront20a {
+        0%, 100% { transform: rotate(0deg); }
+        50% { transform: rotate(2.6deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .g-ring, .g-back, .g-front { animation: none; }
+      }
+    </style>
   </defs>
 
-  <g clip-path="url(#sq12)">
-    <rect width="512" height="512" fill="url(#bg12)"/>
-    <circle cx="256" cy="256" r="245" fill="url(#amb12)"/>
+  <g clip-path="url(#sq20a)">
+    <rect width="512" height="512" fill="url(#bg20a)"/>
+    <rect x="2.5" y="2.5" width="507" height="507" rx="109.5" ry="109.5"
+          fill="none" stroke="#a6c8ff" stroke-opacity="0.14" stroke-width="3"/>
 
-    <!-- Razor-thin inner rim bevel (matches real Hybrora icons) -->
-    <rect x="3" y="3" width="506" height="506" rx="105" ry="105"
-          fill="none" stroke="#a6c8ff" stroke-opacity="0.16" stroke-width="2.5"/>
+    <!-- Refined HarmonyOS Circular Ring -->
+    <circle class="g-ring" cx="256" cy="256" r="184" fill="none" stroke="url(#ring20a)" stroke-width="11"/>
 
-    <!-- Signature HarmonyOS Glowing Ice-Blue Neon Glass Ring -->
-    <g filter="url(#ringOuterGlow12)">
-      <circle cx="256" cy="256" r="192" fill="none" stroke="#2c84ff" stroke-opacity="0.65" stroke-width="22"/>
-      <circle cx="256" cy="256" r="192" fill="none" stroke="#64b8ff" stroke-opacity="0.95" stroke-width="11"/>
-      <circle cx="256" cy="256" r="192" fill="none" stroke="#e4f5ff" stroke-opacity="0.92" stroke-width="3.6"/>
+    <!-- Back Leaf: Sculpted Aurora Teal-Jade Ginkgo -->
+    <g transform="translate(206 254) rotate(-20) scale(0.76) translate(-256 -270)">
+      <g class="g-back">
+        <!-- Graceful tapered stem -->
+        <path d="M 256 322 C 254 368, 248 408, 236 442" fill="none" stroke="#1f9a88" stroke-width="14" stroke-linecap="round"/>
+        <!-- Organic twin-lobed botanical ginkgo fan with delicate scalloped margin -->
+        <path d="M 256 332
+                 C 202 326, 140 286, 108 228
+                 C 92 198, 92 162, 114 140
+                 C 134 120, 166 116, 196 126
+                 C 222 134, 240 156, 250 186
+                 L 256 206 L 262 186
+                 C 272 156, 290 134, 316 126
+                 C 346 116, 378 120, 398 140
+                 C 420 162, 420 198, 404 228
+                 C 372 286, 310 326, 256 332 Z"
+              fill="url(#jade20a)"/>
+        <!-- Fine radiating botanical veins -->
+        <g fill="none" stroke="#0f3d3c" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.46">
+          <path d="M 250 314 C 220 264, 186 210, 148 158"/>
+          <path d="M 253 310 C 236 252, 218 198, 196 146"/>
+          <path d="M 244 318 C 200 284, 158 248, 122 204"/>
+          <path d="M 262 314 C 292 264, 326 210, 364 158"/>
+          <path d="M 259 310 C 276 252, 294 198, 316 146"/>
+        </g>
+      </g>
     </g>
 
-    <!-- 2x2 Frosted 3D Glass App Tiles (subtle 4 Hybrora ecosystem hues) -->
-    <g filter="url(#tileGlow12)">
-      <!-- Top-left: Blue (Antigravity / HarmonyOS) -->
-      <rect x="160" y="160" width="84" height="84" rx="22"
-            fill="url(#gBlue12)" stroke="#c5e8ff" stroke-width="3.5"/>
-      <!-- Top-right: Coral (Claude Code) -->
-      <rect x="268" y="160" width="84" height="84" rx="22"
-            fill="url(#gCoral12)" stroke="#ffdcc7" stroke-width="3.5"/>
-      <!-- Bottom-left: Teal (Codex / ChatGPT) -->
-      <rect x="160" y="268" width="84" height="84" rx="22"
-            fill="url(#gTeal12)" stroke="#ccfaee" stroke-width="3.5"/>
-      <!-- Bottom-right: Violet (Obsidian) -->
-      <rect x="268" y="268" width="84" height="84" rx="22"
-            fill="url(#gViolet12)" stroke="#eadbff" stroke-width="3.5"/>
-    </g>
-
-    <!-- Subtle top glass specular reflections on each tile -->
-    <g fill="#ffffff" fill-opacity="0.22">
-      <rect x="172" y="168" width="52" height="14" rx="7"/>
-      <rect x="280" y="168" width="52" height="14" rx="7"/>
-      <rect x="172" y="276" width="52" height="14" rx="7"/>
-      <rect x="280" y="276" width="52" height="14" rx="7"/>
+    <!-- Front Leaf: Sculpted Warm Golden Ginkgo with soft dimensional shadow -->
+    <g transform="translate(298 272) rotate(14) scale(0.84) translate(-256 -270)" filter="url(#leafShadow20a)">
+      <g class="g-front">
+        <path d="M 256 322 C 254 368, 244 408, 224 442" fill="none" stroke="#d98916" stroke-width="15" stroke-linecap="round"/>
+        <path d="M 256 332
+                 C 202 326, 140 286, 108 228
+                 C 92 198, 92 162, 114 140
+                 C 134 120, 166 116, 196 126
+                 C 222 134, 240 156, 250 186
+                 L 256 206 L 262 186
+                 C 272 156, 290 134, 316 126
+                 C 346 116, 378 120, 398 140
+                 C 420 162, 420 198, 404 228
+                 C 372 286, 310 326, 256 332 Z"
+              fill="url(#gold20a)"/>
+        <!-- Subtle luminous rim along upper edges -->
+        <path d="M 118 146 C 142 124, 182 122, 212 138 M 394 146 C 370 124, 330 122, 300 138"
+              fill="none" stroke="#fff7d6" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+        <!-- Fine radiating fan veins -->
+        <g fill="none" stroke="#6e3a06" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.38">
+          <path d="M 250 314 C 220 264, 186 210, 148 158"/>
+          <path d="M 253 310 C 236 252, 218 198, 196 146"/>
+          <path d="M 244 318 C 200 284, 158 248, 122 204"/>
+          <path d="M 262 314 C 292 264, 326 210, 364 158"/>
+          <path d="M 259 310 C 276 252, 294 198, 316 146"/>
+          <path d="M 268 318 C 312 284, 354 248, 390 204"/>
+        </g>
+      </g>
     </g>
   </g>
 </svg>
