@@ -1,0 +1,30 @@
+diff --git a/src/ohos/mod.rs b/src/ohos/mod.rs
+--- a/src/ohos/mod.rs
++++ b/src/ohos/mod.rs
+@@ -383,8 +383,11 @@ impl InnerWebView {
+     Ok(())
+   }
+ 
+-  pub fn set_visible(&self, _visible: bool) -> Result<()> {
+-    Ok(())
++  pub fn set_visible(&self, visible: bool) -> Result<()> {
++    self
++      .webview
++      .set_visible(visible)
++      .map_err(|e| Error::OpenHarmonyWebviewError(format!("Failed to set webview visibility: {e}")))
+   }
+ 
+   pub fn focus(&self) -> Result<()> {
+@@ -412,6 +415,12 @@ impl InnerWebView {
+   }
+ }
+ 
++impl Drop for InnerWebView {
++  fn drop(&mut self) {
++    let _ = self.webview.dispose();
++  }
++}
++
+ pub fn platform_webview_version() -> Result<String> {
+   Ok("1.0.0".to_string())
+ }

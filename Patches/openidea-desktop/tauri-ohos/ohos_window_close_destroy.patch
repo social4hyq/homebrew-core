@@ -1,0 +1,106 @@
+diff --git a/crates/tauri-runtime-wry/src/lib.rs b/crates/tauri-runtime-wry/src/lib.rs
+--- a/crates/tauri-runtime-wry/src/lib.rs
++++ b/crates/tauri-runtime-wry/src/lib.rs
+@@ -3626,8 +3626,20 @@ fn handle_user_message<T: UserEvent>(
+           WindowMessage::Minimize => window.set_minimized(true),
+           WindowMessage::Unminimize => window.set_minimized(false),
+           WindowMessage::SetEnabled(enabled) => window.set_enabled(enabled),
+-          WindowMessage::Show => window.set_visible(true),
+-          WindowMessage::Hide => window.set_visible(false),
++          WindowMessage::Show => {
++            window.set_visible(true);
++            #[cfg(target_env = "ohos")]
++            for webview in &webviews {
++              let _ = webview.set_visible(true);
++            }
++          }
++          WindowMessage::Hide => {
++            window.set_visible(false);
++            #[cfg(target_env = "ohos")]
++            for webview in &webviews {
++              let _ = webview.set_visible(false);
++            }
++          }
+           WindowMessage::Close => {
+             panic!("cannot handle `WindowMessage::Close` on the main thread")
+           }
+@@ -4577,7 +4589,10 @@ fn handle_event_loop<T: UserEvent>(
+         on_close_requested(callback, id, windows);
+       }
+       Message::Window(id, WindowMessage::Destroy) => {
++        #[cfg(not(target_env = "ohos"))]
+         on_window_close(id, windows);
++        #[cfg(target_env = "ohos")]
++        on_window_close(id, windows, callback);
+       }
+       Message::UserEvent(t) => callback(RunEvent::UserEvent(t)),
+       message => {
+@@ -4633,12 +4648,14 @@ fn on_close_requested<'a, T: UserEvent>(
+ 
+     drop(windows_ref);
+ 
+-    let listeners = window_event_listeners.lock().unwrap();
+-    let handlers = listeners.values();
+-    for handler in handlers {
+-      handler(&WindowEvent::CloseRequested {
+-        signal_tx: tx.clone(),
+-      });
++    {
++      let listeners = window_event_listeners.lock().unwrap();
++      let handlers = listeners.values();
++      for handler in handlers {
++        handler(&WindowEvent::CloseRequested {
++          signal_tx: tx.clone(),
++        });
++      }
+     }
+     callback(RunEvent::WindowEvent {
+       label,
+@@ -4646,17 +4663,47 @@ fn on_close_requested<'a, T: UserEvent>(
+     });
+     if let Ok(true) = rx.try_recv() {
+     } else {
++      #[cfg(not(target_env = "ohos"))]
+       on_window_close(window_id, windows);
++      #[cfg(target_env = "ohos")]
++      on_window_close(window_id, windows, callback);
+     }
+   }
+ }
+ 
++#[cfg(not(target_env = "ohos"))]
+ fn on_window_close(window_id: WindowId, windows: &WindowsStore) {
+   if let Some(window_wrapper) = windows.0.borrow_mut().get_mut(&window_id) {
+     window_wrapper.inner = None;
+   }
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn on_window_close<T: UserEvent>(
++  window_id: WindowId,
++  windows: &WindowsStore,
++  callback: &mut (dyn FnMut(RunEvent<T>) + 'static),
++) {
++  let removed = windows.0.borrow_mut().remove(&window_id);
++  if let Some(window_wrapper) = removed {
++    let label = window_wrapper.label.clone();
++    let window_event_listeners = window_wrapper.window_event_listeners.clone();
++
++    let event = WindowEvent::Destroyed;
++    callback(RunEvent::WindowEvent {
++      label: label.clone(),
++      event: event.clone(),
++    });
++    {
++      let listeners = window_event_listeners.lock().unwrap();
++      for handler in listeners.values() {
++        handler(&event);
++      }
++    }
++    drop(window_wrapper);
++  }
++}
++
+ fn parse_proxy_url(url: &Url) -> Result<ProxyConfig> {
+   let host = url.host().map(|h| h.to_string()).unwrap_or_default();
+   let port = url.port().map(|p| p.to_string()).unwrap_or_default();

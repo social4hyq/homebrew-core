@@ -4,6 +4,7 @@ class OpenideaDesktop < Formula
   url "https://github.com/l0ng-ai/openidea/archive/refs/tags/v0.1.63.tar.gz"
   sha256 "d879399e74cff9d3f451c3f645f83da98d9adcb328f0297b6a894140a274c9b8"
   license "Apache-2.0"
+  revision 1
 
   livecheck do
     url :stable
@@ -12,8 +13,8 @@ class OpenideaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4e4588d11fb7f4e0993b5e07d1f34228c2545111a6a92abb8d9fa821decee3c8"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e63a6882829fdc6d4eae59f0422a59b223b67fd86ebafdd0c9eeed28d5071874"
   end
 
   depends_on "cmake" => :build
@@ -57,6 +58,10 @@ class OpenideaDesktop < Formula
     patch do
       file "Patches/openidea-desktop/tauri-ohos/window_plugin_ohos.patch"
     end
+
+    patch do
+      file "Patches/openidea-desktop/tauri-ohos/ohos_window_close_destroy.patch"
+    end
   end
 
   resource "tao-ohos" do
@@ -70,6 +75,10 @@ class OpenideaDesktop < Formula
     patch do
       file "Patches/openidea-desktop/tao-ohos/window_state_bridge.patch"
     end
+
+    patch do
+      file "Patches/openidea-desktop/tao-ohos/unique_window_ids.patch"
+    end
   end
 
   resource "wry-ohos" do
@@ -78,6 +87,10 @@ class OpenideaDesktop < Formula
 
     patch do
       file "Patches/openidea-desktop/wry-ohos/http_custom_protocol_workaround.patch"
+    end
+
+    patch do
+      file "Patches/openidea-desktop/wry-ohos/webview_close_visibility.patch"
     end
   end
 
@@ -354,6 +367,8 @@ class OpenideaDesktop < Formula
       har_webs.each do |file|
         inreplace file, ".javaScriptAccess(data?.javascriptEnable)",
                         ".javaScriptAccess(data?.javascriptEnable)\n    .domStorageAccess(true)"
+        inreplace file, "this.rootNode?.removeChild(node.getFrameNode())",
+                        "this.rootNode?.removeChild(node.getFrameNode())\n    node.dispose()"
       end
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
              "--mode", "module", "-p", "product=default", "--no-daemon"
