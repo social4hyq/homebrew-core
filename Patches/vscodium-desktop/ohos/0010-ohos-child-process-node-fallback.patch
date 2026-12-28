@@ -1,0 +1,91 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Fallback to Homebrew node for child_process on OpenHarmony
+
+diff --git a/src/ohosRuntime.ts b/src/ohosRuntime.ts
+index fcc4bc5e..3460c9bc 100644
+--- a/src/ohosRuntime.ts
++++ b/src/ohosRuntime.ts
+@@ -151,6 +151,77 @@ function installUserInfoFallback(): void {
+ 
+ 
+ 
++/** Resolve Homebrew node, which is a real Node executable on OpenHarmony (Electron has no executable file). */
++function resolveOhosNodeBinary(): string | undefined {
++	const homeNode = path.join(process.env['HOME'] || APP_FILES_DIR, '.harmonybrew', 'bin', 'node');
++	if (fs.existsSync(homeNode)) {
++		return homeNode;
++	}
++	for (const entry of (process.env['PATH'] ?? '').split(path.delimiter)) {
++		if (!entry) { continue; }
++		const candidate = path.join(entry, 'node');
++		try {
++			fs.accessSync(candidate, fs.constants.X_OK);
++			return candidate;
++		} catch { }
++	}
++	return undefined;
++}
++
++function installChildProcessNodeFallback(): void {
++	const cp = nodeRequire('node:child_process') as typeof import('node:child_process');
++	const isMissingPath = (p: unknown): boolean => typeof p !== 'string' || !p || (p.includes('/') && !fs.existsSync(p));
++	const cleanEnv = (env: unknown) => {
++		if (!env || typeof env !== 'object') { return env; }
++		const next = { ...(env as NodeJS.ProcessEnv) };
++		delete next['ELECTRON_RUN_AS_NODE'];
++		return next;
++	};
++
++	const origFork = cp.fork.bind(cp);
++	cp.fork = ((modulePath: string, args?: readonly string[] | object, options?: object) => {
++		let realArgs: readonly string[] | undefined = Array.isArray(args) ? args as readonly string[] : undefined;
++		let opts: Record<string, unknown>;
++		if (args && typeof args === 'object' && !Array.isArray(args)) {
++			opts = { ...(args as Record<string, unknown>) };
++		} else {
++			opts = options && typeof options === 'object' ? { ...(options as Record<string, unknown>) } : {};
++		}
++		if (isMissingPath(opts['execPath'])) {
++			const nodeBin = resolveOhosNodeBinary();
++			if (nodeBin) { opts['execPath'] = nodeBin; }
++		}
++		if (opts['env']) { opts['env'] = cleanEnv(opts['env']); }
++		return realArgs !== undefined ? origFork(modulePath, realArgs as string[], opts as never) : origFork(modulePath, opts as never);
++	}) as typeof cp.fork;
++
++	for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync'] as const) {
++		const orig = cp[name].bind(cp) as (...a: unknown[]) => unknown;
++		(cp as unknown as Record<string, unknown>)[name] = (file: unknown, args?: unknown, options?: unknown, ...rest: unknown[]) => {
++			let target = file;
++			if (typeof file === 'string' && file === process.execPath && !fs.existsSync(file)) {
++				const nodeBin = resolveOhosNodeBinary();
++				if (nodeBin) { target = nodeBin; }
++			}
++			if (args && typeof args === 'object' && !Array.isArray(args)) {
++				const opts = { ...(args as Record<string, unknown>) };
++				if (opts['env']) { opts['env'] = cleanEnv(opts['env']); }
++				return orig(target, opts, ...rest);
++			}
++			if (options && typeof options === 'object') {
++				const opts = { ...(options as Record<string, unknown>) };
++				if (opts['env']) { opts['env'] = cleanEnv(opts['env']); }
++				return orig(target, args, opts, ...rest);
++			}
++			return orig(target, args, options, ...rest);
++		};
++	}
++
++	try {
++		(nodeRequire('node:module') as { syncBuiltinESMExports?: () => void }).syncBuiltinESMExports?.();
++	} catch { }
++}
++
+ if (process.platform === 'openharmony') {
+ 	restoreUtilityEnv();
+ 	fs.mkdirSync(APP_CACHE_DIR, { recursive: true });
+@@ -166,4 +237,5 @@ if (process.platform === 'openharmony') {
+ 	}
+ 	installNativeAddonFallback();
+ 	installUserInfoFallback();
++	installChildProcessNodeFallback();
+ }

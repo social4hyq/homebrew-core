@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -92,6 +92,7 @@ class VscodiumDesktop < Formula
   end
 
   RESOURCE_FILES = %w[
+    Resources/vscodium-desktop/codium-cli.js
     Resources/vscodium-desktop/package_app.py
   ].freeze
 
@@ -105,6 +106,9 @@ class VscodiumDesktop < Formula
     Patches/vscodium-desktop/ohos/0007-ohos-fallback-keyboard-layout.patch
     Patches/vscodium-desktop/ohos/0008-ohos-in-process-pty-host.patch
     Patches/vscodium-desktop/ohos/0009-ohos-shared-process-ipc-relay.patch
+    Patches/vscodium-desktop/ohos/0010-ohos-child-process-node-fallback.patch
+    Patches/vscodium-desktop/ohos/0011-ohos-system-color-mode.patch
+    Patches/vscodium-desktop/ohos/0012-ohos-cli-open-bridge.patch
   ].freeze
 
   NATIVE_ADDON_FILES = {
@@ -311,6 +315,22 @@ class VscodiumDesktop < Formula
       },
     }
     (pkgshare/"ohos/app.json").write JSON.pretty_generate(descriptor) + "\n"
+
+    product_json_path = "resources/resfile/resources/app/product.json"
+    product_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap_file, product_json_path))
+    cli_source = (tap_root/"Resources/vscodium-desktop/codium-cli.js").read
+                 .gsub("@@VERSION@@", version.to_s)
+                 .gsub("@@COMMIT@@", product_json.fetch("commit"))
+    (pkgshare/"codium-cli.js").write(cli_source)
+    (bin/"codium").write <<~SH
+      #!/bin/sh
+      NODE_BIN="$HOME/.harmonybrew/bin/node"
+      if [ ! -x "$NODE_BIN" ]; then
+        NODE_BIN="$(command -v node)"
+      fi
+      exec "$NODE_BIN" "#{opt_prefix}/share/vscodium-desktop/codium-cli.js" "$@"
+    SH
+    chmod 0755, bin/"codium"
   end
 
   def caveats
@@ -321,6 +341,9 @@ class VscodiumDesktop < Formula
       Apply future HAP updates with:
         brew upgrade vscodium-desktop
         ohos-app sync vscodium-desktop
+
+      Open files or folders from a terminal with the codium command, for example:
+        codium . or codium path/to/file.txt:10
     EOS
   end
 
@@ -419,6 +442,25 @@ class VscodiumDesktop < Formula
       File.file?(file) && !File.symlink?(file) && File.open(file, "rb") { |io| io.read(4) == "\x7fELF".b }
     end
     assert_empty elf_files
+
+    cli_script = pkgshare/"codium-cli.js"
+    assert_path_exists cli_script
+    assert_path_exists bin/"codium"
+    assert_predicate (bin/"codium"), :executable?
+    assert_includes cli_script.read, version.to_s
+    assert_equal "#{version}\n#{product["commit"]}\narm64\n", shell_output("#{bin}/codium --version")
+
+    abilities = manifest.dig("module", "abilities")
+    skill_uris = abilities.flat_map { |a| a["skills"] || [] }.flat_map { |s| s["uris"] || [] }
+    has_txt_assoc = skill_uris.any? do |u|
+      u["scheme"] == "file" && u["type"] == "text/plain" && u["linkFeature"] == "FileOpen"
+    end
+    assert has_txt_assoc, "expected text/plain file association in HAP manifest"
+
+    main_impl = File.binread(app_dir/"out/mainImpl.js")
+    assert_includes main_impl, "ohos-cli"
+    assert_includes main_impl, "ohos-open"
+    assert_includes main_impl, ".ohos-system-color-mode"
 
     system "unzip", "-tq", hap
   end
