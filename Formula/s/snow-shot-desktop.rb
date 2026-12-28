@@ -1,8 +1,8 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.7_snow-shot.tar.gz"
-  sha256 "705f9b6589edd068d6cc7c8831738d5237f35be0b5e520650c7bd37c9b70a979"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.8_snow-shot.tar.gz"
+  sha256 "3c3427ea41faf9c0078a6481204a2c28013ae4e50935c10f3c7f01f25297b79a"
   license "GPL-3.0-or-later"
 
   livecheck do
@@ -118,8 +118,8 @@ class SnowShotDesktop < Formula
   end
 
   resource "snow_draw_qt" do
-    url "https://github.com/mg-chao/snow_draw_qt/archive/b8130ffa621435f1e46bfd619d394254d24edc76.tar.gz"
-    sha256 "7b2f4bdf2bd8e8a595770cc92187586c69b0c24a79ebf7b92faffa40b4f7dca3"
+    url "https://github.com/mg-chao/snow_draw_qt/archive/713288cb84b0046662762ed2c2636fa22c8edc6f.tar.gz"
+    sha256 "ed631bbb5f07e42502fdb0fbb9f331afb21178496b89d3fd49f8dbeceff24c46"
 
     if OS.ohos?
       patch do
