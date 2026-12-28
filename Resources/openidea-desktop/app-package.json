@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "OpenIDEA",
+  "bundle_id": "com.social4hyq.openidea",
+  "base_hap": "libexec/openidea-desktop-unsigned.hap",
+  "sideload_permissions": [
+    "ohos.permission.INTERNET",
+    "ohos.permission.NOTIFICATION",
+    "ohos.permission.GET_NETWORK_INFO"
+  ]
+}

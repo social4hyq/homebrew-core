@@ -13,8 +13,9 @@ class OpenideaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "863b5dcbb0c83c1f5548a7428ab51a8c87c54b7ba4ae910ba660c94432bf1cde"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r5"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b4d9817419cff256f8ee2819798ed04bb2d4c9a653e784482f243d3dbf358132"
   end
 
   depends_on "cmake" => :build
@@ -193,6 +194,7 @@ class OpenideaDesktop < Formula
   end
 
   RESOURCE_FILES = %w[
+    Resources/openidea-desktop/app-package.json
     Resources/openidea-desktop/hap/AppScope/app.json5
     Resources/openidea-desktop/hap/AppScope/resources/base/element/string.json
     Resources/openidea-desktop/hap/build-profile.json5
@@ -440,6 +442,12 @@ class OpenideaDesktop < Formula
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    package_spec = JSON.parse((tap_root/"Resources/openidea-desktop/app-package.json").read)
+    assert_equal "com.social4hyq.openidea", package_spec["bundle_id"]
+    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET ohos.permission.NOTIFICATION],
+                 package_spec.fetch("sideload_permissions").sort
+
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/openidea-desktop", descriptor["id"]
