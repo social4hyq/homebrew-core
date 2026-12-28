@@ -4,7 +4,7 @@ class ChromiumDesktop < Formula
   url "https://github.com/nimmi114514/chromium-desktop-ohos/archive/refs/tags/v1.1.3.tar.gz"
   sha256 "96725c5992a1b68d03f6d07bae170e992e9c8ae9b328400a5763e852e5a866ca"
   license "BSD-3-Clause"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable

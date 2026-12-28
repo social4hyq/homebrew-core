@@ -426,10 +426,10 @@ index 0000000..415b177
 +}
 diff --git a/mod/chromium/src/main/ets/utils/HeadlessControlServer.ets b/mod/chromium/src/main/ets/utils/HeadlessControlServer.ets
 new file mode 100644
-index 0000000..d74d8fa
+index 0000000..ccaa843
 --- /dev/null
 +++ b/chromium/src/main/ets/utils/HeadlessControlServer.ets
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,193 @@
 +import socket from '@ohos.net.socket';
 +import Want from '@ohos.app.ability.Want';
 +import { common } from '@kit.AbilityKit';
@@ -463,28 +463,32 @@ index 0000000..d74d8fa
 +  }
 +
 +  private static tryListen(context: common.UIAbilityContext, port: number): void {
-+    if (port > CTRL_PORT_MAX) {
-+      console.error('[HeadlessCtrl] no free control port');
++    if (port > CTRL_PORT_MAX || HeadlessControlServer.server) {
 +      return;
 +    }
++    const next = (): void => {
++      setTimeout(() => HeadlessControlServer.tryListen(context, port + 1), 50);
++    };
 +    try {
 +      const srv = socket.constructTCPSocketServerInstance();
-+      srv.listen({ address: '127.0.0.1', port } as socket.NetAddress).then(() => {
-+        HeadlessControlServer.server = srv;
-+        HeadlessControlServer.port = port;
-+        srv.on('connect', (conn: socket.TCPSocketConnection) => {
-+          try {
-+            HeadlessControlServer.handleConnection(context, conn);
-+          } catch (e) {
-+            console.error(`[HeadlessCtrl] setup err ${JSON.stringify(e)}`);
++      srv.listen({ address: '127.0.0.1', port, family: 1 } as socket.NetAddress).then(() => {
++        srv.getLocalAddress().then((local) => {
++          const boundPort = local && local.port ? Number(local.port) : -1;
++          if (boundPort !== port) {
++            srv.close().catch(() => {}).finally(() => next());
++            return;
 +          }
-+        });
-+      }).catch((e: BusinessError) => {
-+        try { srv.close().catch(() => {}); } catch {}
-+        HeadlessControlServer.tryListen(context, port + 1);
++          HeadlessControlServer.server = srv;
++          HeadlessControlServer.port = port;
++          srv.on('connect', (conn: socket.TCPSocketConnection) => {
++            try { HeadlessControlServer.handleConnection(context, conn); } catch {}
++          });
++        }).catch(() => next());
++      }).catch(() => {
++        next();
 +      });
 +    } catch {
-+      HeadlessControlServer.tryListen(context, port + 1);
++      next();
 +    }
 +  }
 +
