@@ -2,10 +2,10 @@ OHOS: resolve native window IDs before enabling capture privacy mode.
 
 --- a/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
 +++ b/snow_shot/include/snow_shot/platform/windowcaptureexclusion.h
-@@ -4,10 +4,65 @@
- #include <QWidget>
+@@ -6,8 +6,14 @@
  
  #include <cstdint>
+ #include <functional>
 +#include <limits>
  #include <optional>
  
@@ -15,6 +15,11 @@ OHOS: resolve native window IDs before enabling capture privacy mode.
 +#endif
 +
  namespace snow_shot::platform {
+ 
+ [[nodiscard]] bool supportsWindowCaptureExclusion();
+@@ -18,10 +24,60 @@
+ using WindowCaptureRegionProvider = std::function<std::optional<QRegion>()>;
+ void prepareWindowForCaptureExclusion(QWidget* window, WindowCaptureRegionProvider region = {});
  
 +#if (defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)) && defined(SNOW_SHOT_HAS_VISUAL_REGION_DETECTOR)
 +enum class CaptureExclusionError : int32_t {
@@ -68,7 +73,6 @@ OHOS: resolve native window IDs before enabling capture privacy mode.
  // Call just before hiding a one-shot window. The setting lasts for its native lifetime.
  [[nodiscard]] bool disableWindowTransitionsForCapture(QWidget* window);
  [[nodiscard]] bool setWindowExcludedFromCapture(QWidget* window, bool excluded);
-@@ -14,4 +69,5 @@
  [[nodiscard]] std::optional<std::uint32_t> captureWindowId(QWidget* window);
 +#endif
  

@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
 
 --- a/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
 +++ b/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
-@@ -2473,8 +2473,7 @@
+@@ -2389,8 +2389,7 @@
      m_scrollingScreenshotMode = enabled;
      updateScrollingRecognitionButtons();
      if (m_scrollingAutoScroll) {
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          emit scrollingAutoScrollChanged(false);
      }
      if (enabled) {
-@@ -2507,9 +2506,10 @@
+@@ -2423,9 +2422,10 @@
      setCloudUploadBusy(m_cloudUploadBusy);
      updateScrollingRecognitionButtons();
      const bool saveInLayout =
@@ -26,7 +26,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      if (layoutChanged && m_saveButton && !saveInLayout)
          applyMainToolbarLayout(true);
      else
-@@ -3014,6 +3014,15 @@
+@@ -2875,11 +2875,24 @@
      m_recordHighlightCheckbox->setChecked(m_recordingMouseHighlightEnabled);
      m_recordClicksCheckbox->setChecked(m_recordingRecordMouseClicks);
      m_recordScrollingCheckbox->setChecked(m_recordingRecordMouseScrolling);
@@ -42,38 +42,56 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  }
  
  void ScreenshotToolPalette::refreshRecordingKeyboardOptions() {
-@@ -3033,10 +3042,17 @@
-     m_recordLettersAndSymbolsCheckbox->setChecked(m_recordingRecordLettersAndSymbols);
-     m_recordControlKeysCheckbox->setChecked(m_recordingRecordControlKeys);
-     m_recordPreserveKeyboardShortcutsCheckbox->setChecked(m_recordingPreserveKeyboardShortcuts);
--    m_recordPreserveKeyboardShortcutsCheckbox->setEnabled(m_recordingRecordControlKeys);
+-    const auto update = [](adqt::widgets::AdCheckbox* checkbox, const QString& label, bool checked,
+-                           bool enabled = true) {
 +    const bool inputEffectsAvailable =
 +        snow_shot::presentation::recordingPlatformCapabilities().inputEffects;
-+    m_recordPreserveKeyboardShortcutsCheckbox->setEnabled(
-+        inputEffectsAvailable && m_recordingRecordControlKeys);
-     for (auto* checkbox :
-          {m_recordNumberKeysCheckbox.data(), m_recordLettersAndSymbolsCheckbox.data(),
-           m_recordControlKeysCheckbox.data(), m_recordPreserveKeyboardShortcutsCheckbox.data()}) {
-+        checkbox->setEnabled(inputEffectsAvailable);
-+        if (!inputEffectsAvailable) {
-+            checkbox->setToolTip(tr("Keyboard overlay is not supported on this platform"));
-+        }
-         checkbox->setAccessibleName(checkbox->text());
-     }
++    const QString keyboardUnavailable = tr("Keyboard overlay is not supported on this platform");
++    const auto update = [inputEffectsAvailable, keyboardUnavailable](
++                            adqt::widgets::AdCheckbox* checkbox, const QString& label, bool checked,
++                            bool enabled = true) {
+         if (!checkbox)
+             return;
+         const QSignalBlocker blocker(checkbox);
+@@ -2887,18 +2900,20 @@
+         checkbox->setAccessibleName(label);
+         checkbox->setChecked(checked);
+         checkbox->setEnabled(enabled);
++        if (!inputEffectsAvailable)
++            checkbox->setToolTip(keyboardUnavailable);
+     };
+     update(m_recordNumberKeysCheckbox, tr("Number keys"),
+-           m_recordingKeyboardOptions.recordNumberKeys);
++           m_recordingKeyboardOptions.recordNumberKeys, inputEffectsAvailable);
+     update(m_recordLettersAndSymbolsCheckbox, tr("Letters and symbols"),
+-           m_recordingKeyboardOptions.recordLettersAndSymbols);
++           m_recordingKeyboardOptions.recordLettersAndSymbols, inputEffectsAvailable);
+     update(m_recordControlKeysCheckbox, tr("Control keys"),
+-           m_recordingKeyboardOptions.recordControlKeys);
++           m_recordingKeyboardOptions.recordControlKeys, inputEffectsAvailable);
+     update(m_recordPreserveKeyboardShortcutsCheckbox, tr("Preserve keyboard shortcuts"),
+            m_recordingKeyboardOptions.preserveKeyboardShortcuts,
+-           m_recordingKeyboardOptions.recordControlKeys);
++           inputEffectsAvailable && m_recordingKeyboardOptions.recordControlKeys);
+     update(m_recordMergeConsecutiveTextCheckbox, tr("Merge consecutive text"),
+-           m_recordingKeyboardOptions.mergeConsecutiveText);
++           m_recordingKeyboardOptions.mergeConsecutiveText, inputEffectsAvailable);
  }
-@@ -3055,6 +3071,8 @@
+ 
+ void ScreenshotToolPalette::refreshRecordingFollowMouseOptions() {
+@@ -2915,6 +2930,8 @@
          checkbox->setAccessibleDescription(description);
          checkbox->setChecked(checked);
      };
 +    const bool followMouseAvailable =
 +        snow_shot::presentation::recordingPlatformCapabilities().followMouse;
      updateCheckbox(m_recordFollowMouseSmoothMovementCheckbox, tr("Smooth movement"),
-                    tr("Animate the recording area as it follows the cursor."),
+                    tr("Animate the recording area as it follows the cursor"),
                     m_recordingFollowMouseSmoothMovement);
-@@ -3067,6 +3085,14 @@
-         m_recordFollowMouseOptimizeFullScreenCheckbox, tr("Optimize full-screen recording"),
-         tr("When recording a full monitor, capture the entire monitor under the cursor."),
-         m_recordingFollowMouseOptimizeFullScreen);
+@@ -2927,6 +2944,14 @@
+                    tr("Optimize full-screen recording"),
+                    tr("When recording a full monitor, capture the entire monitor under the cursor"),
+                    m_recordingFollowMouseOptimizeFullScreen);
 +    for (auto* checkbox : {m_recordFollowMouseSmoothMovementCheckbox.data(),
 +                           m_recordFollowMouseReduceJitterCheckbox.data(),
 +                           m_recordFollowMouseOptimizeFullScreenCheckbox.data()}) {
@@ -85,7 +103,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  }
  
  void ScreenshotToolPalette::refreshRecordingOptionRadio(adqt::widgets::AdRadio* radio,
-@@ -3207,6 +3233,11 @@
+@@ -3055,6 +3080,11 @@
      }
  }
  
@@ -97,7 +115,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  void ScreenshotToolPalette::setScrollingAutoScrollIntervalMs(int milliseconds) {
      m_scrollingAutoScrollIntervalMs =
          std::clamp(milliseconds, kScreenshotScrollingAutoScrollIntervalMinimum,
-@@ -6125,9 +6156,10 @@
+@@ -5753,9 +5783,10 @@
              entryItemId = save;
          } else if (snow_shot::presentation::captureActionBlockedByImage(entryItemId,
                                                                          m_imageAvailability)) {
@@ -111,7 +129,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
                  entryItemId = *enabled;
          }
      }
-@@ -6558,8 +6590,8 @@
+@@ -6187,8 +6218,8 @@
      auto actionPositions = m_actionToolsLayout.positions;
      const QString save = QStringLiteral("save-as-file");
      if (m_imageAvailability == ScreenshotImageAvailability::FileOnly && m_saveButton &&
@@ -122,7 +140,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          actionPositions.push_back({save});
      for (const QStringList& position : std::as_const(actionPositions)) {
          if (std::any_of(position.cbegin(), position.cend(), toolbar_layout::isSeparator)) {
-@@ -8515,31 +8547,75 @@
+@@ -8210,31 +8241,75 @@
      const bool visualEditable =
          editable && snow_shot::presentation::recordingMedia(m_recordingOutputFormat) !=
                          snow_shot::presentation::RecordingMedia::AudioOnly;
@@ -205,7 +223,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          if (!visualEditable) {
              if (m_recordHighlightColorPicker) {
                  m_recordHighlightColorPicker->setPopupVisible(false);
-@@ -8559,12 +8635,18 @@
+@@ -8254,12 +8329,18 @@
          m_recordOutputFormatSelect->setDisabled(!editable);
      }
      if (m_recordMouseTrailColorPicker != nullptr) {
@@ -226,13 +244,14 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          static_cast<ColorSwatchButton*>(m_recordMouseClickColorPicker->triggerContent())
              ->setSwatchColor(m_recordingMouseClickColor);
      }
-@@ -8579,8 +8661,12 @@
+@@ -8274,9 +8355,13 @@
          setScreenshotToolPaletteButtonActive(m_recordCursorButton, m_recordingCursorVisible);
      }
      if (m_recordKeyboardButton != nullptr) {
 -        m_recordKeyboardButton->setEnabled(visualEditable);
 +        m_recordKeyboardButton->setEnabled(inputEffectsEditable);
-         setScreenshotToolPaletteButtonActive(m_recordKeyboardButton, m_recordingKeyboardVisible);
+         setScreenshotToolPaletteButtonActive(m_recordKeyboardButton,
+                                              m_recordingKeyboardOptions.visible);
 +        if (!capabilities.inputEffects) {
 +            m_recordKeyboardButton->setToolTip(inputUnavailable);
 +            m_recordKeyboardButton->setAccessibleDescription(inputUnavailable);
@@ -240,7 +259,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      }
      if (m_recordPostProcessingButton != nullptr) {
          m_recordPostProcessingButton->setEnabled(visualEditable);
-@@ -10430,8 +10516,7 @@
+@@ -10149,8 +10234,7 @@
      m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
      updateActionCheckboxMetrics();
      connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {

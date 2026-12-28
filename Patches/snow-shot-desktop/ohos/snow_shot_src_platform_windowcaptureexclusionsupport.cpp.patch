@@ -1,0 +1,13 @@
+OHOS: report window capture exclusion support on OHOS.
+
+--- a/snow_shot/src/platform/windowcaptureexclusionsupport.cpp
++++ b/snow_shot/src/platform/windowcaptureexclusionsupport.cpp
+@@ -20,6 +20,8 @@
+                                                              version.microVersion());
+ #elif defined(Q_OS_MACOS)
+     return true;
++#elif defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
++    return true;
+ #else
+     return false;
+ #endif
