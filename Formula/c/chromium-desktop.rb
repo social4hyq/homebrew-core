@@ -4,7 +4,7 @@ class ChromiumDesktop < Formula
   url "https://github.com/nimmi114514/chromium-desktop-ohos/archive/refs/tags/v1.1.3.tar.gz"
   sha256 "96725c5992a1b68d03f6d07bae170e992e9c8ae9b328400a5763e852e5a866ca"
   license "BSD-3-Clause"
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -13,9 +13,8 @@ class ChromiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chromium-desktop-v1.1.3-r4"
-    rebuild 2
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7336a3ec823cb0fc18b245d77d1d4c9e3534f2a14a7f2300156d86b16c12de17"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/chromium-desktop-v1.1.3-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a627a81280fd34893fa55fae27ba2219f6e9b0a3a9c83e46f316c6a817e20e67"
   end
 
   depends_on "social4hyq/core/ohos-hap-clt" => :build
@@ -43,6 +42,10 @@ class ChromiumDesktop < Formula
 
   patch do
     file "Patches/chromium-desktop/ohos/cdp-default-args.patch"
+  end
+
+  patch do
+    file "Patches/chromium-desktop/ohos/headless-support.patch"
   end
 
   # system_basic permissions that require an ACL-bearing provisioning profile.
@@ -239,6 +242,10 @@ class ChromiumDesktop < Formula
 
       chromium.launch() and the test runner use the pipe bridge (with downloads
       relayed over CDP); connectOverCDP("http://127.0.0.1:9222") also works directly.
+      headless: true runs in background processes on separate profiles via a
+      loopback control service inside the HAP. On PCs without developer mode
+      (no aa / hdc), set PW_OHOS_NO_DEV_MODE=1 and open Chromium from the desktop
+      launcher once if prompted; the bridge never calls aa or hdc itself.
     EOS
   end
 
@@ -268,6 +275,13 @@ class ChromiumDesktop < Formula
     permissions = manifest.dig("module", "requestPermissions").map { |permission| permission["name"] }
     ACL_PERMISSIONS.each { |name| refute_includes permissions, name }
     assert_includes permissions, "ohos.permission.INTERNET"
+    assert_includes permissions, "ohos.permission.RUNNING_LOCK"
+    abilities = manifest.dig("module", "abilities")
+    hl_abilities = abilities.select { |a| a["name"].to_s.start_with?("HeadlessAbility") }
+    assert_equal 8, hl_abilities.length
+    hl1 = abilities.find { |a| a["name"] == "HeadlessAbility1" }
+    assert_equal ":pw_hl_1", hl1["process"]
+    refute hl1["exported"]
     acl = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl.dig("module", "requestPermissions").map { |permission| permission["name"] }
     ACL_PERMISSIONS.each { |name| assert_includes acl_permissions, name }
@@ -290,6 +304,8 @@ class ChromiumDesktop < Formula
     assert_match "resources/resfile/snapshot_blob.bin", listing
     bytecode = Utils.safe_popen_read("unzip", "-p", hap.to_s, "ets/modules.abc").force_encoding(Encoding::BINARY)
     assert_includes bytecode, "remote-debugging-port=9222"
+    assert_includes bytecode, "chromium-pw-headless-ctrl"
+    assert_includes (pkgshare/"playwright/pw-pipe-bridge.cjs").read, "chromium-pw-headless-ctrl"
 
     Dir[(pkgshare/"playwright/*.cjs").to_s].each do |script|
       system node_bin.to_s, "--check", script
