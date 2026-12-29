@@ -5,14 +5,16 @@ class Orca < Formula
   sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   license "MIT"
 
+  revision 1
+
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.326-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fcf47ea370c09e02be9f6270a4fff3e1c7e2547b0b1d4e14871329a5c795e81c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.326-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "55194a8ddf7f6146cee25fcff9d7b1cd5fc6cb48dca82040196af19cf68014b3"
   end
 
   depends_on "bun" => :build
@@ -170,6 +172,14 @@ class Orca < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/orca --version")
+
+    # OpenHarmony reports process.platform as "openharmony"; without the patched
+    # Linux /proc branch, ACP agents fail with "start time for pid could not be read".
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    patches = tap_root/"Patches/orca/ohos"
+    file = patches/"src_main_runtime_agent-session_ownership_agent-session-process-identity-probe.ts.patch"
+    assert_path_exists file
+    assert_match "openharmony", file.read
     assert_path_exists libexec/"orcad/orcad-server.js"
     assert_path_exists libexec/"orcad/web/web-index.html"
     assert_path_exists libexec/"orcad/out/cli/index.js"
