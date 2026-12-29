@@ -327,6 +327,13 @@ fn classify_brew_command(arguments: &[String], home: &Path) -> Result<JobKind, S
             return Ok(JobKind::Write);
         }
     }
+    if values.len() == 3
+        && values[0] == "bundle"
+        && values[1] == "install"
+        && valid_bundle_file(values[2], home)
+    {
+        return Ok(JobKind::Write);
+    }
     if arguments.len() == 2
         && matches!(values[0], "tap" | "untap")
         && valid_trust_target(values[1], 2)
@@ -2539,6 +2546,12 @@ mod tests {
             &["link", "openssl@3"][..],
             &["unlink", "openssl@3"][..],
             &["bundle", "dump", "--file=Brewfile", "--force"][..],
+            &["bundle", "install", "--file=Brewfile"][..],
+            &[
+                "bundle",
+                "install",
+                "--file=/home/test/Downloads/BrewUI/Brewfile",
+            ][..],
             &[
                 "bundle",
                 "dump",
@@ -2689,6 +2702,10 @@ mod tests {
             &["bundle", "dump", "--file=/tmp/Brewfile", "--force"][..],
             &["bundle", "dump", "--file=Brewfile"][..],
             &["bundle", "dump", "--file=Brewfile", "--force", "--describe"][..],
+            &["bundle", "install"][..],
+            &["bundle", "install", "--file=../Brewfile"][..],
+            &["bundle", "install", "--file=/tmp/Brewfile"][..],
+            &["bundle", "install", "--file=Brewfile", "--force"][..],
             &["link", "--overwrite", "openssl@3"][..],
             &["unlink", "--force", "openssl@3"][..],
             &["link", "a/b/c/d"][..],

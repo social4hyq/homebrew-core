@@ -6,6 +6,7 @@ mod console;
 mod desktop;
 mod edit;
 mod host;
+mod icons;
 mod l10n;
 mod layout;
 mod links;
@@ -110,8 +111,8 @@ fn openharmony_app(app: OpenHarmonyApp) {
             }),
             window_min_size: Some(size(px(1000.0), px(680.0))),
             app_id: Some("brewui-desktop".into()),
-            // Draw our own titlebar and window controls inside GPUI instead of
-            // relying on the ArkUI shell's native window decoration.
+            // Keep the system window decoration hidden: GPUI draws the page
+            // header and the native menu bar hosts the window controls.
             window_decorations: Some(WindowDecorations::Client),
             ..Default::default()
         };
