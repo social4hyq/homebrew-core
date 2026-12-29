@@ -120,7 +120,7 @@ impl DesktopApp {
     }
 
     pub fn has_update(&self) -> bool {
-        self.formula_outdated || self.state == "update_available"
+        !self.is_self_managed() && (self.formula_outdated || self.state == "update_available")
     }
 
     pub fn needs_install(&self) -> bool {
@@ -313,6 +313,31 @@ pub fn desktop_action_refresh(action: DesktopAppAction, success: bool) -> Deskto
         }
     }
     plan
+}
+
+pub fn bulk_upgrade_eligible(outdated: bool, pinned: bool, self_managed: bool) -> bool {
+    outdated && !pinned && !self_managed
+}
+
+/// Sync formula outdated flags from the installed package inventory, which is
+/// refreshed after every package write. Entries are `(full_name, name, outdated)`.
+pub fn sync_desktop_formula_outdated(apps: &mut [DesktopApp], formulae: &[(String, String, bool)]) {
+    for app in apps.iter_mut().filter(|app| app.formula_installed) {
+        let short = short_formula(&app.id);
+        let matched = formulae
+            .iter()
+            .find(|(full_name, _, _)| !full_name.is_empty() && full_name == &app.id)
+            .or_else(|| {
+                if app.id.contains('/') {
+                    None
+                } else {
+                    formulae.iter().find(|(_, name, _)| name == short)
+                }
+            });
+        if let Some((_, _, outdated)) = matched {
+            app.formula_outdated = *outdated;
+        }
+    }
 }
 
 fn short_formula(id: &str) -> &str {
@@ -725,6 +750,77 @@ mod tests {
         assert_eq!(demo.installed, Some(false));
         assert_eq!(demo.running, Some(false));
         assert_eq!(demo.state, "not_installed");
+    }
+
+    #[test]
+    fn bulk_upgrade_excludes_pinned_and_self_managed_packages() {
+        assert!(bulk_upgrade_eligible(true, false, false));
+        assert!(!bulk_upgrade_eligible(false, false, false));
+        assert!(!bulk_upgrade_eligible(true, true, false));
+        assert!(!bulk_upgrade_eligible(true, false, true));
+    }
+
+    #[test]
+    fn desktop_updates_ignore_self_managed_apps() {
+        let mut brewui = app("social4hyq/core/brewui-desktop");
+        brewui.formula_installed = true;
+        brewui.installed = Some(true);
+        brewui.formula_outdated = true;
+        brewui.state = "update_available".into();
+        assert!(!brewui.has_update());
+        assert!(filtered_desktop_apps(&[brewui], "", 3, 0, 0).is_empty());
+
+        let mut harbor = app("social4hyq/core/harbor-desktop");
+        harbor.formula_installed = true;
+        harbor.installed = Some(true);
+        harbor.state = "update_available".into();
+        assert!(!harbor.has_update());
+
+        let mut normal = app("social4hyq/core/demo-desktop");
+        normal.formula_installed = true;
+        normal.installed = Some(true);
+        normal.state = "update_available".into();
+        assert!(normal.has_update());
+    }
+
+    #[test]
+    fn formula_outdated_syncs_from_latest_package_inventory() {
+        let mut stale = app("social4hyq/core/orca-desktop");
+        stale.formula_installed = true;
+        stale.installed = Some(true);
+        stale.formula_outdated = true;
+        stale.state = "installed".into();
+        let mut other_tap = app("other/core/orca-desktop");
+        other_tap.formula_installed = true;
+        other_tap.formula_outdated = true;
+        let mut apps = vec![stale, other_tap];
+        let formulae = vec![
+            (
+                "social4hyq/core/orca-desktop".to_string(),
+                "orca-desktop".to_string(),
+                false,
+            ),
+            (
+                "other/core/orca-desktop".to_string(),
+                "orca-desktop".to_string(),
+                true,
+            ),
+        ];
+        sync_desktop_formula_outdated(&mut apps, &formulae);
+        assert!(!apps[0].formula_outdated);
+        assert!(!apps[0].has_update());
+        assert!(apps[1].formula_outdated);
+
+        sync_desktop_formula_outdated(
+            &mut apps,
+            &[(
+                "social4hyq/core/orca-desktop".to_string(),
+                "orca-desktop".to_string(),
+                true,
+            )],
+        );
+        assert!(apps[0].formula_outdated);
+        assert!(apps[0].has_update());
     }
 
     #[test]
