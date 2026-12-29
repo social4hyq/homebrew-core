@@ -1,7 +1,7 @@
-OHOS: Add shared HarmonyOS CJK font mapping table.
+OHOS: Add shared HarmonyOS CJK font mapping table and user override hook.
 --- /dev/null
 +++ b/packages/ui/src/ohos-font-map.ts
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,137 @@
 +/**
 + * HarmonyOS CJK font mapping shared by Docs, Sheets and Slides.
 + *
@@ -83,13 +83,25 @@ OHOS: Add shared HarmonyOS CJK font mapping table.
 +  return null
 +}
 +
++let userMappingLookup: ((name: string) => string | null) | null = null
++
++/** Registers the user's saved override lookup (font-substitutes.ts) so CSS chains, metrics and checks share it. */
++export function setOhosUserFontMappingLookup(fn: ((name: string) => string | null) | null): void {
++  userMappingLookup = fn
++}
++
++/** The user's explicit override family for a declared name, if one is saved. */
++export function ohosUserFontMappingFor(name: string): string | null {
++  const head = name.split(',')[0]!.replace(/['"]/g, '').trim()
++  return head ? (userMappingLookup?.(head) ?? null) : null
++}
++
 +/**
-+ * Target for CSS chains: a missing declared face takes the first available
-+ * HarmonyOS family; a declared name that is itself one of the rule's installed
-+ * spellings (仿宋-简) maps to itself so Word's Windows chains do not substitute
-+ * it again; an unmapped installed name yields null (caller keeps its chain).
++ * Built-in mapping only, ignoring user overrides: a missing declared face takes the first
++ * available HarmonyOS family; a name that is itself one of the rule's installed spellings
++ * (仿宋-简) maps to itself; an unmapped installed name yields null.
 + */
-+export function resolveOhosFontMap(
++export function ohosBuiltInFontTarget(
 +  declared: string,
 +  isAvailable: (family: string) => boolean,
 +): { family: string; generic: 'serif' | 'sans-serif' } | null {
@@ -105,4 +117,25 @@ OHOS: Add shared HarmonyOS CJK font mapping table.
 +    if (isAvailable(candidate)) return { family: candidate, generic: rule.generic }
 +  }
 +  return null
++}
++
++/**
++ * Target for CSS chains: user override first (when its family is available on this
++ * machine), then the built-in HarmonyOS mapping; an unmapped installed name yields
++ * null so the caller keeps its own chain.
++ */
++export function resolveOhosFontMap(
++  declared: string,
++  isAvailable: (family: string) => boolean,
++): { family: string; generic: 'serif' | 'sans-serif' } | null {
++  if (isOhosPlatform()) {
++    const user = ohosUserFontMappingFor(declared)
++    if (user && isAvailable(user)) {
++      const rule = ohosFontRuleFor(declared)
++      const generic =
++        rule?.generic ?? (/宋|serif|song|仿|楷|mincho|serif/i.test(user) ? 'serif' : 'sans-serif')
++      return { family: user, generic }
++    }
++  }
++  return ohosBuiltInFontTarget(declared, isAvailable)
 +}

@@ -1,12 +1,19 @@
-OHOS: Test shared HarmonyOS font mapping rules.
+OHOS: Test shared HarmonyOS font mapping and user override rules.
 --- /dev/null
 +++ b/packages/ui/tests/ohos-font-map.test.ts
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,96 @@
 +import { afterEach, describe, expect, it, vi } from 'vitest'
-+import { isOhosPlatform, ohosFontRuleFor, resolveOhosFontMap } from '../src/ohos-font-map'
++import {
++  isOhosPlatform,
++  ohosBuiltInFontTarget,
++  ohosFontRuleFor,
++  resolveOhosFontMap,
++  setOhosUserFontMappingLookup,
++} from '../src/ohos-font-map'
 +
 +const realPlatform = process.platform
 +afterEach(() => {
++  setOhosUserFontMappingLookup(null)
 +  Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
 +  vi.unstubAllGlobals()
 +})
@@ -73,5 +80,21 @@ OHOS: Test shared HarmonyOS font mapping rules.
 +
 +  it('returns null when no candidate is available', () => {
 +    expect(resolveOhosFontMap('仿宋_GB2312', () => false)).toBeNull()
++  })
++})
++
++describe('user mapping override', () => {
++  it('prefers a user override and falls back to the built-in target when cleared', () => {
++    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
++    vi.stubGlobal('navigator', { platform: 'OHOS' })
++    setOhosUserFontMappingLookup((name) => (name.includes('仿宋') ? 'FZFangS-SC' : null))
++    const probe = (f: string) => f !== '仿宋_GB2312'
++    expect(resolveOhosFontMap('仿宋_GB2312', probe)).toEqual({
++      family: 'FZFangS-SC',
++      generic: 'serif',
++    })
++    expect(ohosBuiltInFontTarget('仿宋_GB2312', probe)?.family).toBe('仿宋-简')
++    setOhosUserFontMappingLookup(null)
++    expect(resolveOhosFontMap('仿宋_GB2312', probe)?.family).toBe('仿宋-简')
 +  })
 +})

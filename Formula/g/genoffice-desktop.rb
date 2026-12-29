@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a2ac97d88555643ad120311193d0b4ca1c18513eccb0d12b80e67ff3144662e2"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "17462b5919bc8855460b675622fe080e4718eab5c0bb31817228b9bcf71c8da5"
   end
 
   depends_on "genoffice" => :build
@@ -425,6 +425,8 @@ class GenofficeDesktop < Formula
     js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
     assert_match(/FZFangS-SC/, js_bundles)
     assert_match(/FZXiaoBS-SC/, js_bundles)
+    assert_includes js_bundles, "ribbonFontMapDeclared"
+    assert_includes shell_output("unzip -p #{hap} #{docs_main}"), "docs:installed-font-families"
     sheets_assets = "resources/resfile/resources/modules/sheets/renderer/assets/"
     sheets_js = entries.select { |entry| entry.start_with?(sheets_assets) && entry.end_with?(".js") }
     refute_empty sheets_js
