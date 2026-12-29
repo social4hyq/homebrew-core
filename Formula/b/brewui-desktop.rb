@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 49
+  revision 50
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r52"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "45896ddb42d89ecab945885c0552b391809e006981bec3600aab299ed99f16ed"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r53"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fc64e8abbeb83ff9c5a8cc9d635f27fbffbbcdf20e09310090fa5512a1f0492f"
   end
 
   depends_on "node" => :build
@@ -166,7 +166,7 @@ class BrewuiDesktop < Formula
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 9
+                           major: major, minor: minor, patch: patch).to_i / 100) + 10
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -387,7 +387,7 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_operator descriptor.dig("artifact", "version_code"), :>, 4008
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 4009
 
     overlay = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }
