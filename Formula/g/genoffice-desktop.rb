@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -405,7 +405,9 @@ class GenofficeDesktop < Formula
     ].each { |entry| assert_match entry, listing }
 
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_includes listing, "resources/resfile/resources/app/#{package.fetch("main")}"
+    main_bundle = "resources/resfile/resources/app/#{package.fetch("main")}"
+    assert_includes listing, main_bundle
+    assert_includes shell_output("unzip -p #{hap} #{main_bundle}"), "/api/tool_cli/me"
     assert_equal version.to_s, package["version"]
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the

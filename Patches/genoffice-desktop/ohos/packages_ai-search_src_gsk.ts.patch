@@ -1,0 +1,65 @@
+OHOS: Query gsk login-info over in-process HTTP so account email and credits do not depend on spawning gsk via the missing electron child binary.
+
+--- a/packages/ai-search/src/gsk.ts
++++ b/packages/ai-search/src/gsk.ts
+@@ -732,19 +732,49 @@
+   creditBalance?: number
+ }
+ 
+-/** Current login info; null when not logged in */
++/**
++ * Current login info; null when not logged in.
++ * Queries `/api/tool_cli/me` in-process (global fetch rides the main process's
++ * proxy dispatcher) rather than spawning the gsk CLI: in electron-ohos HAPs
++ * `process.execPath` points at a launcher binary that is not executable there,
++ * so child-process `gsk login-info` always fails to spawn.
++ */
+ export async function gskLoginInfo(): Promise<GskLoginInfo | null> {
+   try {
+-    const raw = await runGsk(['login-info'], SEARCH_TIMEOUT_MS, undefined, true)
+-    const d = asRecord(asRecord(raw).data ?? raw)
+-    if (!d.email) return null
+-    const info: GskLoginInfo = {
+-      email: String(d.email),
+-      plan: String(d.plan ?? d.personal_plan ?? ''),
+-    }
+-    const balance = Number(d.credit_balance)
+-    if (Number.isFinite(balance)) info.creditBalance = balance
+-    return info
++    return await withKeyRecovery(
++      async (key): Promise<GskLoginInfo | null> => {
++        if (!key) return null
++        const baseUrl = (process.env.GSK_BASE_URL || 'https://www.genspark.ai').replace(/\/+$/, '')
++        const controller = new AbortController()
++        const timer = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS)
++        try {
++          const response = await fetch(`${baseUrl}/api/tool_cli/me`, {
++            method: 'GET',
++            headers: {
++              Accept: 'application/json',
++              'Content-Type': 'application/json',
++              'X-Api-Key': key,
++            },
++            signal: controller.signal,
++          })
++          if (response.status === 401) throw new GskAuthError('HTTP 401')
++          if (!response.ok) return null
++          const raw = asRecord(await response.json())
++          const d = asRecord(raw.data ?? raw)
++          if (!d.email) return null
++          const info: GskLoginInfo = {
++            email: String(d.email),
++            plan: String(d.plan ?? d.personal_plan ?? ''),
++          }
++          const balance = Number(d.credit_balance)
++          if (Number.isFinite(balance)) info.creditBalance = balance
++          return info
++        } finally {
++          clearTimeout(timer)
++        }
++      },
++      { allowLogin: false },
++    )
+   } catch {
+     return null
+   }
