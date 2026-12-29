@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6a6afdbdcf5e998558621f905816b3ab48515186efefccf714ad0775ac16bbf4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6fa94ccf4a00d2eaf3fec403d8a342cd850f894457a696443d37308bbdd287c3"
   end
 
   depends_on "genoffice" => :build
@@ -405,7 +405,9 @@ class GenofficeDesktop < Formula
     ].each { |entry| assert_match entry, listing }
 
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_includes listing, "resources/resfile/resources/app/#{package.fetch("main")}"
+    main_bundle = "resources/resfile/resources/app/#{package.fetch("main")}"
+    assert_includes listing, main_bundle
+    assert_includes shell_output("unzip -p #{hap} #{main_bundle}"), "/api/tool_cli/me"
     assert_equal version.to_s, package["version"]
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
