@@ -1,0 +1,36 @@
+diff --git a/src/main/kimi/kimi-acp-launch-spec.ts b/src/main/kimi/kimi-acp-launch-spec.ts
+index e2546af..18a6052 100644
+--- a/src/main/kimi/kimi-acp-launch-spec.ts
++++ b/src/main/kimi/kimi-acp-launch-spec.ts
+@@ -21,12 +21,31 @@ const KIMI_SESSION_HISTORY: StructuredAgentSessionHistory = {
+     })
+ }
+ 
++const KIMI_PROXY_ENV_KEYS = [
++  'HTTP_PROXY',
++  'http_proxy',
++  'HTTPS_PROXY',
++  'https_proxy',
++  'ALL_PROXY',
++  'all_proxy'
++]
++
+ export const KIMI_LAUNCH_SPEC: AcpLaunchSpec = {
+   agent: 'kimi',
+   command: 'kimi',
+   args: () => ['acp'],
+   // A staged update would otherwise replace the binary when the chat starts.
+   env: { KIMI_CODE_NO_AUTO_UPDATE: '1' },
++  // --jitless disables WebAssembly, so npm undici's WASM proxy parser throws on every request.
++  scrubEnvironment: (env) => {
++    if ((process.platform as string) !== 'openharmony') {
++      return []
++    }
++    for (const key of KIMI_PROXY_ENV_KEYS) {
++      delete env[key]
++    }
++    return [...KIMI_PROXY_ENV_KEYS]
++  },
+   dialect: KIMI_ACP_DIALECT,
+   loginCommand: agentSessionSetupFor('kimi')?.loginCommand ?? [],
+   account: directoryAccountBinding('KIMI_CODE_HOME', (homePath) => join(homePath, '.kimi-code')),
