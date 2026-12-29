@@ -1,8 +1,8 @@
 class MulticaDesktop < Formula
   desc "Desktop shell for the Multica AI agent workspace (Electron HAP for OpenHarmony)"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.17.4.tar.gz"
-  sha256 "dbc6400ac1c3a3e93716f62dea4d81681da686e818ba2c6f617fee334f54f2bb"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.18.0.tar.gz"
+  sha256 "b13158b76ddd03b42c02d747391cb6c865ded29b01839dd8aaf69f15233b4939"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
   livecheck do
@@ -11,8 +11,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.17.4-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "aca9ee066793a40bb22091edac8628c5db9c829fafb948d7721a388bfaee27ea"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e4fd6436384a4bd76c1a305f901290c6abedf5e69e38b0497e5acdf9d52ba3f5"
   end
 
   depends_on "gnu-tar" => :build
@@ -79,7 +79,7 @@ class MulticaDesktop < Formula
     super
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    upstream_lock_sha = "df9ec9c0215ed126bcd2895e861772017b2a828c309abd74e351ee354c37d6a7"
+    upstream_lock_sha = "7a34aa770c26897ede2775e4cc01ea472422f681ee0890d232dbff7666b7c1a9"
     if Digest::SHA256.file(buildpath/"pnpm-lock.yaml").hexdigest != upstream_lock_sha
       odie "upstream lockfile changed; regenerate the OHOS lockfile"
     end
@@ -139,7 +139,7 @@ class MulticaDesktop < Formula
     odie "pnpm lockfile missing packages or snapshots section" if packages_start.nil? || snapshots_start.nil?
     packages = lines[packages_start...snapshots_start]
                .reject { |line| line.start_with?("    deprecated: ") }.join
-    ohos_packages_sha = "f69a3fc9f04792ccdc1f59615a76c9226b6e36e5cec2e769083454b751e11256"
+    ohos_packages_sha = "df7198ddd230fb22eeeb37343e34446fbe0ea16886c673091dd577ae07663040"
     if Digest::SHA256.hexdigest(packages) != ohos_packages_sha
       odie "OHOS pnpm resolved packages changed"
     end
