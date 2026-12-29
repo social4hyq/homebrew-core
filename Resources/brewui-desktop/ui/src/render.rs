@@ -124,13 +124,13 @@ pub(crate) fn action_button(
 ) -> Stateful<Div> {
     let label = label.into();
     let (bg, fg, border) = match kind {
-        BtnKind::Primary => (p.cta, p.on_accent, p.cta),
+        BtnKind::Primary => (p.cta, p.on_cta, p.cta),
         BtnKind::Secondary => (p.panel_alt, p.text, p.border),
         BtnKind::Ghost => (rgba(0x00000000), p.muted, rgba(0x00000000)),
         BtnKind::Danger => (p.error_soft, p.error, rgba(0x00000000)),
     };
     let hover_bg = match kind {
-        BtnKind::Primary => p.accent,
+        BtnKind::Primary => p.cta_hover,
         BtnKind::Secondary | BtnKind::Ghost | BtnKind::Danger => p.hover,
     };
     let disabled_bg = match kind {
@@ -159,10 +159,7 @@ pub(crate) fn action_button(
         .child(label);
     if enabled {
         d = d
-            .when(kind != BtnKind::Primary, |d| {
-                d.hover(move |s| s.bg(hover_bg))
-            })
-            .when(kind == BtnKind::Primary, |d| d.hover(|s| s.opacity(0.9)))
+            .hover(move |s| s.bg(hover_bg))
             .cursor_pointer()
             .focusable()
             .focus_visible(move |style| style.border_color(p.accent).bg(hover_bg));
@@ -420,9 +417,9 @@ fn input_field_inner(
         .text_align(TextAlign::Left)
         .gap(px(2.0))
         .rounded(px(7.0))
-        .bg(p.panel_alt)
+        .bg(p.elevated)
         .border_1()
-        .border_color(if focused { p.accent } else { p.border })
+        .border_color(if focused { p.cta } else { p.border })
         .text_size(theme::scaled(12.5))
         .text_color(color)
         .overflow_hidden()
@@ -485,9 +482,9 @@ pub(crate) fn textarea_field(
         .px(px(10.0))
         .py(px(8.0))
         .rounded(px(7.0))
-        .bg(p.panel_alt)
+        .bg(p.elevated)
         .border_1()
-        .border_color(if focused { p.accent } else { p.border })
+        .border_color(if focused { p.cta } else { p.border })
         .text_size(theme::scaled(12.0))
         .font_family("monospace")
         .line_height(theme::scaled(18.0))
@@ -624,7 +621,7 @@ pub(crate) fn segmented_control<const N: usize>(
                 .rounded(px(5.0))
                 .text_size(theme::scaled(12.0))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(if selected { p.on_accent } else { p.text })
+                .text_color(if selected { p.on_cta } else { p.text })
                 .bg(if selected { p.cta } else { rgba(0x00000000) })
                 .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                 .cursor_pointer()
@@ -665,11 +662,19 @@ pub(crate) fn page_header(title: &str, subtitle: String, p: Palette) -> Div {
 pub(crate) fn command_block(
     this: Entity<BrewUi>,
     id: &str,
+    copied: bool,
     command: String,
     summary: &str,
     p: Palette,
 ) -> Div {
     let command_copy = command.clone();
+    let block_id = id.to_string();
+    let copy_label = if copied {
+        l10n::text("已复制", "Copied")
+    } else {
+        l10n::text("复制", "Copy")
+    };
+    let copy_fg = if copied { p.cta } else { p.muted };
     div()
         .w_full()
         .flex()
@@ -687,22 +692,45 @@ pub(crate) fn command_block(
                 .gap(px(6.0))
                 .px(px(10.0))
                 .bg(p.panel_alt)
+                .child(icons::icon(icons::COMMAND, 13.0, p.muted))
                 .child(
                     div()
-                        .text_size(theme::scaled(10.0))
+                        .text_size(theme::scaled(11.0))
                         .text_color(p.muted)
-                        .child(l10n::text(">_  终端命令", ">_  Terminal Command")),
+                        .child(if command.contains('\n') {
+                            l10n::text("多条终端命令", "Terminal commands")
+                        } else {
+                            l10n::text("终端命令", "Terminal Command")
+                        }),
                 )
                 .child(div().flex_1())
-                .child(action_button(
-                    this,
-                    SharedString::from(format!("{id}-copy")),
-                    l10n::text("复制", "Copy"),
-                    BtnKind::Ghost,
-                    true,
-                    p,
-                    move |ui, _window, cx| ui.copy_text(command_copy.clone(), cx),
-                )),
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}-copy")))
+                        .role(Role::Button)
+                        .aria_label(copy_label)
+                        .focusable()
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .h(px(24.0))
+                        .px(px(6.0))
+                        .rounded(px(4.0))
+                        .hover(move |s| s.bg(p.hover))
+                        .child(icons::icon(icons::COPY, 12.0, copy_fg))
+                        .child(
+                            div()
+                                .text_size(theme::scaled(11.0))
+                                .text_color(copy_fg)
+                                .child(copy_label),
+                        )
+                        .on_click(move |_, _window, cx| {
+                            this.update(cx, |ui, cx| {
+                                ui.copy_command_block(block_id.clone(), command_copy.clone(), cx);
+                            });
+                        }),
+                ),
         )
         .child(
             div()
@@ -777,6 +805,15 @@ pub(crate) fn kv_row(
     value: impl Into<SharedString>,
     p: Palette,
 ) -> Div {
+    kv_row_sized(label, value, p, 100.0)
+}
+
+pub(crate) fn kv_row_sized(
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    p: Palette,
+    label_width: f32,
+) -> Div {
     div()
         .w_full()
         .flex()
@@ -785,7 +822,7 @@ pub(crate) fn kv_row(
         .py(px(3.0))
         .child(
             div()
-                .w(px(100.0))
+                .w(px(label_width))
                 .flex_none()
                 .text_size(theme::scaled(11.0))
                 .text_color(p.muted)
@@ -1248,15 +1285,7 @@ impl BrewUi {
             }
             _ => {}
         }
-        right = right.child(toolbar_icon_button(
-            _this.clone(),
-            "command-palette-open",
-            icons::COMMAND,
-            l10n::text("命令面板 (Ctrl+K)", "Command Palette (Ctrl+K)"),
-            true,
-            *p,
-            |ui, window, cx| ui.open_command_palette(false, window, cx),
-        ));
+
         div()
             .h(px(48.0))
             .flex_none()
@@ -2490,7 +2519,8 @@ impl BrewUi {
             .child(command_block(
                 this.clone(),
                 "cleanup-sheet-command",
-                command_text,
+                                self.copied_command_id.as_deref() == Some("cleanup-sheet-command"),
+command_text,
                 l10n::text("确认后执行此清理命令", "This command runs after confirmation"),
                 *p,
             ))

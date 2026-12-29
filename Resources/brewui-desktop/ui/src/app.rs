@@ -49,6 +49,21 @@ pub enum Page {
     Configuration,
 }
 
+fn bulk_upgrade_job_label(args: &[String]) -> String {
+    let dry_run = args.iter().any(|a| a == "--dry-run");
+    let kind = if args.iter().any(|a| a == "--cask") {
+        "Cask"
+    } else {
+        "Formula"
+    };
+    match (dry_run, kind) {
+        (true, "Cask") => "预览 Cask 升级".to_string(),
+        (true, _) => "预览 Formula 升级".to_string(),
+        (false, "Cask") => "升级 Cask".to_string(),
+        (false, _) => "升级 Formula".to_string(),
+    }
+}
+
 impl Page {
     pub fn title(self) -> &'static str {
         match self {
@@ -57,39 +72,37 @@ impl Page {
             Page::DesktopApps => l10n::text("桌面应用", "Desktop Apps"),
             Page::Discover => l10n::text("发现", "Discover"),
             Page::Services => l10n::text("服务", "Services"),
-            Page::Doctor => l10n::text("Doctor 诊断", "Doctor"),
-            Page::Configuration => l10n::text("配置", "Settings"),
+            Page::Doctor => l10n::text("诊断", "Doctor"),
+            Page::Configuration => l10n::text("配置", "Configuration"),
         }
     }
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            Page::Installed => {
-                l10n::text("已安装的 formula 与 cask", "Installed formulae and casks")
-            }
+            Page::Installed => l10n::text(
+                "浏览或搜索已安装的软件包",
+                "Browse or search your installed packages",
+            ),
             Page::Upgrades => l10n::text(
-                "可用更新与版本预览",
-                "Available upgrades and version previews",
+                "查看并升级有新版本的软件包",
+                "Review and upgrade outdated packages",
             ),
             Page::DesktopApps => l10n::text(
                 "浏览侧载下载并管理调试签名安装的 OHOS 桌面应用",
                 "Browse sideload downloads and manage debug-signed OHOS desktop apps",
             ),
             Page::Discover => l10n::text(
-                "浏览 Harmonybrew 软件源目录",
-                "Browse the Harmonybrew catalogue",
+                "浏览并搜索 Harmonybrew 软件包",
+                "Browse and search Harmonybrew packages",
             ),
-            Page::Services => l10n::text(
-                "查看并管理 brew-services 后台服务",
-                "Manage brew-services background services",
-            ),
+            Page::Services => l10n::text("查看你的 Homebrew 服务", "View your Homebrew services"),
             Page::Doctor => l10n::text(
-                "实时 Harmonybrew 环境诊断",
-                "Live Harmonybrew environment diagnostics",
+                "检查 Homebrew 安装是否存在问题",
+                "Check your Homebrew installation for problems",
             ),
             Page::Configuration => l10n::text(
-                "外观、软件源与信任、brew.env 与环境报告",
-                "Appearance, sources & trust, brew.env and environment reports",
+                "Homebrew 环境与诊断信息",
+                "Homebrew environment & diagnostics",
             ),
         }
     }
@@ -384,7 +397,7 @@ pub struct BrewUi {
     pub installed_scroll: UniformListScrollHandle,
     pub pending_uninstall: String,
     pub uninstall_blocked: String,
-    pub pending_upgrade_casks: Vec<String>,
+    pub pending_upgrade_plans: std::collections::VecDeque<Vec<String>>,
     pub pending_upgrade_dry_run: bool,
 
     pub discover_kind: String,
@@ -456,6 +469,7 @@ pub struct BrewUi {
     pub console_expanded: bool,
     pub console_auto_expand: bool,
     pub console_color: bool,
+    pub copied_command_id: Option<String>,
     pub console_scroll: ScrollHandle,
     pub console_focus: FocusHandle,
     pub console_selection_anchor: Option<usize>,
@@ -529,7 +543,7 @@ impl BrewUi {
             .unwrap_or(true);
         let console_color = std::fs::read_to_string(CONSOLE_COLOR_PATH)
             .map(|text| matches!(text.trim(), "1" | "true" | "on"))
-            .unwrap_or(false);
+            .unwrap_or(true);
         let console_height = std::fs::read_to_string(CONSOLE_HEIGHT_PATH)
             .ok()
             .and_then(|text| text.trim().parse::<f32>().ok())
@@ -572,7 +586,7 @@ impl BrewUi {
             installed_scroll: UniformListScrollHandle::new(),
             pending_uninstall: String::new(),
             uninstall_blocked: String::new(),
-            pending_upgrade_casks: Vec::new(),
+            pending_upgrade_plans: std::collections::VecDeque::new(),
             pending_upgrade_dry_run: false,
             discover_kind: "all".to_string(),
             discover_query: String::new(),
@@ -642,6 +656,7 @@ impl BrewUi {
             console_expanded: false,
             console_auto_expand,
             console_color,
+            copied_command_id: None,
             console_scroll: ScrollHandle::new(),
             console_focus: cx.focus_handle(),
             console_selection_anchor: None,
@@ -2264,37 +2279,22 @@ impl BrewUi {
                                 this.refresh_taps(window, cx);
                             }
                             AfterJob::UpgradeRemainingCasks => {
-                                let dry_run = this.pending_upgrade_dry_run;
-                                let casks = if success {
-                                    std::mem::take(&mut this.pending_upgrade_casks)
+                                let next = if success {
+                                    this.pending_upgrade_plans.pop_front()
                                 } else {
-                                    this.pending_upgrade_casks.clear();
-                                    Vec::new()
+                                    this.pending_upgrade_plans.clear();
+                                    None
                                 };
-                                if !casks.is_empty() {
-                                    let mut args = vec!["upgrade".to_string()];
-                                    if dry_run {
-                                        args.push("--dry-run".to_string());
-                                    }
-                                    args.push("--cask".to_string());
-                                    args.extend(casks);
+                                if let Some(next_args) = next {
+                                    let label = bulk_upgrade_job_label(&next_args);
                                     this.run_write(
                                         window,
                                         cx,
-                                        if dry_run {
-                                            "预览 Cask 升级"
-                                        } else {
-                                            "升级 Cask"
-                                        }
-                                        .to_string(),
-                                        args,
-                                        if dry_run {
-                                            AfterJob::None
-                                        } else {
-                                            AfterJob::Inventory
-                                        },
+                                        label,
+                                        next_args,
+                                        AfterJob::UpgradeRemainingCasks,
                                     );
-                                } else if !dry_run {
+                                } else {
                                     this.refresh_inventory(window, cx);
                                     if this.desktop_loaded {
                                         this.refresh_desktop_state(window, cx);
@@ -2754,6 +2754,7 @@ impl BrewUi {
             vec![
                 "bundle".to_string(),
                 "install".to_string(),
+                "--no-upgrade".to_string(),
                 format!("--file={path}"),
             ],
             AfterJob::Inventory,
@@ -2853,19 +2854,60 @@ impl BrewUi {
         cx.notify();
     }
 
-    pub fn bulk_upgrade_display_command(&self) -> String {
+    fn bulk_upgrade_inputs(&self, list: &[LivePkg]) -> (Vec<String>, Vec<String>) {
+        let formulae: Vec<String> = list
+            .iter()
+            .filter(|p| {
+                p.kind == "formula"
+                    && bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed())
+            })
+            .map(|p| p.arg())
+            .collect();
+        let casks: Vec<String> = list
+            .iter()
+            .filter(|p| {
+                p.kind == "cask" && bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed())
+            })
+            .map(|p| p.arg())
+            .collect();
+        (formulae, casks)
+    }
+
+    pub fn bulk_upgrade_blocks(&self) -> Vec<(String, String)> {
         let all = self.filtered_upgrades();
-        let formulae: Vec<String> = all
-            .iter()
-            .filter(|pkg| pkg.kind == "formula")
-            .map(|pkg| pkg.arg())
-            .collect();
-        let casks: Vec<String> = all
-            .iter()
-            .filter(|pkg| pkg.kind == "cask")
-            .map(|pkg| pkg.arg())
-            .collect();
-        crate::commands::bulk_upgrade_display(&formulae, &casks)
+        let (formulae, casks) = self.bulk_upgrade_inputs(&all);
+        let mut out: Vec<(String, String)> = Vec::new();
+        if !formulae.is_empty() {
+            out.push((
+                format!("brew upgrade --formula {}", formulae.join(" ")),
+                l10n::text(
+                    "升级未固定且非自管理的 Formula 软件包",
+                    "Upgrades unpinned, non-self-managed formulae",
+                )
+                .to_string(),
+            ));
+        }
+        if !casks.is_empty() {
+            out.push((
+                format!("brew upgrade --cask {}", casks.join(" ")),
+                l10n::text(
+                    "升级未固定且非自管理的 Cask 软件包",
+                    "Upgrades unpinned, non-self-managed casks",
+                )
+                .to_string(),
+            ));
+        }
+        if out.is_empty() {
+            out.push((
+                "brew upgrade".to_string(),
+                l10n::text(
+                    "升级未固定且非自管理的新版本软件包",
+                    "Upgrades unpinned, non-self-managed packages with newer versions",
+                )
+                .to_string(),
+            ));
+        }
+        out
     }
 
     pub fn sync_native_menus(&mut self, cx: &mut Context<Self>) {
@@ -2996,6 +3038,14 @@ impl BrewUi {
             &mut sig,
             UiMenuAction::Refresh,
             CommandAction::Refresh.label(),
+            false,
+            false,
+        );
+        add(
+            &mut view,
+            &mut sig,
+            UiMenuAction::CommandPalette,
+            l10n::text("命令面板…", "Command Palette…"),
             false,
             false,
         );
@@ -3236,6 +3286,23 @@ impl BrewUi {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.notice = l10n::text("已复制", "Copied").to_string();
         cx.notify();
+    }
+
+    pub fn copy_command_block(&mut self, id: String, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.copied_command_id = Some(id.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let executor = cx.background_executor().clone();
+            executor.timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.copied_command_id.as_deref() == Some(id.as_str()) {
+                    this.copied_command_id = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn input_edit(&self, target: InputTarget) -> TextEditState {
@@ -3877,78 +3944,15 @@ impl BrewUi {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let formulae: Vec<String> = list
-            .iter()
-            .filter(|p| {
-                p.kind == "formula"
-                    && bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed())
-            })
-            .map(|p| p.arg())
-            .collect();
-        let casks: Vec<String> = list
-            .iter()
-            .filter(|p| {
-                p.kind == "cask" && bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed())
-            })
-            .map(|p| p.arg())
-            .collect();
-        self.pending_upgrade_casks = casks.clone();
-        self.pending_upgrade_dry_run = dry_run;
-        if dry_run {
-            if !formulae.is_empty() {
-                let mut args = vec![
-                    "upgrade".to_string(),
-                    "--dry-run".to_string(),
-                    "--formula".to_string(),
-                ];
-                args.extend(formulae);
-                self.run_write(
-                    window,
-                    cx,
-                    "预览 Formula 升级".to_string(),
-                    args,
-                    AfterJob::UpgradeRemainingCasks,
-                );
-            } else if !casks.is_empty() {
-                self.pending_upgrade_casks.clear();
-                let mut args = vec![
-                    "upgrade".to_string(),
-                    "--dry-run".to_string(),
-                    "--cask".to_string(),
-                ];
-                args.extend(casks);
-                self.run_write(
-                    window,
-                    cx,
-                    "预览 Cask 升级".to_string(),
-                    args,
-                    AfterJob::None,
-                );
-            }
+        let (formulae, casks) = self.bulk_upgrade_inputs(&list);
+        let plans = crate::commands::bulk_upgrade_plans(&formulae, &casks, dry_run);
+        let mut queue: std::collections::VecDeque<Vec<String>> = plans.into();
+        let Some(first) = queue.pop_front() else {
             return;
-        }
-        if !formulae.is_empty() {
-            let mut args = vec!["upgrade".to_string(), "--formula".to_string()];
-            args.extend(formulae);
-            self.run_write(
-                window,
-                cx,
-                "升级 Formula".to_string(),
-                args,
-                AfterJob::UpgradeRemainingCasks,
-            );
-        } else if !casks.is_empty() {
-            self.pending_upgrade_casks.clear();
-            let mut args = vec!["upgrade".to_string(), "--cask".to_string()];
-            args.extend(casks);
-            self.run_write(
-                window,
-                cx,
-                "升级 Cask".to_string(),
-                args,
-                AfterJob::Inventory,
-            );
-        }
+        };
+        self.pending_upgrade_plans = queue;
+        let label = bulk_upgrade_job_label(&first);
+        self.run_write(window, cx, label, first, AfterJob::UpgradeRemainingCasks);
     }
 
     pub fn run_self_upgrade(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -4211,10 +4215,19 @@ impl BrewUi {
         let Some(args) = doctor_fix_args(&command) else {
             return;
         };
+        self.run_doctor_fix_args(args, window, cx);
+    }
+
+    pub fn run_doctor_fix_args(
+        &mut self,
+        args: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.run_write(
             window,
             cx,
-            "运行 Doctor 修复".to_string(),
+            "执行 Doctor 修复".to_string(),
             args,
             AfterJob::Doctor,
         );
@@ -4352,21 +4365,7 @@ fn valid_segment(segment: &str) -> bool {
     chars.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'_' | b'.' | b'@' | b'-'))
 }
 
-pub fn doctor_fix_args(command: &str) -> Option<Vec<String>> {
-    let trimmed = command.trim();
-    let rest = trimmed.strip_prefix("brew ")?;
-    let parts: Vec<&str> = rest.split_whitespace().collect();
-    if parts.len() == 2 && matches!(parts[0], "link" | "unlink") && valid_package_name(parts[1]) {
-        return Some(vec![parts[0].to_string(), parts[1].to_string()]);
-    }
-    if parts.len() == 1 && matches!(parts[0], "cleanup" | "update") {
-        return Some(vec![parts[0].to_string()]);
-    }
-    if parts.len() == 2 && parts[0] == "cleanup" && parts[1] == "--prune=all" {
-        return Some(vec![parts[0].to_string(), parts[1].to_string()]);
-    }
-    None
-}
+pub(crate) use crate::commands::doctor_fix_args;
 
 fn valid_package_name(name: &str) -> bool {
     let parts: Vec<&str> = name.split('/').collect();

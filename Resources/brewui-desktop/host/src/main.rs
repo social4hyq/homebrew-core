@@ -327,10 +327,13 @@ fn classify_brew_command(arguments: &[String], home: &Path) -> Result<JobKind, S
             return Ok(JobKind::Write);
         }
     }
-    if values.len() == 3
+    if values.len() >= 3
         && values[0] == "bundle"
         && values[1] == "install"
-        && valid_bundle_file(values[2], home)
+        && ((values.len() == 3 && valid_bundle_file(values[2], home))
+            || (values.len() == 4
+                && values[2] == "--no-upgrade"
+                && valid_bundle_file(values[3], home)))
     {
         return Ok(JobKind::Write);
     }
@@ -361,6 +364,9 @@ fn classify_brew_command(arguments: &[String], home: &Path) -> Result<JobKind, S
         if arguments.len() == 3 && values[1] == "--formula" && valid_trust_target(values[2], 3) {
             return Ok(JobKind::Write);
         }
+    }
+    if valid_fix_argv(&values) {
+        return Ok(JobKind::Write);
     }
     let prefixes: &[(&[&str], JobKind)] = &[
         (&["upgrade", "--dry-run", "--formula"], JobKind::Preview),
@@ -397,6 +403,32 @@ fn classify_brew_command(arguments: &[String], home: &Path) -> Result<JobKind, S
         }
     }
     Err("Unsupported Homebrew operation".into())
+}
+
+fn valid_fix_argv(values: &[&str]) -> bool {
+    let Some(sub) = values.first().copied() else {
+        return false;
+    };
+    match sub {
+        "update" => values == ["update"] || values == ["update", "--quiet"],
+        "cleanup" => values == ["cleanup"] || values == ["cleanup", "--prune=all"],
+        "link" | "unlink" => {
+            let names = &values[1..];
+            !names.is_empty() && names.len() <= 20 && names.iter().all(|n| valid_package(n))
+        }
+        "install" => {
+            let rest = &values[1..];
+            let names = match rest.first().copied() {
+                Some("--formula" | "--cask") => &rest[1..],
+                _ => rest,
+            };
+            if names.is_empty() || names.len() > 20 || !names.iter().all(|n| valid_package(n)) {
+                return false;
+            }
+            names.iter().all(|n| matches!(n.split('/').count(), 1 | 3))
+        }
+        _ => false,
+    }
 }
 
 fn classify_ohos_app(paths: &HostPaths, arguments: &[String]) -> Result<JobKind, String> {
@@ -547,14 +579,8 @@ fn proxy_environment_from_json(value: &Json) -> Vec<(String, String)> {
     if port == 0 || port > 65535 {
         return Vec::new();
     }
-    let username = value
-        .get("username")
-        .and_then(Json::as_str)
-        .unwrap_or("");
-    let password = value
-        .get("password")
-        .and_then(Json::as_str)
-        .unwrap_or("");
+    let username = value.get("username").and_then(Json::as_str).unwrap_or("");
+    let password = value.get("password").and_then(Json::as_str).unwrap_or("");
     let exclusions: Vec<&str> = value
         .get("exclusionList")
         .and_then(Json::as_array)
@@ -2518,9 +2544,11 @@ mod tests {
             (args(&["install", "--formula", "demo-desktop"]), true),
         ] {
             let command = configured_command(&paths, &paths.brew, &arguments, interactive);
-            assert!(command
-                .get_envs()
-                .all(|(key, _)| key.to_string_lossy() != "HOMEBREW_NO_REQUIRE_TAP_TRUST"));
+            assert!(
+                command
+                    .get_envs()
+                    .all(|(key, _)| key.to_string_lossy() != "HOMEBREW_NO_REQUIRE_TAP_TRUST")
+            );
         }
     }
 
@@ -2547,6 +2575,11 @@ mod tests {
             &["unlink", "openssl@3"][..],
             &["bundle", "dump", "--file=Brewfile", "--force"][..],
             &["bundle", "install", "--file=Brewfile"][..],
+            &["bundle", "install", "--no-upgrade", "--file=Brewfile"][..],
+            &["install", "wget"][..],
+            &["install", "eigen", "icu4c@79", "libunwind"][..],
+            &["install", "--formula", "libnghttp2", "libngtcp2"][..],
+            &["link", "dotnet@11", "lunasvg"][..],
             &[
                 "bundle",
                 "install",
@@ -2696,7 +2729,6 @@ mod tests {
         let paths = HostPaths::for_tests();
         for command in [
             &["ohos-app-not-a-command"][..],
-            &["install", "wget"][..],
             &["search", "wget"][..],
             &["bundle", "dump", "--file=../Brewfile", "--force"][..],
             &["bundle", "dump", "--file=/tmp/Brewfile", "--force"][..],
@@ -2706,6 +2738,10 @@ mod tests {
             &["bundle", "install", "--file=../Brewfile"][..],
             &["bundle", "install", "--file=/tmp/Brewfile"][..],
             &["bundle", "install", "--file=Brewfile", "--force"][..],
+            &["bundle", "install", "--no-upgrade", "--file=../Brewfile"][..],
+            &["install", "--force", "foo"][..],
+            &["install", "foo/bar"][..],
+            &["link"][..],
             &["link", "--overwrite", "openssl@3"][..],
             &["unlink", "--force", "openssl@3"][..],
             &["link", "a/b/c/d"][..],
@@ -2793,12 +2829,8 @@ mod tests {
         assert!(lookup_env(&brew_command, "HOMEBREW_USER_CONFIG_HOME").is_none());
         assert!(lookup_env(&brew_command, "HOMEBREW_NO_REQUIRE_TAP_TRUST").is_none());
 
-        let app_command = configured_command(
-            &paths,
-            &paths.ohos_app,
-            &args(&["state", "--json"]),
-            false,
-        );
+        let app_command =
+            configured_command(&paths, &paths.ohos_app, &args(&["state", "--json"]), false);
         assert_eq!(
             lookup_env(&app_command, "HOMEBREW_XDG_CONFIG_HOME"),
             env::var("HOMEBREW_XDG_CONFIG_HOME").ok()
@@ -2962,11 +2994,7 @@ mod tests {
         )
         .unwrap();
         let env = proxy_environment_from_json(&value);
-        let lookup = |key: &str| {
-            env.iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.as_str())
-        };
+        let lookup = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         assert_eq!(
             lookup("HTTPS_PROXY"),
             Some("http://u%40corp:p%3As@proxy.corp.example:8080")
@@ -2978,8 +3006,7 @@ mod tests {
         let direct = JsonParser::parse(r#"{"host":"","port":0}"#).unwrap();
         assert!(proxy_environment_from_json(&direct).is_empty());
         let wildcard =
-            JsonParser::parse(r#"{"host":"proxy","port":8080,"exclusionList":["*"]}"#)
-                .unwrap();
+            JsonParser::parse(r#"{"host":"proxy","port":8080,"exclusionList":["*"]}"#).unwrap();
         assert!(proxy_environment_from_json(&wildcard).is_empty());
     }
 
@@ -2995,14 +3022,13 @@ mod tests {
         );
         assert!(ca_environment(Some("/tmp/brewui-nonexistent-ca.pem")).is_empty());
         let path = env::temp_dir().join(format!("brewui-host-ca-{}.pem", std::process::id()));
-        fs::write(&path, "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n")
-            .unwrap();
+        fs::write(
+            &path,
+            "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n",
+        )
+        .unwrap();
         let env = ca_environment(Some(path.to_str().unwrap()));
-        let lookup = |key: &str| {
-            env.iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.as_str())
-        };
+        let lookup = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         assert_eq!(lookup("CURL_CA_BUNDLE"), path.to_str());
         assert_eq!(lookup("SSL_CERT_FILE"), path.to_str());
         assert_eq!(lookup("SSL_CERT_DIR"), Some(SYSTEM_CA_PATH));

@@ -83,7 +83,7 @@ impl CommandAction {
             Self::GoDiscover => l10n::text("发现", "Discover"),
             Self::GoDesktopApps => l10n::text("桌面应用", "Desktop Apps"),
             Self::GoServices => l10n::text("服务", "Services"),
-            Self::GoDoctor => l10n::text("Doctor 诊断", "Doctor"),
+            Self::GoDoctor => l10n::text("诊断", "Doctor"),
             Self::GoConfig => l10n::text("配置", "Configuration"),
             Self::Refresh => l10n::text("刷新", "Refresh"),
             Self::UpgradeAll => l10n::text("全部升级", "Upgrade All"),
@@ -238,25 +238,175 @@ pub fn cleanup_args(prune_all: bool, dry_run: bool) -> Vec<String> {
     args
 }
 
-pub fn bulk_upgrade_display(formulae: &[String], casks: &[String]) -> String {
-    fn compact(names: &[String]) -> String {
-        if names.len() <= 4 {
-            names.join(" ")
-        } else {
-            format!("{} …", names[..4].join(" "))
+pub fn bulk_upgrade_plans(
+    formulae: &[String],
+    casks: &[String],
+    dry_run: bool,
+) -> Vec<Vec<String>> {
+    let mut plans = Vec::new();
+    for (kind, names) in [("formula", formulae), ("cask", casks)] {
+        if names.is_empty() {
+            continue;
+        }
+        let mut args = vec!["upgrade".to_string()];
+        if dry_run {
+            args.push("--dry-run".to_string());
+        }
+        args.push(format!("--{kind}"));
+        args.extend(names.iter().cloned());
+        plans.push(args);
+    }
+    plans
+}
+
+pub fn bulk_upgrade_command_lines(formulae: &[String], casks: &[String]) -> Vec<String> {
+    bulk_upgrade_plans(formulae, casks, false)
+        .into_iter()
+        .map(|args| format!("brew {}", args.join(" ")))
+        .collect()
+}
+
+fn valid_fix_package(target: &str) -> bool {
+    let bytes = target.as_bytes();
+    if bytes.is_empty() || bytes.len() > 256 {
+        return false;
+    }
+    let lower = target.to_ascii_lowercase();
+    if lower.ends_with(".rb") || lower.ends_with(".json") {
+        return false;
+    }
+    let segments: Vec<&str> = target.split('/').collect();
+    if segments.is_empty() || segments.len() > 3 {
+        return false;
+    }
+    for segment in &segments {
+        if segment.is_empty() || *segment == "." || *segment == ".." {
+            return false;
+        }
+        let mut chars = segment.bytes();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        if !first.is_ascii_alphanumeric() {
+            return false;
+        }
+        if !chars
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'_' | b'.' | b'@' | b'-'))
+        {
+            return false;
         }
     }
-    match (formulae.is_empty(), casks.is_empty()) {
-        (false, true) => format!("brew upgrade --formula {}", compact(formulae)),
-        (true, false) => format!("brew upgrade --cask {}", compact(casks)),
-        _ => "brew upgrade".to_string(),
+    true
+}
+
+pub fn valid_fix_argv(values: &[&str]) -> bool {
+    let Some(sub) = values.first().copied() else {
+        return false;
+    };
+    match sub {
+        "update" => values == ["update"] || values == ["update", "--quiet"],
+        "cleanup" => values == ["cleanup"] || values == ["cleanup", "--prune=all"],
+        "link" | "unlink" => {
+            let names = &values[1..];
+            !names.is_empty() && names.len() <= 20 && names.iter().all(|n| valid_fix_package(n))
+        }
+        "install" => {
+            let rest = &values[1..];
+            let names = match rest.first().copied() {
+                Some("--formula" | "--cask") => &rest[1..],
+                _ => rest,
+            };
+            if names.is_empty() || names.len() > 20 || !names.iter().all(|n| valid_fix_package(n)) {
+                return false;
+            }
+            names.iter().all(|n| matches!(n.split('/').count(), 1 | 3))
+        }
+        _ => false,
     }
+}
+
+pub fn doctor_fix_args(command: &str) -> Option<Vec<String>> {
+    let trimmed = command.trim();
+    let rest = trimmed.strip_prefix("brew ")?;
+    if rest.chars().any(|c| {
+        matches!(
+            c,
+            '\n' | '\r' | ';' | '|' | '&' | '<' | '>' | '$' | '`' | '\\'
+        )
+    }) {
+        return None;
+    }
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.is_empty() || !valid_fix_argv(&parts) {
+        return None;
+    }
+    Some(parts.iter().map(|s| (*s).to_string()).collect())
+}
+
+pub fn doctor_remediation_prose(text: &str, commands: &[String]) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("You can solve this by running:") || commands.iter().any(|c| c == t) {
+            continue;
+        }
+        if t.is_empty() && kept.last().is_some_and(|last| last.trim().is_empty()) {
+            continue;
+        }
+        kept.push(line.trim_end());
+    }
+    while kept.first().is_some_and(|line| line.trim().is_empty()) {
+        kept.remove(0);
+    }
+    while kept.last().is_some_and(|line| line.trim().is_empty()) {
+        kept.pop();
+    }
+    kept.join("\n")
+}
+
+pub fn group_brew_config(entries: &[(String, String)]) -> Vec<(u8, Vec<(String, String)>)> {
+    const HOME_KEYS: &[&str] = &[
+        "HOMEBREW_VERSION",
+        "ORIGIN",
+        "HEAD",
+        "Last commit",
+        "Branch",
+        "Core tap JSON",
+        "Core cask tap JSON",
+        "HOMEBREW_PREFIX",
+        "Homebrew Ruby",
+    ];
+    const BUILD_KEYS: &[&str] = &[
+        "HOMEBREW_CASK_OPTS",
+        "HOMEBREW_DOWNLOAD_CONCURRENCY",
+        "HOMEBREW_MAKE_JOBS",
+        "HOMEBREW_FORBID_PACKAGES_FROM_PATHS",
+    ];
+    let mut groups: [Vec<(String, String)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    for (k, v) in entries {
+        let idx = if HOME_KEYS.contains(&k.as_str()) {
+            0
+        } else if BUILD_KEYS.contains(&k.as_str()) {
+            2
+        } else {
+            1
+        };
+        groups[idx].push((k.clone(), v.clone()));
+    }
+    groups
+        .into_iter()
+        .enumerate()
+        .filter(|(_, rows)| !rows.is_empty())
+        .map(|(i, rows)| (i as u8, rows))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandAction, bulk_upgrade_display, cleanup_args, filter_commands, next_command_index,
+        CommandAction, bulk_upgrade_command_lines, bulk_upgrade_plans, cleanup_args,
+        doctor_fix_args, doctor_remediation_prose, filter_commands, group_brew_config,
+        next_command_index,
     };
 
     #[test]
@@ -299,15 +449,67 @@ mod tests {
     }
 
     #[test]
-    fn bulk_upgrade_command_reflects_kind_scope() {
+    fn bulk_upgrade_commands_are_exact_and_untruncated() {
         let f = vec!["git".to_string(), "rust".to_string()];
         assert_eq!(
-            bulk_upgrade_display(&f, &[]),
-            "brew upgrade --formula git rust"
+            bulk_upgrade_command_lines(&f, &[]),
+            vec!["brew upgrade --formula git rust".to_string()]
         );
-        let c = vec!["codex".to_string()];
-        assert_eq!(bulk_upgrade_display(&[], &c), "brew upgrade --cask codex");
-        assert_eq!(bulk_upgrade_display(&f, &c), "brew upgrade");
-        assert_eq!(bulk_upgrade_display(&[], &[]), "brew upgrade");
+        let many: Vec<String> = (0..6).map(|i| format!("pkg{i}")).collect();
+        let mixed = bulk_upgrade_command_lines(&many, &["codex".to_string()]);
+        assert_eq!(mixed.len(), 2);
+        assert_eq!(
+            mixed[0],
+            "brew upgrade --formula pkg0 pkg1 pkg2 pkg3 pkg4 pkg5".to_string()
+        );
+        assert_eq!(mixed[1], "brew upgrade --cask codex".to_string());
+        assert!(bulk_upgrade_command_lines(&[], &[]).is_empty());
+
+        let dry = bulk_upgrade_plans(&f, &[], true);
+        assert_eq!(dry.len(), 1);
+        assert_eq!(dry[0][..3], ["upgrade", "--dry-run", "--formula"]);
+    }
+
+    #[test]
+    fn doctor_fix_args_cover_sanctioned_remediations_only() {
+        assert_eq!(
+            doctor_fix_args("brew link dotnet@11"),
+            Some(vec!["link".to_string(), "dotnet@11".to_string()])
+        );
+        assert!(doctor_fix_args("brew install eigen icu4c@79 libunwind plutovg").is_some());
+        assert!(doctor_fix_args("brew install --formula libnghttp2 libngtcp2").is_some());
+        assert!(doctor_fix_args("brew install --cask codex").is_some());
+        assert!(doctor_fix_args("brew cleanup --prune=all").is_some());
+        assert!(doctor_fix_args("brew update").is_some());
+
+        assert!(doctor_fix_args("sudo brew link x").is_none());
+        assert!(doctor_fix_args("brew install --force x").is_none());
+        assert!(doctor_fix_args("brew uninstall x").is_none());
+        assert!(doctor_fix_args("brew tap user/tap").is_none());
+        assert!(doctor_fix_args("brew link a; rm -rf x").is_none());
+        assert!(doctor_fix_args("brew link a\nbrew uninstall b").is_none());
+        assert!(doctor_fix_args("brew install foo/bar").is_none());
+        assert!(doctor_fix_args("brew install").is_none());
+    }
+
+    #[test]
+    fn doctor_prose_and_config_grouping_are_clean() {
+        let cmds = vec!["brew link dotnet@11".to_string()];
+        let text = "You have unlinked kegs:\n  foo\nYou can solve this by running:\n  brew link dotnet@11\n";
+        assert_eq!(
+            doctor_remediation_prose(text, &cmds),
+            "You have unlinked kegs:\n  foo"
+        );
+
+        let entries = vec![
+            ("HOMEBREW_VERSION".to_string(), "7.0".to_string()),
+            ("CPU".to_string(), "arm64".to_string()),
+            ("HOMEBREW_MAKE_JOBS".to_string(), "8".to_string()),
+        ];
+        let groups = group_brew_config(&entries);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].0, 0);
+        assert_eq!(groups[1].0, 1);
+        assert_eq!(groups[2].0, 2);
     }
 }
