@@ -3,13 +3,11 @@ class OrcaDesktop < Formula
   homepage "https://github.com/stablyai/orca"
   # Version follows the Orca release; shell sources live in Resources/orca-desktop
   # and the host runtime comes from the `orca` formula (same upstream tag).
-  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.323.tar.gz"
-  sha256 "b2c2ebaaf700011e960335f42651e6cda8e6c0ebf3a851b23ee61de00e87f416"
+  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.326.tar.gz"
+  sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-
-  revision 3
 
   livecheck do
     url :stable
@@ -77,6 +75,17 @@ class OrcaDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     res = tap_root/"Resources/orca-desktop"
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
+
+    # Side-load .app packaging (app-package.json) stages libexec/orcad from the
+    # installed orca keg. Refuse a stale preinstalled keg so the bundle embeds
+    # the same runtime and CLI as this formula and the tap's orca formula.
+    orca_dep = Formula["social4hyq/core/orca"]
+    odie "orca-desktop version must match orca formula" if orca_dep.version != version
+    expected_orca = orca_dep.pkg_version.to_s
+    installed_orca = formula_opt_prefix("orca").realpath.basename.to_s
+    if installed_orca != expected_orca
+      odie "stale orca keg #{installed_orca} (expected #{expected_orca}); upgrade orca first"
+    end
 
     resource("electron-ohos").fetch
     system "unzip", "-o", resource("electron-ohos").cached_download, "-d", buildpath
