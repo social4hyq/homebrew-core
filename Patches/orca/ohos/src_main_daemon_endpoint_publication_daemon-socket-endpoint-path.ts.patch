@@ -1,15 +1,15 @@
 diff --git a/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts b/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts
+index 367c3f7..2d92d5b 100644
 --- a/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts
 +++ b/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts
-@@ -3,6 +3,7 @@
+@@ -3,12 +3,16 @@ import { createHash } from 'node:crypto'
  import { lstatSync, mkdirSync } from 'node:fs'
  import { lstat, mkdir } from 'node:fs/promises'
  import { posix } from 'node:path'
-+import { isOpenHarmony } from '../../../../shared/file-write/publish-staged-file'
- import { unixSocketPathFits } from '../../../../shared/network/unix-socket-path-limit'
- import { errnoCodeOrUnknown } from '../../../../shared/errors/errno-code'
++import { isOpenHarmony } from '#shared/file-write/publish-staged-file'
+ import { unixSocketPathFits } from '#shared/network/unix-socket-path-limit'
+ import { errnoCodeOrUnknown } from '#shared/errors/errno-code'
  import { PRIVATE_DIR_MODE } from './daemon-private-file-modes'
-@@ -9,6 +10,9 @@
  
  // Keep the fallback path independent of user-directory length.
 -export const SHORT_DAEMON_SOCKET_DIR_PREFIX = '/tmp/.orca-daemon-'
@@ -20,7 +20,7 @@ diff --git a/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts
  
  export function shortDaemonSocketDir(runtimeDir: string, uid: number): string {
    const runtimeHash = createHash('sha256').update(runtimeDir).digest('hex').slice(0, 12)
-@@ -22,6 +26,9 @@
+@@ -22,6 +26,9 @@ export function resolveDaemonUnixSocketPath(
    uid: number | undefined = process.getuid?.()
  ): string {
    const preferred = posix.join(runtimeDir, socketName)

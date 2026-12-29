@@ -1,15 +1,16 @@
 diff --git a/src/main/daemon/endpoint/publication/daemon-endpoint-ownership.ts b/src/main/daemon/endpoint/publication/daemon-endpoint-ownership.ts
+index e4b746d..884cd25 100644
 --- a/src/main/daemon/endpoint/publication/daemon-endpoint-ownership.ts
 +++ b/src/main/daemon/endpoint/publication/daemon-endpoint-ownership.ts
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
  import { linkSync, lstatSync, renameSync, statSync, unlinkSync } from 'node:fs'
  import { dirname, join } from 'node:path'
  import { endpointIsProvenDead, type SocketProbeOutcome } from './daemon-endpoint-probe'
-+import { linkIsUnsupported } from '../../../../shared/file-write/publish-staged-file'
- import { hasErrorCode, isFileMissing } from '../../../../shared/errors/errno-code'
++import { linkIsUnsupported } from '#shared/file-write/publish-staged-file'
+ import { hasErrorCode, isFileMissing } from '#shared/errors/errno-code'
  
  // Retried only when another publisher demonstrably took the name, so a small bound suffices.
-@@ -212,7 +213,7 @@
+@@ -209,7 +210,7 @@ function isLinkUnsupportedError(error: unknown): boolean {
      return false
    }
    const code = (error as NodeJS.ErrnoException).code

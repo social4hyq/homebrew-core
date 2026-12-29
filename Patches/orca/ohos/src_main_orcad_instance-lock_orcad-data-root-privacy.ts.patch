@@ -1,15 +1,16 @@
 diff --git a/src/main/orcad/instance-lock/orcad-data-root-privacy.ts b/src/main/orcad/instance-lock/orcad-data-root-privacy.ts
+index fadb194..6e72b80 100644
 --- a/src/main/orcad/instance-lock/orcad-data-root-privacy.ts
 +++ b/src/main/orcad/instance-lock/orcad-data-root-privacy.ts
 @@ -1,6 +1,7 @@
  import { chmodSync, statSync } from 'node:fs'
  import process from 'node:process'
- import { restrictWindowsPathSync } from '../../../shared/secure-storage/secure-path-windows-acl'
-+import { isOpenHarmony } from '../../../shared/file-write/publish-staged-file'
- import { errorMessage } from '../../../shared/errors/error-message'
+ import { restrictWindowsPathSync } from '#shared/secure-storage/secure-path-windows-acl'
++import { isOpenHarmony } from '#shared/file-write/publish-staged-file'
+ import { errorMessage } from '#shared/errors/error-message'
  
  type OrcadInstanceLockCode =
-@@ -57,7 +58,8 @@
+@@ -57,7 +58,8 @@ export function assertOrcadDataRootIsPrivate(
      )
    }
    const uid = process.getuid?.()
@@ -19,7 +20,7 @@ diff --git a/src/main/orcad/instance-lock/orcad-data-root-privacy.ts b/src/main/
      throw new OrcadInstanceLockError(
        'orcad_data_root_wrong_owner',
        `The orcad data root ${dataRoot} is owned by uid ${stats.uid}, not by uid ${uid} running ` +
-@@ -82,6 +84,7 @@
+@@ -82,6 +84,7 @@ export function assertOrcadDataRootIsPrivate(
      )
    }
    if ((mode & 0o077) !== 0) {

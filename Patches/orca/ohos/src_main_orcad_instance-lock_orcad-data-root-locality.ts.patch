@@ -1,7 +1,8 @@
 diff --git a/src/main/orcad/instance-lock/orcad-data-root-locality.ts b/src/main/orcad/instance-lock/orcad-data-root-locality.ts
+index 0d797ec..d5b2226 100644
 --- a/src/main/orcad/instance-lock/orcad-data-root-locality.ts
 +++ b/src/main/orcad/instance-lock/orcad-data-root-locality.ts
-@@ -46,7 +46,7 @@
+@@ -46,7 +46,7 @@ export function filesystemTypeIsLocalDisk(
    type: number,
    rootType: () => number | null
  ): boolean {

@@ -1,16 +1,16 @@
 diff --git a/src/main/orcad/host-lifecycle/managed-stop/orcad-managed-stop-decision.ts b/src/main/orcad/host-lifecycle/managed-stop/orcad-managed-stop-decision.ts
-index 59bcbcba..a60b6744 100644
+index 226c2b8..94d302d 100644
 --- a/src/main/orcad/host-lifecycle/managed-stop/orcad-managed-stop-decision.ts
 +++ b/src/main/orcad/host-lifecycle/managed-stop/orcad-managed-stop-decision.ts
 @@ -1,5 +1,6 @@
  // Exclusive hard links arbitrate stop versus cancel; cancel cannot succeed once dispatch wins.
 -import { linkSync, rmSync } from 'node:fs'
 +import { rmSync } from 'node:fs'
-+import { publishStagedFileExclusively } from '../../../../shared/file-write/publish-staged-file'
++import { publishStagedFileExclusively } from '#shared/file-write/publish-staged-file'
  import { randomUUID } from 'node:crypto'
- import { writeDurableSecureJsonFile } from '../../../../shared/secure-storage/secure-file'
+ import { writeDurableSecureJsonFile } from '#shared/secure-storage/secure-file'
  import {
-@@ -50,9 +51,9 @@ export function claimOrcadManagedStopDecision(
+@@ -50,7 +51,7 @@ export function claimOrcadManagedStopDecision(
      const canClaim = mayClaim?.() ?? true
      if (canClaim) {
        try {
@@ -19,5 +19,3 @@ index 59bcbcba..a60b6744 100644
          return decision
        } catch (error) {
          if (!hasErrorCode(error, 'EEXIST')) {
-           throw error
-         }
