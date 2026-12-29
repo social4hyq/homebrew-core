@@ -1,0 +1,25 @@
+OHOS: keep the system caption button overlay visible on frameless shell windows.
+--- a/web_engine/src/main/ets/ability/WebAbility.ets
++++ b/web_engine/src/main/ets/ability/WebAbility.ets
+@@ -328,9 +328,6 @@
+       if (this.useDarkMode) {
+         this.setDarkModeButton(window);
+       }
+-      this.maximizable = this.maximizable && !this.hideTitleBar;
+-      this.minimizable = this.minimizable && !this.hideTitleBar;
+-      this.closable = this.closable && !this.hideTitleBar;
+       window.setResizeByDragEnabled(this.resizable);
+       window.setWindowFocusable(this.focusable).then(() => {
+         LogUtil.info(TAG, `Succeeded in setting initial window focusable: ${this.focusable}.`);
+--- a/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
++++ b/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
+@@ -483,7 +483,8 @@
+     try {
+       windowClass?.setWindowDecorVisible(useNativeFrame);
+       if (!this.ctxAdapter.isPadNormalModel()) {
+-        windowClass?.setWindowTitleButtonVisible(useNativeFrame, useNativeFrame, useNativeFrame);
++        const btnVisible = this.windowButtonVisibility.get(id) ?? true;
++        windowClass?.setWindowTitleButtonVisible(btnVisible, btnVisible, btnVisible);
+         windowClass?.setWindowTitleMoveEnabled(useNativeFrame);
+       } else {
+         LogUtil.info(TAG, 'tablet free multi-window model is disabled');

@@ -9,14 +9,16 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
+  revision 1
+
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.323-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "534dcc30142b11d56c143f692496d3ed6016f003a7dd498c91b96f4e18464fd3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.323-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "673bf348a4a2a23197b348a2f978198c034b8c261a62914842b8d7c0351b9250"
   end
 
   depends_on "gnu-tar" => :build
@@ -42,6 +44,7 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/app/package.json
     Resources/orca-desktop/app/ready.cjs
     Resources/orca-desktop/app/waiting.json
+    Resources/orca-desktop/app/window-chrome.cjs
     Resources/orca-desktop/assets/icon.png
     Resources/orca-desktop/assets/tray-icon.png
     Resources/orca-desktop/embedded/native-preload.cjs
@@ -53,6 +56,7 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/tests/fake-orca.cjs
     Resources/orca-desktop/tests/shell-flow.test.cjs
     Resources/orca-desktop/tests/shell-harness.cjs
+    Resources/orca-desktop/tests/window-chrome.test.cjs
   ].freeze
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
@@ -79,7 +83,7 @@ class OrcaDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs attach.cjs ready.cjs package.json config.json].each do |name|
+    %w[main.cjs attach.cjs ready.cjs package.json config.json window-chrome.cjs].each do |name|
       cp res/"app"/name, app/name
     end
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
@@ -174,6 +178,7 @@ class OrcaDesktop < Formula
               JSON5
 
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
+    system "patch", "-p1", "-d", shell, "-i", tap_root/"Patches/orca-desktop/ohos/immersive-titlebar.patch"
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
@@ -298,6 +303,7 @@ class OrcaDesktop < Formula
     system "node", "--check", tap_root/"Resources/orca-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/orca-desktop/embedded/native-preload.cjs"
     system "node", "--check", tap_root/"Resources/orca-desktop/app/ready.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/app/window-chrome.cjs"
     package_spec = JSON.parse((tap_root/"Resources/orca-desktop/app-package.json").read)
     assert_equal "libexec/orca-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
@@ -320,6 +326,10 @@ class OrcaDesktop < Formula
     assert_match "resources/resfile/resources/app/ready.cjs", listing
     assert_match "resources/resfile/resources/app/tray.cjs", listing
     assert_match "resources/resfile/resources/app/quit-confirmation.cjs", listing
+    assert_match "resources/resfile/resources/app/window-chrome.cjs", listing
+    main_cjs = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/main.cjs")
+    assert_match "titleBarStyle: 'hidden'", main_cjs
+    assert_match "window-chrome.cjs", main_cjs
 
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
     assert_equal 0, placeholder.fetch("port")
@@ -362,6 +372,6 @@ class OrcaDesktop < Formula
 
     tests = tap_root/"Resources/orca-desktop/tests"
     system "node", "--test", tests/"attach.test.cjs", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
-           tests/"embedded-readiness.test.cjs", tests/"shell-flow.test.cjs"
+           tests/"embedded-readiness.test.cjs", tests/"shell-flow.test.cjs", tests/"window-chrome.test.cjs"
   end
 end

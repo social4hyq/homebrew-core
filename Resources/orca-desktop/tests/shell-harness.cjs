@@ -15,8 +15,13 @@ const windowHandlers = {};
 let menuItems = [];
 
 class Window {
-  constructor() {
-    emit({ type: 'window' });
+  constructor(options = {}) {
+    emit({
+      type: 'window',
+      title: options.title,
+      titleBarStyle: options.titleBarStyle,
+      preload: options.webPreferences && options.webPreferences.preload,
+    });
     this.webContents = {
       session: {}, on() {}, setWindowOpenHandler() {},
       executeJavaScript: async (code) => { emit({ type: 'js', code }); return true; },
