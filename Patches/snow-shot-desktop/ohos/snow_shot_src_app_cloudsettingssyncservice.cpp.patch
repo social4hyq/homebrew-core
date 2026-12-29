@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/app/cloudsettingssyncservice.cpp to integrate the OHOS
 
 --- a/snow_shot/src/app/cloudsettingssyncservice.cpp
 +++ b/snow_shot/src/app/cloudsettingssyncservice.cpp
-@@ -66,6 +66,8 @@
+@@ -71,6 +71,8 @@
  QString platform() {
  #ifdef Q_OS_MACOS
      return u"macos"_s;
@@ -11,3 +11,27 @@ OHOS: adapt snow_shot/src/app/cloudsettingssyncservice.cpp to integrate the OHOS
  #else
      return u"windows"_s;
  #endif
+@@ -322,7 +324,7 @@
+         return overlaps(a.afterNative, b.beforeNative) || overlaps(b.afterNative, a.beforeNative);
+     }
+     const auto overlaps = [overlap](const auto& after, const auto& before) {
+-        return std::ranges::any_of(after, [&](const auto& chord) {
++        return std::any_of(after.cbegin(), after.cend(), [&](const auto& chord) {
+             return before.contains(chord) && shortcuts::conflictsOn(overlap, chord);
+         });
+     };
+@@ -970,9 +972,11 @@
+                 // Local edits made while a repair was waiting for upload can
+                 // change ownership even at the same server revision.
+                 const bool pendingRepair =
+-                    std::ranges::any_of(profile.pending, [&](const auto& edit) {
+-                        return !edit.shortcutRepair.isEmpty() && edit.ready(revision);
+-                    });
++                    std::any_of(profile.pending.cbegin(), profile.pending.cend(),
++                                [&](const auto& edit) {
++                                    return !edit.shortcutRepair.isEmpty() &&
++                                           edit.ready(revision);
++                                });
+                 if (profile.layoutEdits.isEmpty() && profile.deferredBindings.isEmpty() &&
+                     !pendingRepair) {
+                     recentCheck.start();

@@ -10,7 +10,7 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
  #include <algorithm>
  #include <optional>
  #include <utility>
-@@ -415,7 +416,7 @@
+@@ -427,7 +428,7 @@
              } else {
                  if (repeat && !binding.autoRepeat)
                      continue;
@@ -19,7 +19,20 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
                          return shortcut.matches(input, binding.allowedAdditionalModifiers);
                      }))
                      continue;
-@@ -593,9 +594,11 @@
+@@ -543,9 +544,9 @@
+     const auto rank = [](const Binding& item) {
+         return std::pair{!item.onlyIfUnbound, item.priority};
+     };
+-    const auto position =
+-        std::ranges::upper_bound(bindings, rank(binding), std::greater{},
+-                                 [&](const auto& item) { return rank(item.binding); });
++    const auto position = std::upper_bound(
++        bindings.cbegin(), bindings.cend(), rank(binding),
++        [&](const auto& value, const auto& item) { return value > rank(item.binding); });
+     bindings.insert(position,
+                     Impl::RegisteredBinding{handle, owner, std::move(binding), {}, connection});
+     return handle;
+@@ -610,9 +611,11 @@
          event.key() >= Qt::Key_Escape)
          return false;
      // AltGr can appear as Ctrl+Alt on Windows and still insert a printable character.
@@ -34,7 +47,7 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
  
      using enum QKeySequence::StandardKey;
      constexpr QKeySequence::StandardKey editingKeys[] = {
-@@ -644,7 +647,8 @@
+@@ -661,7 +664,8 @@
          SelectStartOfDocument,
          SelectEndOfDocument,
      };
