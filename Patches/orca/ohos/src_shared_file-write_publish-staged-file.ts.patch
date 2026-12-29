@@ -1,5 +1,6 @@
 diff --git a/src/shared/file-write/publish-staged-file.ts b/src/shared/file-write/publish-staged-file.ts
 new file mode 100644
+index 0000000..f5f633a
 --- /dev/null
 +++ b/src/shared/file-write/publish-staged-file.ts
 @@ -0,0 +1,21 @@
