@@ -4,9 +4,10 @@ use crate::commands::{CommandAction, next_command_index};
 pub use crate::console::TaskPhase;
 use crate::console::{ConsoleHistory, TextSelection};
 use crate::desktop::{
-    DesktopAppAction, DesktopCompletionRefresh, DesktopTaskStep, desktop_action_refresh,
-    desktop_completion_refresh, filtered_desktop_apps, merge_desktop_inventory,
-    merge_sideload_catalogue, next_desktop_steps,
+    DesktopAppAction, DesktopCompletionRefresh, DesktopTaskStep, bulk_upgrade_eligible,
+    desktop_action_refresh, desktop_completion_refresh, filtered_desktop_apps,
+    merge_desktop_inventory, merge_sideload_catalogue, next_desktop_steps,
+    sync_desktop_formula_outdated,
 };
 use crate::edit::{EditHistory, TextEditState};
 use crate::host::{
@@ -702,9 +703,7 @@ impl BrewUi {
                 }
             }
             Page::Upgrades => self.ensure_inventory(window, cx),
-            Page::DesktopApps if !self.desktop_loaded && !self.desktop_loading => {
-                self.refresh_desktop_apps(window, cx)
-            }
+            Page::DesktopApps if !self.desktop_loading => self.refresh_desktop_apps(window, cx),
             Page::Discover => self.refresh_discover(false, window, cx),
             Page::Services => self.refresh_services(window, cx),
             Page::Doctor => self.load_doctor(false, window, cx),
@@ -1189,6 +1188,7 @@ impl BrewUi {
                     {
                         Ok(packages) => {
                             this.packages = packages;
+                            this.sync_desktop_formula_flags();
                             this.inventory_loaded = true;
                             this.inventory_error = None;
                             this.inventory_fetched_at = Some(Instant::now());
@@ -1572,6 +1572,7 @@ impl BrewUi {
                             }
                         }
                         this.desktop_apps = apps;
+                        this.sync_desktop_formula_flags();
                         this.desktop_catalogue_error = warning.unwrap_or_default();
                         this.ensure_selection();
                         let has_installed_debug =
@@ -2011,7 +2012,12 @@ impl BrewUi {
                         this.scroll_console_if_following();
                         this.write_job = None;
                         match after {
-                            AfterJob::Inventory => this.refresh_inventory(window, cx),
+                            AfterJob::Inventory => {
+                                this.refresh_inventory(window, cx);
+                                if this.desktop_loaded {
+                                    this.refresh_desktop_state(window, cx);
+                                }
+                            }
                             AfterJob::Services => {
                                 if success {
                                     this.services_action_error.clear();
@@ -2070,6 +2076,7 @@ impl BrewUi {
                                 this.refresh_taps(window, cx);
                             }
                             AfterJob::UpgradeRemainingCasks => {
+                                let dry_run = this.pending_upgrade_dry_run;
                                 let casks = if success {
                                     std::mem::take(&mut this.pending_upgrade_casks)
                                 } else {
@@ -2077,7 +2084,6 @@ impl BrewUi {
                                     Vec::new()
                                 };
                                 if !casks.is_empty() {
-                                    let dry_run = this.pending_upgrade_dry_run;
                                     let mut args = vec!["upgrade".to_string()];
                                     if dry_run {
                                         args.push("--dry-run".to_string());
@@ -2100,6 +2106,11 @@ impl BrewUi {
                                             AfterJob::Inventory
                                         },
                                     );
+                                } else if !dry_run {
+                                    this.refresh_inventory(window, cx);
+                                    if this.desktop_loaded {
+                                        this.refresh_desktop_state(window, cx);
+                                    }
                                 }
                             }
                             AfterJob::SelfUpgradeSecond => {
@@ -2773,8 +2784,7 @@ impl BrewUi {
             .packages
             .iter()
             .filter(|p| {
-                p.outdated
-                    && !p.pinned
+                bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed())
                     && scope_matches(self.upgrades_scope, &p.kind)
                     && (query.is_empty()
                         || p.arg().to_lowercase().contains(&query)
@@ -2810,8 +2820,18 @@ impl BrewUi {
     pub fn outdated_count(&self) -> usize {
         self.packages
             .iter()
-            .filter(|p| p.outdated && !p.pinned)
+            .filter(|p| bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed()))
             .count()
+    }
+
+    fn sync_desktop_formula_flags(&mut self) {
+        let formulae: Vec<(String, String, bool)> = self
+            .packages
+            .iter()
+            .filter(|p| p.kind == "formula")
+            .map(|p| (p.full_name.clone(), p.name.clone(), p.outdated))
+            .collect();
+        sync_desktop_formula_outdated(&mut self.desktop_apps, &formulae);
     }
 
     pub fn self_upgrade_package(&self) -> Option<LivePkg> {
@@ -3026,12 +3046,17 @@ impl BrewUi {
     ) {
         let formulae: Vec<String> = list
             .iter()
-            .filter(|p| p.kind == "formula")
+            .filter(|p| {
+                p.kind == "formula"
+                    && bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed())
+            })
             .map(|p| p.arg())
             .collect();
         let casks: Vec<String> = list
             .iter()
-            .filter(|p| p.kind == "cask")
+            .filter(|p| {
+                p.kind == "cask" && bulk_upgrade_eligible(p.outdated, p.pinned, p.is_self_managed())
+            })
             .map(|p| p.arg())
             .collect();
         self.pending_upgrade_casks = casks.clone();
