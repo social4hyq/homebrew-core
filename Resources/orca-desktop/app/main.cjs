@@ -1,6 +1,6 @@
 'use strict';
 // Host and embedded Orca shells share readiness, pairing and window lifecycle.
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -97,6 +97,7 @@ let targetUrl = '';
 let runtimeId = '';
 let shellLoaded = false;
 let serveChild = null;
+let systemProxyUrl = '';
 let serveFailure = '';
 let serveDetail = '';
 let lastSpawn = 0;
@@ -175,7 +176,24 @@ function childEnv() {
     NODE_OPTIONS: `--jitless --require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
+  if (systemProxyUrl && !env.HTTP_PROXY && !env.http_proxy && !env.HTTPS_PROXY && !env.https_proxy) {
+    for (const key of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy']) env[key] = systemProxyUrl;
+    if (!env.NO_PROXY && !env.no_proxy) env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1';
+  }
   return env;
+}
+
+// Desktop launchers do not inherit shell proxy variables; pass Chromium's resolved
+// system HTTP proxy to orcad and its agent CLIs (such as agy) when env has none.
+async function resolveSystemProxyUrl() {
+  try {
+    if (!session || !session.defaultSession || typeof session.defaultSession.resolveProxy !== 'function') return;
+    const rule = await session.defaultSession.resolveProxy('https://www.google.com/');
+    const first = String(rule || '').split(';').map((part) => part.trim()).find((part) => part.startsWith('PROXY '));
+    if (first) systemProxyUrl = `http://${first.slice(6).trim()}`;
+  } catch (error) {
+    console.error('ORCA_DESKTOP system proxy resolve failed: ' + String(error));
+  }
 }
 
 function spawnServer() {
@@ -625,7 +643,8 @@ async function handleWindowChromeIpc(event, req) {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await resolveSystemProxyUrl();
   // electron-ohos requires the status bar item before the first BrowserWindow.
   if (useTray) {
     try {
