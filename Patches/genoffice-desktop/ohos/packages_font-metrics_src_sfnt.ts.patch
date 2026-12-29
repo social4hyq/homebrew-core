@@ -1,6 +1,15 @@
 OHOS: Include HarmonyOS /system/fonts in the system font directory scan.
---- a/packages/font-metrics/src/sfnt.ts	2026-12-26 21:59:53.000000000 +0800
-+++ b/packages/font-metrics/src/sfnt.ts	2026-12-29 13:57:42.865867813 +0800
+--- a/packages/font-metrics/src/sfnt.ts
++++ b/packages/font-metrics/src/sfnt.ts
+@@ -52,7 +52,7 @@
+ }
+ 
+ export function fontDirs(): string[] {
+-  switch (process.platform) {
++  switch (process.platform as string) {
+     case 'darwin':
+       return [
+         '/System/Library/Fonts',
 @@ -65,6 +65,8 @@
        ]
      case 'win32':

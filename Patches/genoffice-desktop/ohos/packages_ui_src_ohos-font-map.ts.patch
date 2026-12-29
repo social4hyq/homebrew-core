@@ -1,0 +1,108 @@
+OHOS: Add shared HarmonyOS CJK font mapping table.
+--- /dev/null
++++ b/packages/ui/src/ohos-font-map.ts
+@@ -0,0 +1,104 @@
++/**
++ * HarmonyOS CJK font mapping shared by Docs, Sheets and Slides.
++ *
++ * HarmonyOS PC ships faces in /system/fonts under exact family names (FangS-SC /
++ * KaiT-SC / FZXiaoBS-SC / ShuS-SC / HeiT-SC, with localized spellings 仿宋-简 etc.)
++ * while office documents declare Windows names (仿宋_GB2312, 楷体_GB2312,
++ * 方正小标宋简体…). Its font manager matches exact family names, so missing
++ * Windows CJK names resolve to an installed HarmonyOS family before Word's
++ * Windows/macOS substitution rules take over. Display substitution only: saved
++ * documents keep their declared font names.
++ */
++export interface OhosFontMapRule {
++  /** matched against the NFKC-lowercased declared head name */
++  readonly pattern: RegExp
++  /** explicit spellings covered for exact-keyed alias maps (Sheets / Slides) */
++  readonly names: readonly string[]
++  /** installed family spellings in preference order (localized first, English alongside) */
++  readonly families: readonly string[]
++  readonly generic: 'serif' | 'sans-serif'
++}
++
++export const OHOS_FONT_MAP_RULES: readonly OhosFontMapRule[] = [
++  {
++    pattern: /(?:小标宋|xiaobiaosong|fzxiaobs)/,
++    names: ['方正小标宋', '方正小标宋简体', '方正小标宋_GBK', '小标宋'],
++    families: ['方正小标宋-简', 'FZXiaoBS-SC', 'FZShuS-SC', 'ShuS-SC'],
++    generic: 'serif',
++  },
++  {
++    pattern: /(?:仿宋|fangsong|stfangsong)/,
++    names: ['仿宋', '仿宋_GB2312', 'FangSong', 'FangSong_GB2312', 'STFangsong'],
++    families: ['仿宋-简', 'FangS-SC', '方正仿宋-简', 'FZFangS-SC'],
++    generic: 'serif',
++  },
++  {
++    pattern: /^(?:宋体|新宋体|simsun|nsimsun|stsong)$/,
++    names: ['宋体', '新宋体', 'SimSun', 'NSimSun', 'STSong'],
++    families: ['书宋-简', 'ShuS-SC', '方正书宋-简', 'FZShuS-SC'],
++    generic: 'serif',
++  },
++  {
++    pattern: /(?:楷体|kaiti|stkaiti)/,
++    names: ['楷体', '楷体_GB2312', 'KaiTi', 'KaiTi_GB2312', 'STKaiti'],
++    families: ['楷体-简', 'KaiT-SC', '方正楷体-简', 'FZKaiT-SC'],
++    generic: 'serif',
++  },
++  {
++    pattern: /^(?:黑体|simhei|stheiti|heiti sc)$/,
++    names: ['黑体', 'SimHei', 'STHeiti'],
++    families: ['黑体-简', 'HeiT-SC', 'HarmonyOS Sans SC'],
++    generic: 'sans-serif',
++  },
++  {
++    pattern: /(?:微软雅黑|microsoft yahei)/,
++    names: ['微软雅黑', 'Microsoft YaHei'],
++    families: ['HarmonyOS Sans SC', '黑体-简', 'HeiT-SC'],
++    generic: 'sans-serif',
++  },
++  {
++    pattern: /^(?:等线|dengxian)$/,
++    names: ['等线', 'DengXian'],
++    families: ['FZDengX-SC', '方正等线-简', 'HarmonyOS Sans SC'],
++    generic: 'sans-serif',
++  },
++]
++
++export function isOhosPlatform(): boolean {
++  if (typeof process !== 'undefined' && String(process.platform) === 'openharmony') return true
++  return typeof navigator !== 'undefined' && /^(?:ohos|openharmony)/i.test(navigator.platform || '')
++}
++
++/** Rule for a declared font name (or comma-separated family list), null for unmapped names. */
++export function ohosFontRuleFor(declared: string): OhosFontMapRule | null {
++  const lower = declared.split(',')[0]!.replace(/['"]/g, '').normalize('NFKC').trim().toLowerCase()
++  if (!lower) return null
++  for (const rule of OHOS_FONT_MAP_RULES) {
++    if (rule.pattern.test(lower)) return rule
++  }
++  return null
++}
++
++/**
++ * Target for CSS chains: a missing declared face takes the first available
++ * HarmonyOS family; a declared name that is itself one of the rule's installed
++ * spellings (仿宋-简) maps to itself so Word's Windows chains do not substitute
++ * it again; an unmapped installed name yields null (caller keeps its chain).
++ */
++export function resolveOhosFontMap(
++  declared: string,
++  isAvailable: (family: string) => boolean,
++): { family: string; generic: 'serif' | 'sans-serif' } | null {
++  const rule = ohosFontRuleFor(declared)
++  if (!rule) return null
++  const head = declared.split(',')[0]!.replace(/['"]/g, '').trim()
++  const lower = head.normalize('NFKC').toLowerCase()
++  const isOwnTarget = rule.families.some((f) => f.toLowerCase() === lower)
++  if (isAvailable(head)) {
++    return isOwnTarget ? { family: head, generic: rule.generic } : null
++  }
++  for (const candidate of rule.families) {
++    if (isAvailable(candidate)) return { family: candidate, generic: rule.generic }
++  }
++  return null
++}

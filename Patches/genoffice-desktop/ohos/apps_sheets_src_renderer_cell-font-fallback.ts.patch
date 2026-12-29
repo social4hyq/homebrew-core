@@ -1,0 +1,31 @@
+OHOS: Map Windows CJK cell fonts to installed HarmonyOS faces.
+--- a/apps/sheets/src/renderer/cell-font-fallback.ts
++++ b/apps/sheets/src/renderer/cell-font-fallback.ts
+@@ -12,6 +12,7 @@
+  */
+ 
+ import type { WorkbookFile } from '../shared/desktop-api'
++import { isOhosPlatform, OHOS_FONT_MAP_RULES } from '@genoffice/ui/ohos-font-map'
+ import carlitoBoldUrl from '@genoffice/ui/fonts/Carlito-Bold.ttf?url'
+ import carlitoRegularUrl from '@genoffice/ui/fonts/Carlito-Regular.ttf?url'
+ 
+@@ -658,8 +659,18 @@
+   thaiAlias('TH Sarabun New', ['TH Sarabun New', 'THSarabunNew'], SARABUN_METRICS),
+ ]
+ 
++const OHOS_CJK_ALIASES: readonly CellFontAlias[] = isOhosPlatform()
++  ? OHOS_FONT_MAP_RULES.flatMap((rule) =>
++      rule.names.map((family) => ({
++        family,
++        regular: rule.families,
++        bold: rule.families,
++      })),
++    )
++  : []
++
+ const ALIASES_BY_FAMILY: ReadonlyMap<string, CellFontAlias> = new Map(
+-  CELL_FONT_ALIASES.map((alias) => [alias.family.toLowerCase(), alias]),
++  [...CELL_FONT_ALIASES, ...OHOS_CJK_ALIASES].map((alias) => [alias.family.toLowerCase(), alias]),
+ )
+ const ALIAS_FAMILY_NAMES: ReadonlySet<string> = new Set(ALIASES_BY_FAMILY.keys())
+ 

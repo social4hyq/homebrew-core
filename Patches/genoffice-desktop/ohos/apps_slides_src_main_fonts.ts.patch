@@ -1,0 +1,48 @@
+OHOS: Scan /system/fonts and map Windows CJK names for Slides metrics and drawing.
+--- a/apps/slides/src/main/fonts.ts
++++ b/apps/slides/src/main/fonts.ts
+@@ -30,6 +30,7 @@
+ import { createHash } from 'node:crypto'
+ import * as opentype from 'opentype.js'
+ import type { EmbeddedFontFace } from '@genoffice/pptx-engine'
++import { isOhosPlatform, OHOS_FONT_MAP_RULES } from '@genoffice/ui/ohos-font-map'
+ import {
+   OpentypeMetrics,
+   HeuristicMetrics,
+@@ -120,7 +121,7 @@
+ }
+ 
+ function fontDirs(): string[] {
+-  switch (process.platform) {
++  switch (process.platform as string) {
+     case 'darwin':
+       return [
+         '/System/Library/Fonts',
+@@ -130,6 +131,12 @@
+       ]
+     case 'win32':
+       return ['C:\\Windows\\Fonts', join(homedir(), 'AppData/Local/Microsoft/Windows/Fonts')]
++    case 'openharmony':
++      return [
++        '/system/fonts',
++        join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'fonts'),
++        join(homedir(), '.fonts'),
++      ]
+     default:
+       return [
+         '/usr/share/fonts',
+@@ -346,6 +353,14 @@
+   宋體: ['Songti', 'PMingLiU', 'MingLiU'],
+ }
+ const ALIAS_MAP = new Map(Object.entries(ALIASES).map(([k, v]) => [norm(k), v]))
++if (isOhosPlatform()) {
++  for (const rule of OHOS_FONT_MAP_RULES) {
++    for (const name of rule.names) {
++      const key = norm(name)
++      ALIAS_MAP.set(key, [...rule.families, ...(ALIAS_MAP.get(key) ?? [])])
++    }
++  }
++}
+ const aliasesOf = (family: string): string[] => ALIAS_MAP.get(norm(family)) ?? []
+ 
+ // "X Variable" / "X VF" is the variable-font packaging of static "X" (same outlines and

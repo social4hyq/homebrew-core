@@ -1,0 +1,26 @@
+OHOS: Treat mapped HarmonyOS font targets as present for font checks.
+--- a/apps/docs/src/renderer/font-check.ts
++++ b/apps/docs/src/renderer/font-check.ts
+@@ -1,4 +1,5 @@
+ import type { ParsedDoc, TableModel } from '@genoffice/docx-engine'
++import { isOhosPlatform, ohosFontRuleFor } from '@genoffice/ui/ohos-font-map'
+ import { resolveDeclaredFace } from './font-resolve'
+ import { textHasCjk } from './line-metrics'
+ import { BUNDLED_FONTS, cssFontFamily, isBundledFont } from './text-layout/font-rules'
+@@ -185,6 +186,16 @@
+  * everywhere; the installed-font index and the embedded faces tell them apart.
+  */
+ function declaredFontPresent(cx: CanvasRenderingContext2D, name: string): boolean {
++  // An OHOS mapping target is an installed local face, so a mapped font is not missing.
++  if (isOhosPlatform()) {
++    const rule = ohosFontRuleFor(name)
++    if (
++      rule &&
++      ((!isBundledFont(name) && fontAvailableIn(cx, name)) ||
++        rule.families.some((f) => !isBundledFont(f) && fontAvailableIn(cx, f)))
++    )
++      return true
++  }
+   if (!isBundledFont(name)) return fontAvailableIn(cx, name)
+   const face = resolveDeclaredFace(name)
+   if (!face || face.substituted) return false
