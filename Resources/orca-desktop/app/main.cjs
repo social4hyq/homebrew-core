@@ -8,6 +8,8 @@ const path = require('node:path');
 const attach = require('./attach.cjs');
 const ready = require('./ready.cjs');
 const tray = require('./tray.cjs');
+const cloudAuth = require('./cloud-auth.cjs');
+const cloudClient = require('./cloud-auth-client.cjs');
 
 const embedded = fs.existsSync(path.join(__dirname, 'native-preload.cjs'));
 const userData = app.getPath('userData');
@@ -195,8 +197,12 @@ function spawnServer() {
   }
   let child;
   try {
-    const args = embedded ? ['--jitless', cliPath, '--bind', '127.0.0.1', '--web-client-root', webRoot,
-      '--port', '0', '--json'] : ['serve', '--port', String(config.port), '--json'];
+    // Pinning --bind to loopback opts orcad out of LAN phone pairing (no_route);
+    // bind all interfaces so phones can reach it, while webClientUrl and the
+    // shell window stay on 127.0.0.1. Extra flags land after orca.sh's own
+    // default --bind, and orcad's public-source guard still applies.
+    const args = embedded ? ['--jitless', cliPath, '--bind', '0.0.0.0', '--web-client-root', webRoot,
+      '--port', '0', '--json'] : ['serve', '--port', String(config.port), '--json', '--bind', '0.0.0.0'];
     child = spawn(embedded ? runtimePath : config.orca, args, {
       env, cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -233,13 +239,19 @@ function spawnServer() {
   // The last lines the runtime wrote are the only clue when it dies before the
   // readiness record; keep a bounded tail for the exit log.
   let stderrTail = '';
+  const collectRelayStatus = cloudAuth.createRelayStatusLineCollector((status) => {
+    cloudAuthService.setRelayStatus(status);
+  });
   const forward = (stream, tail) => {
     const collect = ready.createReadyCollector(onReady);
     stream.on('data', (chunk) => {
       if (logFd !== undefined) {
         try { fs.writeSync(logFd, chunk); } catch {}
       }
-      if (tail) stderrTail = (stderrTail + chunk).slice(-4096);
+      if (tail) {
+        stderrTail = (stderrTail + chunk).slice(-4096);
+        collectRelayStatus(chunk);
+      }
       collect(chunk);
     });
   };
@@ -427,6 +439,34 @@ const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
 
 const ORCA_RELEASE_VERSION = '';
 const CHROME_IPC = 'orca-shell:window-chrome';
+const signInOrigin = (() => {
+  for (const value of [process.env.ORCA_CLOUD_AUTH_URL, process.env.ORCA_CLOUD_API_URL]) {
+    if (!value) continue;
+    try { return new URL(value).origin; } catch {}
+  }
+  return cloudAuth.DEFAULT_SIGN_IN_ORIGIN;
+})();
+const cloudAuthService = cloudAuth.createCloudAuthService({
+  callRpc: (method, params, timeoutMs) => ready.callLocalRuntime(
+    childEnv().ORCA_USER_DATA, method, params, timeoutMs,
+  ).then((message) => message && message.result),
+  openExternal: (url) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' && (parsed.origin === signInOrigin || parsed.origin === cloudAuth.DEFAULT_SIGN_IN_ORIGIN)) {
+        return shell.openExternal(url);
+      }
+    } catch {}
+    return Promise.resolve();
+  },
+  signInOrigin,
+  emit: (msg) => {
+    if (shellWindow && !shellWindow.isDestroyed() && shellWindow.webContents
+        && typeof shellWindow.webContents.send === 'function') {
+      shellWindow.webContents.send(cloudAuth.CLOUD_EVENT_CHANNEL, msg);
+    }
+  },
+});
 const ZOOM_BASE = 1.2;
 const ZOOM_STEP = 0.5;
 
@@ -627,6 +667,19 @@ app.whenReady().then(() => {
     console.error('ORCA_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
   ipcMain.handle(CHROME_IPC, handleWindowChromeIpc);
+  ipcMain.handle(cloudAuth.CLOUD_IPC_CHANNEL, async (event, method, args) => {
+    if (!shellWindow || event.sender !== shellWindow.webContents) return null;
+    return cloudAuthService.handle(method, args);
+  });
+  const injectCloudAuth = () => {
+    if (!shellWindow || shellWindow.isDestroyed()) return;
+    shellWindow.webContents.executeJavaScript(cloudClient.cloudAuthClientSource()).catch(() => {});
+  };
+  shellWindow.webContents.on('did-finish-load', () => {
+    injectCloudAuth();
+    const timer = setTimeout(injectCloudAuth, 500);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  });
   if (trayReady) tray.attach(shellWindow);
   else shellWindow.on('close', quit.guard);
   drive(shellWindow).catch((error) => console.error('ORCA_DESKTOP drive failed: ' + String(error)));
