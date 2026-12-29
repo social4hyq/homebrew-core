@@ -9,7 +9,7 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -354,6 +354,8 @@ class OrcaDesktop < Formula
     assert_match "orca-shell:window-chrome", menu_js
     assert_match "orca-ohos-app-menu-button", menu_js
     assert_match "resolveSystemProxyUrl", main_cjs
+    assert_includes main_cjs, "stagedRuntimePath"
+    refute_includes main_cjs, "--jitless"
     assert_match "orca-shell:cloud-auth", menu_js
 
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
