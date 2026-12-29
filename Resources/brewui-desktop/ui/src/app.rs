@@ -1,6 +1,6 @@
 //! BrewUI GPUI application state and actions.
 
-use crate::commands::{CommandAction, next_command_index};
+use crate::commands::{CommandAction, filter_commands, next_command_index};
 pub use crate::console::TaskPhase;
 use crate::console::{ConsoleHistory, TextSelection};
 use crate::desktop::{
@@ -88,8 +88,8 @@ impl Page {
                 "Live Harmonybrew environment diagnostics",
             ),
             Page::Configuration => l10n::text(
-                "外观、Tap 源、brew.env、清理与环境报告",
-                "Appearance, taps, brew.env, cleanup and environment reports",
+                "外观、软件源与信任、brew.env 与环境报告",
+                "Appearance, sources & trust, brew.env and environment reports",
             ),
         }
     }
@@ -161,10 +161,27 @@ pub enum InputTarget {
     Trust,
     BrewEnv,
     SavePath,
+    CommandSearch,
+    BrewfilePath,
 }
 
 impl InputTarget {
-    fn index(self) -> usize {
+    pub fn all() -> [Self; 10] {
+        [
+            Self::InstalledSearch,
+            Self::UpgradesSearch,
+            Self::DiscoverSearch,
+            Self::DesktopSearch,
+            Self::Tap,
+            Self::Trust,
+            Self::BrewEnv,
+            Self::SavePath,
+            Self::CommandSearch,
+            Self::BrewfilePath,
+        ]
+    }
+
+    pub(crate) fn index(self) -> usize {
         match self {
             InputTarget::InstalledSearch => 0,
             InputTarget::UpgradesSearch => 1,
@@ -174,6 +191,8 @@ impl InputTarget {
             InputTarget::Trust => 5,
             InputTarget::BrewEnv => 6,
             InputTarget::SavePath => 7,
+            InputTarget::CommandSearch => 8,
+            InputTarget::BrewfilePath => 9,
         }
     }
 }
@@ -234,6 +253,106 @@ pub struct PanelResize {
     pub panel: PanelKind,
     pub start_x: f32,
     pub start_width: f32,
+}
+
+macro_rules! ui_menu_actions {
+    ($(($variant:ident, $ty:ident, $key:expr)),* $(,)?) => {
+        $(actions!(brewui, [$ty]);)*
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum UiMenuAction {
+            $($variant),*
+        }
+
+        impl UiMenuAction {
+            pub fn all() -> &'static [Self] {
+                &[$(Self::$variant),*]
+            }
+
+            fn to_menu_item(self, label: String, checked: bool, disabled: bool) -> MenuItem {
+                match self {
+                    $(Self::$variant => MenuItem::action(label, $ty).checked(checked).disabled(disabled)),*
+                }
+            }
+
+            fn key_binding(self) -> Option<KeyBinding> {
+                match self {
+                    $(Self::$variant => {
+                        let key: Option<&'static str> = $key;
+                        key.map(|key| KeyBinding::new(key, $ty, None))
+                    }),*
+                }
+            }
+        }
+    };
+}
+
+ui_menu_actions! {
+    (GoInstalled, ActGoInstalled, Some("ctrl-1")),
+    (GoUpgrades, ActGoUpgrades, Some("ctrl-2")),
+    (GoDiscover, ActGoDiscover, Some("ctrl-3")),
+    (GoDesktopApps, ActGoDesktopApps, Some("ctrl-4")),
+    (GoServices, ActGoServices, Some("ctrl-5")),
+    (GoDoctor, ActGoDoctor, Some("ctrl-6")),
+    (GoConfig, ActGoConfig, Some("ctrl-7")),
+    (Refresh, ActRefresh, Some("ctrl-r")),
+    (UpgradeAll, ActUpgradeAll, Some("ctrl-shift-u")),
+    (Find, ActFind, Some("ctrl-f")),
+    (SelectAll, ActSelectAll, Some("ctrl-a")),
+    (Copy, ActCopy, Some("ctrl-c")),
+    (Cut, ActCut, Some("ctrl-x")),
+    (Paste, ActPaste, Some("ctrl-v")),
+    (Undo, ActUndo, Some("ctrl-z")),
+    (Redo, ActRedo, Some("ctrl-shift-z")),
+    (ToggleConsole, ActToggleConsole, Some("ctrl-`")),
+    (AutoExpandConsole, ActAutoExpandConsole, None),
+    (FontBigger, ActFontBigger, Some("ctrl-=")),
+    (FontSmaller, ActFontSmaller, Some("ctrl--")),
+    (FontReset, ActFontReset, Some("ctrl-0")),
+    (SaveBrewfile, ActSaveBrewfile, None),
+    (ImportBrewfile, ActImportBrewfile, None),
+    (SaveConsole, ActSaveConsole, Some("ctrl-s")),
+    (CleanupSheet, ActCleanupSheet, None),
+    (CancelTask, ActCancelTask, None),
+    (Documentation, ActDocumentation, None),
+    (Feedback, ActFeedback, None),
+    (Shortcuts, ActShortcuts, None),
+    (CommandPalette, ActCommandPalette, Some("ctrl-k")),
+}
+
+impl From<CommandAction> for UiMenuAction {
+    fn from(action: CommandAction) -> Self {
+        match action {
+            CommandAction::GoInstalled => Self::GoInstalled,
+            CommandAction::GoUpgrades => Self::GoUpgrades,
+            CommandAction::GoDiscover => Self::GoDiscover,
+            CommandAction::GoDesktopApps => Self::GoDesktopApps,
+            CommandAction::GoServices => Self::GoServices,
+            CommandAction::GoDoctor => Self::GoDoctor,
+            CommandAction::GoConfig => Self::GoConfig,
+            CommandAction::Refresh => Self::Refresh,
+            CommandAction::UpgradeAll => Self::UpgradeAll,
+            CommandAction::Find => Self::Find,
+            CommandAction::SelectAll => Self::SelectAll,
+            CommandAction::Copy => Self::Copy,
+            CommandAction::Cut => Self::Cut,
+            CommandAction::Paste => Self::Paste,
+            CommandAction::Undo => Self::Undo,
+            CommandAction::Redo => Self::Redo,
+            CommandAction::Console => Self::ToggleConsole,
+            CommandAction::AutoExpandConsole => Self::AutoExpandConsole,
+            CommandAction::FontBigger => Self::FontBigger,
+            CommandAction::FontSmaller => Self::FontSmaller,
+            CommandAction::FontReset => Self::FontReset,
+            CommandAction::Brewfile => Self::SaveBrewfile,
+            CommandAction::ImportBrewfile => Self::ImportBrewfile,
+            CommandAction::SaveConsole => Self::SaveConsole,
+            CommandAction::CleanupPreview => Self::CleanupSheet,
+            CommandAction::CancelTask => Self::CancelTask,
+            CommandAction::Documentation => Self::Documentation,
+            CommandAction::Feedback => Self::Feedback,
+            CommandAction::Shortcuts => Self::Shortcuts,
+        }
+    }
 }
 
 pub struct BrewUi {
@@ -329,6 +448,7 @@ pub struct BrewUi {
     pub brew_env_saving: bool,
     pub brew_env_loading: bool,
     pub brew_env_stale: bool,
+    pub config_section: usize,
 
     pub console_text: String,
     pub console_spans: Vec<AnsiSpan>,
@@ -354,6 +474,9 @@ pub struct BrewUi {
     pub command_palette_index: usize,
     pub command_palette_focus: FocusHandle,
     pub command_palette_previous_focus: Option<FocusHandle>,
+    pub command_search_focus: FocusHandle,
+    pub command_query: String,
+    pub menu_signature: String,
     pub root_focus: FocusHandle,
 
     pub window_bounds_observer: Option<Subscription>,
@@ -372,8 +495,18 @@ pub struct BrewUi {
     pub save_path: String,
     pub save_error: String,
     pub save_focus: FocusHandle,
-    pub input_edits: [TextEditState; 8],
-    pub input_undo: [EditHistory; 8],
+    pub brewfile_focus: FocusHandle,
+    pub import_dialog_open: bool,
+    pub brewfile_path: String,
+    pub brewfile_error: String,
+    pub cleanup_sheet_open: bool,
+    pub cleanup_prune_all: bool,
+    pub cleanup_preview_output: String,
+    pub cleanup_preview_loading: bool,
+    pub cleanup_preview_error: String,
+    pub cleanup_preview_generation: u64,
+    pub input_edits: [TextEditState; 10],
+    pub input_undo: [EditHistory; 10],
     pub input_drag: Option<InputTarget>,
 }
 
@@ -403,7 +536,7 @@ impl BrewUi {
             .filter(|height| height.is_finite())
             .unwrap_or(theme::CONSOLE_OUTPUT_HEIGHT)
             .clamp(160.0, 500.0);
-        Self {
+        let ui = Self {
             env: None,
             env_error: String::new(),
             host_connected: false,
@@ -498,6 +631,7 @@ impl BrewUi {
             brew_env_saving: false,
             brew_env_loading: false,
             brew_env_stale: false,
+            config_section: 0,
             console_text: l10n::text(
                 "$ brew …\n→ 正在连接执行端…",
                 "$ brew …\n→ Connecting to host…",
@@ -525,6 +659,9 @@ impl BrewUi {
             command_palette_index: 0,
             command_palette_focus: cx.focus_handle(),
             command_palette_previous_focus: None,
+            command_search_focus: cx.focus_handle(),
+            command_query: String::new(),
+            menu_signature: String::new(),
             root_focus: cx.focus_handle(),
             window_bounds_observer: None,
             activation_observer: None,
@@ -542,10 +679,26 @@ impl BrewUi {
             save_path: String::new(),
             save_error: String::new(),
             save_focus: cx.focus_handle(),
-            input_edits: [TextEditState::default(); 8],
+            brewfile_focus: cx.focus_handle(),
+            import_dialog_open: false,
+            brewfile_path: String::new(),
+            brewfile_error: String::new(),
+            cleanup_sheet_open: false,
+            cleanup_prune_all: false,
+            cleanup_preview_output: String::new(),
+            cleanup_preview_loading: false,
+            cleanup_preview_error: String::new(),
+            cleanup_preview_generation: 0,
+            input_edits: [TextEditState::default(); 10],
             input_undo: std::array::from_fn(|_| EditHistory::default()),
             input_drag: None,
-        }
+        };
+        cx.bind_keys(
+            UiMenuAction::all()
+                .iter()
+                .filter_map(|action| action.key_binding()),
+        );
+        ui
     }
 
     pub fn palette(&self, window: &Window) -> Palette {
@@ -724,6 +877,7 @@ impl BrewUi {
 
     pub fn set_language(&mut self, preference: LanguagePreference, cx: &mut Context<Self>) {
         l10n::set_preference(preference);
+        self.menu_signature.clear();
         cx.notify();
     }
 
@@ -761,13 +915,28 @@ impl BrewUi {
         cx.notify();
     }
 
-    pub fn toggle_console(&mut self, cx: &mut Context<Self>) {
+    pub fn toggle_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.console_expanded = !self.console_expanded;
         self.console_selection_anchor = None;
         if self.console_expanded {
-            self.console_scroll.scroll_to_bottom();
+            self.schedule_console_scroll_bottom(window, cx);
         }
         cx.notify();
+    }
+
+    pub fn schedule_console_scroll_bottom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(24))
+                .await;
+            let _ = this.update_in(cx, |ui, _window, cx| {
+                if ui.console_expanded {
+                    ui.console_scroll.scroll_to_bottom();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn sync_console_output(&mut self) {
@@ -797,6 +966,20 @@ impl BrewUi {
 
     fn update_console_job(&mut self, id: &str, output: String, phase: TaskPhase) {
         self.console_history.update(id, output, phase);
+        if self.console_history.selected == id {
+            self.sync_console_output();
+        }
+    }
+
+    fn update_console_job_with_exit(
+        &mut self,
+        id: &str,
+        output: String,
+        phase: TaskPhase,
+        exit_code: Option<i64>,
+    ) {
+        self.console_history
+            .update_with_exit(id, output, phase, exit_code);
         if self.console_history.selected == id {
             self.sync_console_output();
         }
@@ -2007,7 +2190,12 @@ impl BrewUi {
                         } else {
                             TaskPhase::Failed
                         };
-                        this.update_console_job(&job_id, final_text, this.task_phase);
+                        this.update_console_job_with_exit(
+                            &job_id,
+                            final_text,
+                            this.task_phase,
+                            Some(code),
+                        );
                         this.update_console_spans(&job_id, spans.clone());
                         this.scroll_console_if_following();
                         this.write_job = None;
@@ -2223,10 +2411,17 @@ impl BrewUi {
         if !self.command_palette_open {
             self.command_palette_previous_focus = window.focused(cx);
         }
-        window.focus(&self.command_palette_focus, cx);
         self.command_palette_open = true;
         self.command_palette_shortcuts = shortcuts;
         self.command_palette_index = 0;
+        self.command_query.clear();
+        self.input_edits[InputTarget::CommandSearch.index()] = TextEditState::default();
+        self.input_undo[InputTarget::CommandSearch.index()] = EditHistory::default();
+        if shortcuts {
+            window.focus(&self.command_palette_focus, cx);
+        } else {
+            window.focus(&self.command_search_focus, cx);
+        }
         cx.notify();
     }
 
@@ -2245,29 +2440,669 @@ impl BrewUi {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(focus) = self.command_palette_previous_focus.take() {
+        if self.command_palette_open {
+            self.close_command_palette(window, cx);
+        } else if let Some(focus) = self.command_palette_previous_focus.take() {
             window.focus(&focus, cx);
         }
-        self.command_palette_open = false;
-        self.command_palette_shortcuts = false;
-        match action {
-            CommandAction::Refresh => self.refresh_all(window, cx),
-            CommandAction::Brewfile => self.open_save_dialog(SaveKind::Brewfile, window, cx),
-            CommandAction::CleanupPreview => self.run_write(
-                window,
-                cx,
-                "清理预览".to_string(),
-                args(&["cleanup", "--dry-run"]),
-                AfterJob::None,
-            ),
-            CommandAction::Documentation => cx.open_url("https://docs.brew.sh"),
-            CommandAction::Feedback => cx.open_url(
-                "https://github.com/social4hyq/homebrew-core/issues/new?title=BrewUI%20反馈",
-            ),
-            CommandAction::Shortcuts => self.open_command_palette(true, window, cx),
-            CommandAction::Console => self.toggle_console(cx),
+        self.run_menu_action(action.into(), window, cx);
+        cx.notify();
+    }
+
+    pub fn focus_page_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = match self.page {
+            Page::Installed => Some(&self.installed_search_focus),
+            Page::Upgrades => Some(&self.upgrades_search_focus),
+            Page::Discover => Some(&self.discover_search_focus),
+            Page::DesktopApps => Some(&self.desktop_search_focus),
+            _ => None,
+        };
+        if let Some(focus) = focus {
+            window.focus(focus, cx);
         }
         cx.notify();
+    }
+
+    pub fn run_menu_action(
+        &mut self,
+        action: UiMenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modal_open =
+            self.save_dialog.is_some() || self.import_dialog_open || self.cleanup_sheet_open;
+        if modal_open
+            && !matches!(
+                action,
+                UiMenuAction::SelectAll
+                    | UiMenuAction::Copy
+                    | UiMenuAction::Cut
+                    | UiMenuAction::Paste
+                    | UiMenuAction::Undo
+                    | UiMenuAction::Redo
+                    | UiMenuAction::ToggleConsole
+            )
+        {
+            return;
+        }
+        match action {
+            UiMenuAction::GoInstalled => self.set_page(Page::Installed, window, cx),
+            UiMenuAction::GoUpgrades => self.set_page(Page::Upgrades, window, cx),
+            UiMenuAction::GoDiscover => self.set_page(Page::Discover, window, cx),
+            UiMenuAction::GoDesktopApps => self.set_page(Page::DesktopApps, window, cx),
+            UiMenuAction::GoServices => self.set_page(Page::Services, window, cx),
+            UiMenuAction::GoDoctor => self.set_page(Page::Doctor, window, cx),
+            UiMenuAction::GoConfig => self.set_page(Page::Configuration, window, cx),
+            UiMenuAction::Refresh => self.refresh_all(window, cx),
+            UiMenuAction::UpgradeAll => {
+                if self.command_palette_open {
+                    return;
+                }
+                if self.page != Page::Upgrades {
+                    self.set_page(Page::Upgrades, window, cx);
+                }
+                let list = self.filtered_upgrades();
+                self.upgrade_all(list, false, window, cx);
+            }
+            UiMenuAction::Find => {
+                if !self.command_palette_open {
+                    self.focus_page_search(window, cx);
+                }
+            }
+            UiMenuAction::SelectAll => {
+                if let Some(target) = self.focused_input_target(window) {
+                    self.apply_input_command(target, "a", false, window, cx);
+                } else {
+                    self.select_all_console(cx);
+                }
+            }
+            UiMenuAction::Copy => {
+                if let Some(target) = self.focused_input_target(window) {
+                    self.apply_input_command(target, "c", false, window, cx);
+                } else {
+                    self.copy_console_selection(cx);
+                }
+            }
+            UiMenuAction::Cut => {
+                if let Some(target) = self.focused_input_target(window) {
+                    self.apply_input_command(target, "x", false, window, cx);
+                }
+            }
+            UiMenuAction::Paste => {
+                if let Some(target) = self.focused_input_target(window) {
+                    self.apply_input_command(target, "v", false, window, cx);
+                }
+            }
+            UiMenuAction::Undo => {
+                if let Some(target) = self.focused_input_target(window) {
+                    self.apply_input_command(target, "z", false, window, cx);
+                }
+            }
+            UiMenuAction::Redo => {
+                if let Some(target) = self.focused_input_target(window) {
+                    self.apply_input_command(target, "y", false, window, cx);
+                }
+            }
+            UiMenuAction::ToggleConsole => self.toggle_console(window, cx),
+            UiMenuAction::AutoExpandConsole => self.toggle_console_auto_expand(cx),
+            UiMenuAction::FontBigger => {
+                let scale = self.font_scale + 0.1;
+                self.set_font_scale(scale, cx);
+            }
+            UiMenuAction::FontSmaller => {
+                let scale = self.font_scale - 0.1;
+                self.set_font_scale(scale, cx);
+            }
+            UiMenuAction::FontReset => self.set_font_scale(1.0, cx),
+            UiMenuAction::SaveBrewfile => {
+                self.open_save_dialog(crate::app::SaveKind::Brewfile, window, cx)
+            }
+            UiMenuAction::ImportBrewfile => self.open_import_brewfile(window, cx),
+            UiMenuAction::SaveConsole => {
+                if !self.console_text.is_empty() {
+                    self.open_save_dialog(crate::app::SaveKind::ConsoleLog, window, cx);
+                }
+            }
+            UiMenuAction::CleanupSheet => self.open_cleanup_sheet(window, cx),
+            UiMenuAction::CancelTask => {
+                if self.write_job.is_some() {
+                    self.cancel_write(window, cx);
+                }
+            }
+            UiMenuAction::Documentation => cx.open_url("https://docs.brew.sh"),
+            UiMenuAction::Feedback => cx.open_url(
+                "https://github.com/social4hyq/homebrew-core/issues/new?title=BrewUI%20反馈",
+            ),
+            UiMenuAction::Shortcuts => self.open_command_palette(true, window, cx),
+            UiMenuAction::CommandPalette => {
+                if self.command_palette_open {
+                    self.close_command_palette(window, cx);
+                } else {
+                    self.open_command_palette(false, window, cx);
+                }
+            }
+        }
+        self.menu_signature.clear();
+        cx.notify();
+    }
+
+    fn modal_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.command_palette_open {
+            self.close_command_palette(window, cx);
+            return true;
+        }
+        if self.cleanup_sheet_open {
+            self.close_cleanup_sheet(cx);
+            return true;
+        }
+        if self.import_dialog_open {
+            self.cancel_import_dialog(cx);
+            return true;
+        }
+        if self.save_dialog.is_some() {
+            self.cancel_save_dialog(cx);
+            return true;
+        }
+        false
+    }
+
+    fn focused_input_target(&self, window: &Window) -> Option<InputTarget> {
+        InputTarget::all()
+            .into_iter()
+            .find(|target| self.input_focus(*target).is_focused(window))
+    }
+
+    pub fn set_trust_target(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.trust_input = value.to_string();
+        let mut edit = TextEditState::default();
+        edit.click(&self.trust_input, self.trust_input.len(), false);
+        self.input_edits[InputTarget::Trust.index()] = edit;
+        cx.notify();
+    }
+
+    pub fn input_focus(&self, target: InputTarget) -> &FocusHandle {
+        match target {
+            InputTarget::InstalledSearch => &self.installed_search_focus,
+            InputTarget::UpgradesSearch => &self.upgrades_search_focus,
+            InputTarget::DiscoverSearch => &self.discover_search_focus,
+            InputTarget::DesktopSearch => &self.desktop_search_focus,
+            InputTarget::Tap => &self.tap_focus,
+            InputTarget::Trust => &self.trust_focus,
+            InputTarget::BrewEnv => &self.env_focus,
+            InputTarget::SavePath => &self.save_focus,
+            InputTarget::CommandSearch => &self.command_search_focus,
+            InputTarget::BrewfilePath => &self.brewfile_focus,
+        }
+    }
+
+    fn apply_input_command(
+        &mut self,
+        target: InputTarget,
+        key: &str,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = self.input(target).to_string();
+        let mut edit = self.input_edit(target);
+        let multiline = target == InputTarget::BrewEnv;
+        let before = value.clone();
+        let before_edit = edit;
+        let mut record_undo = true;
+        match key {
+            "z" if !shift => {
+                record_undo = false;
+                if let Some((text, state)) =
+                    self.input_undo[target.index()].undo(value.clone(), edit)
+                {
+                    *self.input_mut(target) = text;
+                    edit = state;
+                }
+            }
+            "z" | "y" => {
+                record_undo = false;
+                if let Some((text, state)) =
+                    self.input_undo[target.index()].redo(value.clone(), edit)
+                {
+                    *self.input_mut(target) = text;
+                    edit = state;
+                }
+            }
+            "a" => edit.select_all(&value),
+            "c" => {
+                if let Some(selected) = edit.selected_text(&value) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(selected.to_string()));
+                    self.notice = l10n::text("已复制", "Copied").to_string();
+                }
+            }
+            "x" => {
+                let selected = edit.take_selection(self.input_mut(target));
+                if !selected.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(selected));
+                    self.notice = l10n::text("已剪切", "Cut").to_string();
+                }
+            }
+            "v" => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    let text = if multiline {
+                        text.replace("\r\n", "\n").replace('\r', "\n")
+                    } else {
+                        text.replace(['\r', '\n'], " ")
+                    };
+                    edit.insert(self.input_mut(target), &text);
+                }
+            }
+            _ => return,
+        }
+        let changed = self.input(target) != before;
+        let discover_changed =
+            target == InputTarget::DiscoverSearch && self.discover_query != before;
+        if record_undo && changed {
+            self.input_undo[target.index()].record(before, before_edit);
+        }
+        self.input_edits[target.index()] = edit;
+        self.ensure_selection();
+        if discover_changed {
+            self.schedule_discover_search(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn open_import_brewfile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        self.brewfile_path = default_save_path(&env.home, "Brewfile");
+        self.brewfile_error.clear();
+        self.import_dialog_open = true;
+        let mut edit = TextEditState::default();
+        edit.click(&self.brewfile_path, self.brewfile_path.len(), false);
+        self.input_edits[InputTarget::BrewfilePath.index()] = edit;
+        window.focus(&self.brewfile_focus, cx);
+        cx.notify();
+    }
+
+    pub fn cancel_import_dialog(&mut self, cx: &mut Context<Self>) {
+        self.import_dialog_open = false;
+        self.brewfile_error.clear();
+        cx.notify();
+    }
+
+    pub fn submit_import_brewfile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.import_dialog_open {
+            return;
+        }
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        let path = self.brewfile_path.trim().to_string();
+        if !valid_save_path(&env.home, &path) {
+            self.brewfile_error = l10n::text(
+                "请输入用户目录内已存在文件的绝对路径",
+                "Enter an absolute file path inside your home folder",
+            )
+            .to_string();
+            cx.notify();
+            return;
+        }
+        self.import_dialog_open = false;
+        self.brewfile_error.clear();
+        self.run_write(
+            window,
+            cx,
+            l10n::text("从 Brewfile 安装", "Install from Brewfile").to_string(),
+            vec![
+                "bundle".to_string(),
+                "install".to_string(),
+                format!("--file={path}"),
+            ],
+            AfterJob::Inventory,
+        );
+        cx.notify();
+    }
+
+    pub fn open_cleanup_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cleanup_sheet_open = true;
+        self.cleanup_prune_all = false;
+        self.start_cleanup_dry_run(window, cx);
+    }
+
+    pub fn close_cleanup_sheet(&mut self, cx: &mut Context<Self>) {
+        self.cleanup_sheet_open = false;
+        self.cleanup_preview_generation = self.cleanup_preview_generation.wrapping_add(1);
+        self.cleanup_preview_loading = false;
+        cx.notify();
+    }
+
+    pub fn set_cleanup_prune_all(
+        &mut self,
+        prune_all: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.cleanup_prune_all == prune_all || self.cleanup_preview_loading {
+            if self.cleanup_prune_all == prune_all {
+                return;
+            }
+        }
+        self.cleanup_prune_all = prune_all;
+        self.start_cleanup_dry_run(window, cx);
+    }
+
+    pub fn start_cleanup_dry_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            self.cleanup_preview_loading = false;
+            self.cleanup_preview_error = l10n::text(
+                "执行端尚未连接，请稍后再试。",
+                "Host is not connected yet. Try again shortly.",
+            )
+            .to_string();
+            cx.notify();
+            return;
+        };
+        self.cleanup_preview_generation = self.cleanup_preview_generation.wrapping_add(1);
+        let generation = self.cleanup_preview_generation;
+        let args = crate::commands::cleanup_args(self.cleanup_prune_all, true);
+        self.cleanup_preview_loading = true;
+        self.cleanup_preview_error.clear();
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { host::run_job_blocking(&env, &args, |_| {}) })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                if this.cleanup_preview_generation != generation || !this.cleanup_sheet_open {
+                    return;
+                }
+                this.cleanup_preview_loading = false;
+                match result {
+                    Ok(status) => {
+                        let mut terminal = TerminalBuffer::new();
+                        terminal.push_str(&status.output);
+                        this.cleanup_preview_output = terminal.text();
+                        if status.exit_code != Some(0) {
+                            this.cleanup_preview_error = format!(
+                                "{} (exit {})",
+                                l10n::text("清理预览失败", "Cleanup preview failed"),
+                                status.exit_code.unwrap_or(-1)
+                            );
+                        }
+                    }
+                    Err(error) => this.cleanup_preview_error = error,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn confirm_cleanup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.task_phase.is_running() {
+            return;
+        }
+        let args = crate::commands::cleanup_args(self.cleanup_prune_all, false);
+        self.cleanup_sheet_open = false;
+        self.run_write(
+            window,
+            cx,
+            l10n::text("清理 Homebrew", "Clean Up Homebrew").to_string(),
+            args,
+            AfterJob::Inventory,
+        );
+        cx.notify();
+    }
+
+    pub fn bulk_upgrade_display_command(&self) -> String {
+        let all = self.filtered_upgrades();
+        let formulae: Vec<String> = all
+            .iter()
+            .filter(|pkg| pkg.kind == "formula")
+            .map(|pkg| pkg.arg())
+            .collect();
+        let casks: Vec<String> = all
+            .iter()
+            .filter(|pkg| pkg.kind == "cask")
+            .map(|pkg| pkg.arg())
+            .collect();
+        crate::commands::bulk_upgrade_display(&formulae, &casks)
+    }
+
+    pub fn sync_native_menus(&mut self, cx: &mut Context<Self>) {
+        let add = |items: &mut Vec<MenuItem>,
+                   sig: &mut String,
+                   action: UiMenuAction,
+                   label: &'static str,
+                   checked: bool,
+                   disabled: bool| {
+            sig.push_str(&format!("{label}:{checked}:{disabled};"));
+            items.push(action.to_menu_item(label.to_string(), checked, disabled));
+        };
+        let mut sig = format!("{:?};", l10n::preference());
+        let task_running = self.task_phase.is_running();
+
+        let mut file = Vec::new();
+        sig.push_str("file;");
+        add(
+            &mut file,
+            &mut sig,
+            UiMenuAction::SaveBrewfile,
+            CommandAction::Brewfile.label(),
+            false,
+            task_running,
+        );
+        add(
+            &mut file,
+            &mut sig,
+            UiMenuAction::ImportBrewfile,
+            CommandAction::ImportBrewfile.label(),
+            false,
+            task_running,
+        );
+        file.push(MenuItem::separator());
+        add(
+            &mut file,
+            &mut sig,
+            UiMenuAction::SaveConsole,
+            CommandAction::SaveConsole.label(),
+            false,
+            self.console_text.is_empty(),
+        );
+
+        let mut edit = Vec::new();
+        sig.push_str("edit;");
+        add(
+            &mut edit,
+            &mut sig,
+            UiMenuAction::Find,
+            CommandAction::Find.label(),
+            false,
+            self.page.search_placeholder().is_none(),
+        );
+        edit.push(MenuItem::separator());
+        add(
+            &mut edit,
+            &mut sig,
+            UiMenuAction::Undo,
+            CommandAction::Undo.label(),
+            false,
+            false,
+        );
+        add(
+            &mut edit,
+            &mut sig,
+            UiMenuAction::Redo,
+            CommandAction::Redo.label(),
+            false,
+            false,
+        );
+        edit.push(MenuItem::separator());
+        add(
+            &mut edit,
+            &mut sig,
+            UiMenuAction::Cut,
+            CommandAction::Cut.label(),
+            false,
+            false,
+        );
+        add(
+            &mut edit,
+            &mut sig,
+            UiMenuAction::Copy,
+            CommandAction::Copy.label(),
+            false,
+            false,
+        );
+        add(
+            &mut edit,
+            &mut sig,
+            UiMenuAction::Paste,
+            CommandAction::Paste.label(),
+            false,
+            false,
+        );
+        add(
+            &mut edit,
+            &mut sig,
+            UiMenuAction::SelectAll,
+            CommandAction::SelectAll.label(),
+            false,
+            false,
+        );
+
+        let mut view = Vec::new();
+        sig.push_str("view;");
+        for (action, page) in [
+            (UiMenuAction::GoInstalled, Page::Installed),
+            (UiMenuAction::GoUpgrades, Page::Upgrades),
+            (UiMenuAction::GoDiscover, Page::Discover),
+            (UiMenuAction::GoDesktopApps, Page::DesktopApps),
+            (UiMenuAction::GoServices, Page::Services),
+            (UiMenuAction::GoDoctor, Page::Doctor),
+            (UiMenuAction::GoConfig, Page::Configuration),
+        ] {
+            add(
+                &mut view,
+                &mut sig,
+                action,
+                page.title(),
+                self.page == page,
+                false,
+            );
+        }
+        view.push(MenuItem::separator());
+        add(
+            &mut view,
+            &mut sig,
+            UiMenuAction::Refresh,
+            CommandAction::Refresh.label(),
+            false,
+            false,
+        );
+        add(
+            &mut view,
+            &mut sig,
+            UiMenuAction::ToggleConsole,
+            if self.console_expanded {
+                l10n::text("隐藏控制台", "Hide Console")
+            } else {
+                l10n::text("显示控制台", "Show Console")
+            },
+            false,
+            false,
+        );
+        add(
+            &mut view,
+            &mut sig,
+            UiMenuAction::AutoExpandConsole,
+            CommandAction::AutoExpandConsole.label(),
+            self.console_auto_expand,
+            false,
+        );
+        view.push(MenuItem::separator());
+        add(
+            &mut view,
+            &mut sig,
+            UiMenuAction::FontBigger,
+            CommandAction::FontBigger.label(),
+            false,
+            self.font_scale >= MAX_FONT_SCALE - 0.001,
+        );
+        add(
+            &mut view,
+            &mut sig,
+            UiMenuAction::FontSmaller,
+            CommandAction::FontSmaller.label(),
+            false,
+            self.font_scale <= MIN_FONT_SCALE + 0.001,
+        );
+        add(
+            &mut view,
+            &mut sig,
+            UiMenuAction::FontReset,
+            CommandAction::FontReset.label(),
+            false,
+            (self.font_scale - 1.0).abs() < 0.01,
+        );
+
+        let mut tools = Vec::new();
+        sig.push_str("tools;");
+        add(
+            &mut tools,
+            &mut sig,
+            UiMenuAction::CleanupSheet,
+            CommandAction::CleanupPreview.label(),
+            false,
+            false,
+        );
+        tools.push(MenuItem::separator());
+        add(
+            &mut tools,
+            &mut sig,
+            UiMenuAction::CancelTask,
+            CommandAction::CancelTask.label(),
+            false,
+            !task_running || self.write_job.is_none(),
+        );
+
+        let mut help = Vec::new();
+        sig.push_str("help;");
+        add(
+            &mut help,
+            &mut sig,
+            UiMenuAction::Documentation,
+            CommandAction::Documentation.label(),
+            false,
+            false,
+        );
+        add(
+            &mut help,
+            &mut sig,
+            UiMenuAction::Feedback,
+            CommandAction::Feedback.label(),
+            false,
+            false,
+        );
+        help.push(MenuItem::separator());
+        add(
+            &mut help,
+            &mut sig,
+            UiMenuAction::Shortcuts,
+            CommandAction::Shortcuts.label(),
+            false,
+            false,
+        );
+
+        if sig != self.menu_signature {
+            self.menu_signature = sig;
+            cx.set_menus([
+                Menu::new(l10n::text("文件", "File")).items(file),
+                Menu::new(l10n::text("编辑", "Edit")).items(edit),
+                Menu::new(l10n::text("视图", "View")).items(view),
+                Menu::new(l10n::text("工具", "Tools")).items(tools),
+                Menu::new(l10n::text("帮助", "Help")).items(help),
+            ]);
+        }
     }
 
     fn refresh_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2300,13 +3135,54 @@ impl BrewUi {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
-        if self.save_dialog.is_some() && keystroke.key == "escape" {
-            self.cancel_save_dialog(cx);
-            window.prevent_default();
-            cx.stop_propagation();
+        if keystroke.key == "escape" {
+            if self.modal_escape(window, cx) {
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if self.command_palette_open {
+            if !self.command_palette_shortcuts {
+                let filtered = filter_commands(&self.command_query);
+                match keystroke.key.as_str() {
+                    "up" => {
+                        self.command_palette_index =
+                            next_command_index(self.command_palette_index, -1, filtered.len());
+                    }
+                    "down" | "tab" if keystroke.key != "tab" || !keystroke.modifiers.shift => {
+                        self.command_palette_index =
+                            next_command_index(self.command_palette_index, 1, filtered.len());
+                    }
+                    "tab" => {
+                        self.command_palette_index =
+                            next_command_index(self.command_palette_index, -1, filtered.len());
+                    }
+                    "enter" => {
+                        if let Some(action) = filtered
+                            .get(self.command_palette_index)
+                            .copied()
+                            .or_else(|| filtered.first().copied())
+                        {
+                            self.run_command(action, window, cx);
+                        }
+                    }
+                    _ => return,
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+            } else if matches!(keystroke.key.as_str(), "enter" | "tab") {
+                self.close_command_palette(window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }
             return;
         }
-        if !self.command_palette_open && keystroke.key == "tab" {
+        if self.cleanup_sheet_open || self.import_dialog_open || self.save_dialog.is_some() {
+            return;
+        }
+        if keystroke.key == "tab" {
             if keystroke.modifiers.shift {
                 window.focus_prev(cx);
             } else {
@@ -2315,27 +3191,6 @@ impl BrewUi {
             window.prevent_default();
             cx.stop_propagation();
             cx.notify();
-            return;
-        }
-        if self.command_palette_open {
-            match keystroke.key.as_str() {
-                "escape" => self.close_command_palette(window, cx),
-                "up" if !self.command_palette_shortcuts => {
-                    self.command_palette_index = next_command_index(self.command_palette_index, -1);
-                    cx.notify();
-                }
-                "down" if !self.command_palette_shortcuts => {
-                    self.command_palette_index = next_command_index(self.command_palette_index, 1);
-                    cx.notify();
-                }
-                "enter" if !self.command_palette_shortcuts => {
-                    let action = CommandAction::ALL[self.command_palette_index];
-                    self.run_command(action, window, cx);
-                }
-                _ => {}
-            }
-            window.prevent_default();
-            cx.stop_propagation();
             return;
         }
         if !keystroke.modifiers.control && !keystroke.modifiers.platform {
@@ -2348,21 +3203,10 @@ impl BrewUi {
             "c" if self.console_expanded && self.console_focus.is_focused(window) => {
                 self.copy_console_selection(cx);
             }
-            "f" => {
-                let focus = match self.page {
-                    Page::Installed => Some(&self.installed_search_focus),
-                    Page::Upgrades => Some(&self.upgrades_search_focus),
-                    Page::Discover => Some(&self.discover_search_focus),
-                    Page::DesktopApps => Some(&self.desktop_search_focus),
-                    _ => None,
-                };
-                if let Some(focus) = focus {
-                    window.focus(focus, cx);
-                }
-            }
+            "f" => self.focus_page_search(window, cx),
             "r" => self.refresh_all(window, cx),
             "k" => self.open_command_palette(false, window, cx),
-            "`" => self.toggle_console(cx),
+            "`" => self.toggle_console(window, cx),
             "-" => {
                 let scale = self.font_scale;
                 self.set_font_scale(scale - 0.1, cx);
@@ -2442,77 +3286,31 @@ impl BrewUi {
         let select = keystroke.modifiers.shift;
 
         if keystroke.modifiers.control || keystroke.modifiers.platform {
-            let handled = matches!(
-                keystroke.key.as_str(),
-                "a" | "c" | "x" | "v" | "home" | "end" | "k" | "z" | "y"
-            );
-            let before = value.clone();
-            let before_edit = edit;
             match keystroke.key.as_str() {
-                "z" if !select => {
-                    if let Some((text, state)) =
-                        self.input_undo[target.index()].undo(value.clone(), edit)
-                    {
-                        *self.input_mut(target) = text;
-                        edit = state;
-                        self.notice = l10n::text("已撤销", "Undone").to_string();
-                    }
+                "k" if target != InputTarget::CommandSearch => {
+                    self.open_command_palette(false, window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
                 }
-                "z" | "y" => {
-                    if let Some((text, state)) =
-                        self.input_undo[target.index()].redo(value.clone(), edit)
-                    {
-                        *self.input_mut(target) = text;
-                        edit = state;
-                        self.notice = l10n::text("已重做", "Redone").to_string();
-                    }
+                "a" | "c" | "x" | "v" | "z" | "y" => {
+                    self.apply_input_command(target, keystroke.key.as_str(), select, window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
                 }
-                "a" => edit.select_all(&value),
-                "c" => {
-                    if let Some(selected) = edit.selected_text(&value) {
-                        cx.write_to_clipboard(ClipboardItem::new_string(selected.to_string()));
-                        self.notice = l10n::text("已复制", "Copied").to_string();
-                    }
+                "home" | "end" => {
+                    edit.move_document(&value, keystroke.key == "end", select);
+                    self.input_edits[target.index()] = edit;
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
                 }
-                "x" => {
-                    let selected = edit.take_selection(self.input_mut(target));
-                    if !selected.is_empty() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(selected));
-                        self.notice = l10n::text("已剪切", "Cut").to_string();
-                    }
-                }
-                "v" => {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        let text = if multiline {
-                            text.replace("\r\n", "\n").replace('\r', "\n")
-                        } else {
-                            text.replace(['\r', '\n'], " ")
-                        };
-                        edit.insert(self.input_mut(target), &text);
-                    }
-                }
-                "home" => edit.move_document(&value, false, select),
-                "end" => edit.move_document(&value, true, select),
-                "k" => self.open_command_palette(false, window, cx),
-                _ => {}
+                _ => return,
             }
-            let changed = self.input(target) != before;
-            let discover_changed =
-                target == InputTarget::DiscoverSearch && self.discover_query != before;
-            if !matches!(keystroke.key.as_str(), "z" | "y") && changed {
-                self.input_undo[target.index()].record(before, before_edit);
-            }
-            self.input_edits[target.index()] = edit;
-            self.ensure_selection();
-            if discover_changed {
-                self.schedule_discover_search(window, cx);
-            }
-            if handled {
-                window.prevent_default();
-                cx.stop_propagation();
-            }
-            cx.notify();
-            return;
         }
 
         let before = value.clone();
@@ -2526,8 +3324,23 @@ impl BrewUi {
                 edit.move_vertical(&value, keystroke.key == "down", select)
             }
             "up" | "down" => {
+                if target == InputTarget::CommandSearch {
+                    let count = filter_commands(&self.command_query).len();
+                    self.command_palette_index = next_command_index(
+                        self.command_palette_index,
+                        if keystroke.key == "down" { 1 } else { -1 },
+                        count,
+                    );
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 self.move_package_selection(target, keystroke.key == "down");
                 cx.notify();
+                return;
+            }
+            "tab" if target == InputTarget::CommandSearch => {
                 return;
             }
             "backspace" => edit.delete(self.input_mut(target), false),
@@ -2551,6 +3364,19 @@ impl BrewUi {
                     }
                     InputTarget::BrewEnv => edit.insert(self.input_mut(target), "\n"),
                     InputTarget::SavePath => self.submit_save_dialog(window, cx),
+                    InputTarget::CommandSearch => {
+                        let filtered = filter_commands(&self.command_query);
+                        if let Some(action) = filtered
+                            .get(self.command_palette_index)
+                            .copied()
+                            .or_else(|| filtered.first().copied())
+                        {
+                            self.run_command(action, window, cx);
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    }
+                    InputTarget::BrewfilePath => self.submit_import_brewfile(window, cx),
                     _ => {}
                 }
                 cx.notify();
@@ -2581,6 +3407,9 @@ impl BrewUi {
             target == InputTarget::DiscoverSearch && self.discover_query != before;
         if changed {
             self.input_undo[target.index()].record(before, before_edit);
+            if target == InputTarget::CommandSearch {
+                self.command_palette_index = 0;
+            }
         }
         self.input_edits[target.index()] = edit;
         self.ensure_selection();
@@ -2674,6 +3503,8 @@ impl BrewUi {
             InputTarget::Trust => &self.trust_input,
             InputTarget::BrewEnv => &self.brew_env_content,
             InputTarget::SavePath => &self.save_path,
+            InputTarget::CommandSearch => &self.command_query,
+            InputTarget::BrewfilePath => &self.brewfile_path,
         }
     }
 
@@ -2687,6 +3518,8 @@ impl BrewUi {
             InputTarget::Trust => &mut self.trust_input,
             InputTarget::BrewEnv => &mut self.brew_env_content,
             InputTarget::SavePath => &mut self.save_path,
+            InputTarget::CommandSearch => &mut self.command_query,
+            InputTarget::BrewfilePath => &mut self.brewfile_path,
         }
     }
 

@@ -1,0 +1,31 @@
+OHOS: display uppercase single-character keys in native menu accelerators
+--- a/src/ohos/platform.rs
++++ b/src/ohos/platform.rs
+@@ -303,17 +303,22 @@
+                             .iter()
+                             .map(|key| {
+                                 let modifiers = key.modifiers();
+-                                let mut parts = Vec::new();
++                                let mut parts: Vec<String> = Vec::new();
+                                 if modifiers.control || modifiers.platform {
+-                                    parts.push("Ctrl");
++                                    parts.push("Ctrl".to_string());
+                                 }
+                                 if modifiers.shift {
+-                                    parts.push("Shift");
++                                    parts.push("Shift".to_string());
+                                 }
+                                 if modifiers.alt {
+-                                    parts.push("Alt");
++                                    parts.push("Alt".to_string());
++                                }
++                                let key_name = key.key();
++                                if key_name.len() == 1 {
++                                    parts.push(key_name.to_uppercase());
++                                } else {
++                                    parts.push(key_name.to_string());
+                                 }
+-                                parts.push(key.key());
+                                 parts.join("+")
+                             })
+                             .collect::<Vec<_>>()

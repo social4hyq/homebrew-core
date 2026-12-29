@@ -1,0 +1,12 @@
+OHOS: map checked menu actions to native check items
+--- a/src/ohos/platform.rs
++++ b/src/ohos/platform.rs
+@@ -326,7 +326,7 @@
+                     });
+                     state.actions.insert(id.clone(), action.boxed_clone());
+                     (
+-                        "item",
++                        if *checked { "check" } else { "item" },
+                         Some(name.clone()),
+                         Some(!disabled),
+                         Some(*checked),

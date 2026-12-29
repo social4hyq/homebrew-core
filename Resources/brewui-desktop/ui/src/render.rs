@@ -1,9 +1,10 @@
 //! Shell rendering: sidebar, top bar, banner, console and shared widgets.
 
-use crate::app::{BrewUi, InputTarget, Page, TaskPhase};
-use crate::commands::CommandAction;
-use crate::console::{compact_console_layout, highlight_boundaries};
+use crate::app::{BrewUi, InputTarget, Page, TaskPhase, UiMenuAction};
+use crate::commands::{CommandAction, filter_commands};
+use crate::console::highlight_boundaries;
 use crate::edit::TextEditState;
+use crate::icons;
 use crate::l10n;
 use crate::layout::PanelKind;
 use crate::terminal::{AnsiColor, AnsiSpan};
@@ -15,7 +16,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 type ActionCallback = Rc<dyn Fn(&mut BrewUi, &mut Window, &mut Context<BrewUi>)>;
-type TitlebarAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BtnKind {
@@ -130,15 +130,18 @@ pub(crate) fn action_button(
         BtnKind::Danger => (p.error_soft, p.error, rgba(0x00000000)),
     };
     let hover_bg = match kind {
-        BtnKind::Primary => p.cta,
-        BtnKind::Secondary => p.hover,
-        BtnKind::Ghost => p.panel_alt,
-        BtnKind::Danger => p.error_soft,
+        BtnKind::Primary => p.accent,
+        BtnKind::Secondary | BtnKind::Ghost | BtnKind::Danger => p.hover,
+    };
+    let disabled_bg = match kind {
+        BtnKind::Primary | BtnKind::Secondary => p.panel_alt,
+        BtnKind::Ghost | BtnKind::Danger => rgba(0x00000000),
     };
     let mut d = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
+        .self_start()
         .h(theme::scaled(28.0))
         .px(px(10.0))
         .flex()
@@ -149,31 +152,20 @@ pub(crate) fn action_button(
         .text_size(theme::scaled(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if enabled { fg } else { p.dim })
-        .bg(if enabled { bg } else { p.panel_alt })
+        .bg(if enabled { bg } else { disabled_bg })
         .border_1()
         .border_color(if enabled { border } else { rgba(0x00000000) })
         .whitespace_nowrap()
         .child(label);
     if enabled {
         d = d
-            .when(kind == BtnKind::Primary, |d| {
-                d.bg(linear_gradient(
-                    135.0,
-                    linear_color_stop(p.cta, 0.0),
-                    linear_color_stop(p.accent, 1.0),
-                ))
-                .shadow(vec![
-                    BoxShadow::new(px(0.0), px(4.0), p.shadow.into()).blur_radius(px(10.0)),
-                ])
+            .when(kind != BtnKind::Primary, |d| {
+                d.hover(move |s| s.bg(hover_bg))
             })
+            .when(kind == BtnKind::Primary, |d| d.hover(|s| s.opacity(0.9)))
             .cursor_pointer()
             .focusable()
             .focus_visible(move |style| style.border_color(p.accent).bg(hover_bg));
-        if kind == BtnKind::Primary {
-            d = d.hover(move |s| s.opacity(0.9));
-        } else {
-            d = d.hover(move |s| s.bg(hover_bg).opacity(0.88));
-        }
         let this = this.clone();
         let cb: ActionCallback = Rc::new(cb);
         d = d.on_click(move |_, window, cx| {
@@ -183,8 +175,55 @@ pub(crate) fn action_button(
                 cx.notify();
             });
         });
-    } else {
-        d = d.opacity(0.55);
+    }
+    d
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn toolbar_icon_button(
+    this: Entity<BrewUi>,
+    id: impl Into<ElementId>,
+    icon_bytes: &'static [u8],
+    aria_label: &str,
+    enabled: bool,
+    p: Palette,
+    cb: impl Fn(&mut BrewUi, &mut Window, &mut Context<BrewUi>) + 'static,
+) -> Stateful<Div> {
+    let aria_label: SharedString = aria_label.to_string().into();
+    let mut d = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(aria_label)
+        .self_start()
+        .w(theme::scaled(28.0))
+        .h(theme::scaled(28.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .bg(rgba(0x00000000))
+        .child(icons::icon(
+            icon_bytes,
+            16.0,
+            if enabled { p.muted } else { p.dim },
+        ));
+    if enabled {
+        d = d
+            .cursor_pointer()
+            .focusable()
+            .focus_visible(move |style| style.bg(p.hover).border_color(p.accent))
+            .hover(move |s| s.bg(p.hover))
+            .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                cx.stop_propagation();
+            });
+        let cb: ActionCallback = Rc::new(cb);
+        d = d.on_click(move |_, window, cx| {
+            let cb = cb.clone();
+            this.update(cx, |this, cx| {
+                cb(this, window, cx);
+                cx.notify();
+            });
+        });
     }
     d
 }
@@ -220,6 +259,7 @@ fn editor_text(
     let mut editor = div()
         .relative()
         .w_full()
+        .text_align(TextAlign::Left)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
@@ -273,6 +313,72 @@ pub(crate) fn input_field(
     focus: &FocusHandle,
     width: Option<Pixels>,
 ) -> Stateful<Div> {
+    input_field_inner(
+        cx,
+        window,
+        target,
+        value,
+        edit,
+        placeholder,
+        p,
+        focus,
+        width,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn search_input(
+    cx: &mut Context<BrewUi>,
+    window: &Window,
+    target: InputTarget,
+    value: &str,
+    edit: TextEditState,
+    placeholder: &str,
+    p: Palette,
+    focus: &FocusHandle,
+    width: Option<Pixels>,
+) -> Div {
+    let icon = div()
+        .absolute()
+        .left(px(9.0))
+        .top(px(7.0))
+        .child(icons::icon(icons::SEARCH, 15.0, p.muted));
+    div()
+        .relative()
+        .w(width.unwrap_or(px(250.0)))
+        .flex_none()
+        .child(
+            input_field_inner(
+                cx,
+                window,
+                target,
+                value,
+                edit,
+                placeholder,
+                p,
+                focus,
+                Some(width.unwrap_or(px(250.0))),
+                true,
+            )
+            .w_full(),
+        )
+        .child(icon)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn input_field_inner(
+    cx: &mut Context<BrewUi>,
+    window: &Window,
+    target: InputTarget,
+    value: &str,
+    edit: TextEditState,
+    placeholder: &str,
+    p: Palette,
+    focus: &FocusHandle,
+    width: Option<Pixels>,
+    search_icon: bool,
+) -> Stateful<Div> {
     let focused = focus.is_focused(window);
     let display = if value.is_empty() {
         placeholder.to_string()
@@ -296,6 +402,8 @@ pub(crate) fn input_field(
         InputTarget::Trust => "trust-input",
         InputTarget::BrewEnv => "brew-env-input",
         InputTarget::SavePath => "save-path-input",
+        InputTarget::CommandSearch => "command-search-input",
+        InputTarget::BrewfilePath => "brewfile-path-input",
     };
     let focus_click = focus.clone();
     let mut d = div()
@@ -305,9 +413,11 @@ pub(crate) fn input_field(
         .aria_placeholder(placeholder)
         .aria_value(value)
         .h(theme::scaled(30.0))
-        .px(px(10.0))
+        .pl(px(if search_icon { 30.0 } else { 10.0 }))
+        .pr(px(10.0))
         .flex()
         .items_center()
+        .text_align(TextAlign::Left)
         .gap(px(2.0))
         .rounded(px(7.0))
         .bg(p.panel_alt)
@@ -407,6 +517,63 @@ pub(crate) fn textarea_field(
         ))
 }
 
+fn compact_console_layout_for_console(viewport_width: f32) -> bool {
+    crate::console::compact_console_layout(viewport_width)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn console_tool_button(
+    this: Entity<BrewUi>,
+    id: impl Into<ElementId>,
+    icon_bytes: &'static [u8],
+    text: Option<&'static str>,
+    aria_label: &str,
+    enabled: bool,
+    p: Palette,
+    cb: impl Fn(&mut BrewUi, &mut Window, &mut Context<BrewUi>) + 'static,
+) -> Stateful<Div> {
+    let aria_label: SharedString = aria_label.to_string().into();
+    let fg = if enabled { p.muted } else { p.dim };
+    let mut d = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(aria_label)
+        .self_start()
+        .h(theme::scaled(28.0))
+        .px(px(if text.is_some() { 8.0 } else { 6.0 }))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(5.0))
+        .rounded(px(5.0))
+        .text_size(theme::scaled(11.5))
+        .text_color(fg)
+        .bg(rgba(0x00000000))
+        .child(icons::icon(icon_bytes, 14.5, fg));
+    if let Some(text) = text {
+        d = d.child(text);
+    }
+    if enabled {
+        d = d
+            .cursor_pointer()
+            .focusable()
+            .focus_visible(move |style| style.border_color(p.accent))
+            .hover(move |s| s.bg(p.hover))
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            });
+        let cb: ActionCallback = Rc::new(cb);
+        d = d.on_click(move |_, window, cx| {
+            let cb = cb.clone();
+            this.update(cx, |this, cx| {
+                cb(this, window, cx);
+                cx.notify();
+            });
+        });
+    }
+    d
+}
+
 pub(crate) fn segmented_control<const N: usize>(
     this: Entity<BrewUi>,
     id: &str,
@@ -416,7 +583,19 @@ pub(crate) fn segmented_control<const N: usize>(
     on_select: impl Fn(&mut BrewUi, usize, &mut Context<BrewUi>) + 'static,
 ) -> Div {
     let on_select: Rc<dyn Fn(&mut BrewUi, usize, &mut Context<BrewUi>)> = Rc::new(on_select);
+    let seg_width = |label: &str| {
+        let text_w: f32 = label
+            .chars()
+            .map(|c| if c.is_ascii() { 7.4 } else { 13.0 })
+            .sum();
+        (text_w + 24.0).max(56.0)
+    };
+    let widths: Vec<f32> = labels.iter().map(|label| seg_width(label)).collect();
+    let total_w: f32 =
+        widths.iter().sum::<f32>() + 2.0 * (labels.len().saturating_sub(1)) as f32 + 4.0;
     let mut control = div()
+        .self_start()
+        .w(px(total_w))
         .flex_none()
         .flex()
         .items_center()
@@ -425,20 +604,39 @@ pub(crate) fn segmented_control<const N: usize>(
         .rounded(px(7.0))
         .bg(p.panel_alt);
     for (index, label) in labels.into_iter().enumerate() {
+        let selected = index == active;
         let callback = on_select.clone();
-        control = control.child(action_button(
-            this.clone(),
-            SharedString::from(format!("{id}-{index}")),
-            label,
-            if index == active {
-                BtnKind::Primary
-            } else {
-                BtnKind::Ghost
-            },
-            true,
-            p,
-            move |ui, _window, cx| callback(ui, index, cx),
-        ));
+        let this_seg = this.clone();
+        control = control.child(
+            div()
+                .id(SharedString::from(format!("{id}-{index}")))
+                .role(Role::Tab)
+                .aria_label(label)
+                .aria_selected(selected)
+                .focusable()
+                .focus_visible(move |style| style.border_color(p.accent))
+                .h(theme::scaled(24.0))
+                .w(px(widths[index]))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.0))
+                .text_size(theme::scaled(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if selected { p.on_accent } else { p.text })
+                .bg(if selected { p.cta } else { rgba(0x00000000) })
+                .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
+                .cursor_pointer()
+                .child(label)
+                .on_click(move |_, _window, cx| {
+                    let callback = callback.clone();
+                    this_seg.update(cx, |ui, cx| {
+                        callback(ui, index, cx);
+                        cx.notify();
+                    });
+                }),
+        );
     }
     control
 }
@@ -811,45 +1009,6 @@ fn skeleton_shimmer(id: &'static str, el: Div) -> AnyElement {
     .into_any_element()
 }
 
-fn titlebar_button(
-    id: &'static str,
-    label: &'static str,
-    danger: bool,
-    p: Palette,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let on_click: TitlebarAction = Rc::new(on_click);
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(match id {
-            "win-min" => l10n::text("最小化窗口", "Minimize window"),
-            "win-max" => l10n::text("最大化或还原窗口", "Maximize or restore window"),
-            "win-close" => l10n::text("关闭窗口", "Close window"),
-            _ => label,
-        })
-        .focusable()
-        .w(px(34.0))
-        .h(theme::scaled(28.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(7.0))
-        .text_size(theme::scaled(15.0))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.muted)
-        .cursor_pointer()
-        .hover(move |s| {
-            if danger {
-                s.bg(p.error_soft).text_color(p.error)
-            } else {
-                s.bg(p.hover).text_color(p.text)
-            }
-        })
-        .child(label)
-        .on_click(move |_, window, cx| on_click(window, cx))
-}
-
 /// Day-only date used by package detail metadata (official BrewUI uses `.medium` date style).
 pub(crate) fn format_date_day(timestamp: f64) -> String {
     if !timestamp.is_finite() || timestamp <= 0.0 {
@@ -884,7 +1043,7 @@ impl BrewUi {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(4.0))
+            .gap(px(2.0))
             .bg(p.sidebar)
             .border_r_1()
             .border_color(p.border_soft)
@@ -896,65 +1055,47 @@ impl BrewUi {
                     .items_center()
                     .gap(px(10.0))
                     .px(px(8.0))
-                    .py(px(8.0))
-                    .mb(px(6.0))
+                    .h(px(44.0))
+                    .mb(px(4.0))
                     .child(
                         img(std::sync::Arc::new(Image::from_bytes(
                             ImageFormat::Png,
                             include_bytes!("../assets/app-icon.png").to_vec(),
                         )))
-                        .w(px(32.0))
-                        .h(px(32.0)),
+                        .w(px(26.0))
+                        .h(px(26.0))
+                        .rounded(px(6.0)),
                     )
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.0))
-                            .child(
-                                div()
-                                    .text_size(theme::scaled(18.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child("BrewUI"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(theme::scaled(9.0))
-                                    .text_color(p.muted)
-                                    .child("Homebrew for HarmonyOS"),
-                            ),
+                            .text_size(theme::scaled(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child("BrewUI"),
                     ),
             );
 
-        for page in [
-            Page::Installed,
-            Page::Upgrades,
-            Page::Discover,
-            Page::DesktopApps,
-            Page::Services,
-            Page::Doctor,
-            Page::Configuration,
+        for (page, icon_bytes) in [
+            (Page::Installed, icons::NAV_INSTALLED),
+            (Page::Upgrades, icons::NAV_UPGRADES),
+            (Page::Discover, icons::NAV_DISCOVER),
+            (Page::DesktopApps, icons::NAV_DESKTOP),
+            (Page::Services, icons::NAV_SERVICES),
+            (Page::Doctor, icons::NAV_DOCTOR),
+            (Page::Configuration, icons::NAV_CONFIG),
         ] {
             let selected = self.page == page;
             let label = page.title();
-            let icon = match page {
-                Page::Installed => "▣",
-                Page::Upgrades => "↑",
-                Page::Discover => "⌕",
-                Page::DesktopApps => "▦",
-                Page::Services => "≡",
-                Page::Doctor => "✚",
-                Page::Configuration => "⚙",
-            };
+            let fg = if selected { p.accent_text } else { p.text };
+            let icon_fg = if selected { p.accent_text } else { p.muted };
             let mut row = div()
-                .id(SharedString::from(format!("nav-{}", label)))
+                .id(SharedString::from(format!("nav-{label}")))
                 .role(Role::Tab)
                 .aria_label(label)
                 .aria_selected(selected)
                 .focusable()
                 .focus_visible(move |style| style.bg(p.hover).border_color(p.accent))
-                .h(px(36.0))
+                .h(px(34.0))
                 .w_full()
                 .px(px(8.0))
                 .flex()
@@ -963,7 +1104,7 @@ impl BrewUi {
                 .rounded(px(6.0))
                 .cursor_pointer()
                 .text_size(theme::scaled(13.0))
-                .text_color(if selected { p.accent } else { p.text })
+                .text_color(fg)
                 .when(selected, |d| d.bg(p.selected))
                 .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                 .child(
@@ -971,17 +1112,16 @@ impl BrewUi {
                         .w(px(20.0))
                         .flex_none()
                         .flex()
+                        .items_center()
                         .justify_center()
-                        .text_size(theme::scaled(15.0))
-                        .text_color(if selected { p.accent } else { p.muted })
-                        .child(icon),
+                        .child(icons::icon(icon_bytes, 16.0, icon_fg)),
                 )
-                .child(div().flex_1().child(label));
+                .child(div().flex_1().min_w_0().child(label));
             if page == Page::Upgrades && self.outdated_count() > 0 {
                 row = row.child(pill(
                     self.outdated_count().to_string(),
-                    p.elevated,
-                    p.warning,
+                    p.on_warning,
+                    p.warning_fill,
                     None,
                 ));
             }
@@ -993,7 +1133,36 @@ impl BrewUi {
             });
             side = side.child(row);
         }
-        side.child(div().flex_1()).into_any_element()
+        side = side.child(div().flex_1()).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .px(px(10.0))
+                .py(px(6.0))
+                .child(
+                    div()
+                        .w(px(6.0))
+                        .h(px(6.0))
+                        .rounded_full()
+                        .bg(if self.host_connected {
+                            p.success
+                        } else {
+                            p.dim
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(theme::scaled(10.5))
+                        .text_color(p.muted)
+                        .child(if self.host_connected {
+                            l10n::text("本机执行端已连接", "Host connected")
+                        } else {
+                            l10n::text("正在连接执行端…", "Connecting to host…")
+                        }),
+                ),
+        );
+        side.into_any_element()
     }
 
     pub(crate) fn render_topbar(
@@ -1005,11 +1174,20 @@ impl BrewUi {
     ) -> AnyElement {
         let mut right = div().flex().items_center().gap(px(8.0));
         if !self.notice.is_empty() {
-            right = right.child(pill(self.notice.clone(), p.accent, p.accent_soft, None));
+            right = right.child(
+                div()
+                    .max_w(px(220.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(theme::scaled(11.0))
+                    .text_color(p.muted)
+                    .child(self.notice.clone()),
+            );
         }
         match self.page {
             Page::Installed => {
-                right = right.child(input_field(
+                right = right.child(search_input(
                     cx,
                     window,
                     InputTarget::InstalledSearch,
@@ -1024,7 +1202,7 @@ impl BrewUi {
                 ));
             }
             Page::Upgrades => {
-                right = right.child(input_field(
+                right = right.child(search_input(
                     cx,
                     window,
                     InputTarget::UpgradesSearch,
@@ -1039,7 +1217,7 @@ impl BrewUi {
                 ));
             }
             Page::DesktopApps => {
-                right = right.child(input_field(
+                right = right.child(search_input(
                     cx,
                     window,
                     InputTarget::DesktopSearch,
@@ -1054,7 +1232,7 @@ impl BrewUi {
                 ));
             }
             Page::Discover => {
-                right = right.child(input_field(
+                right = right.child(search_input(
                     cx,
                     window,
                     InputTarget::DiscoverSearch,
@@ -1070,46 +1248,17 @@ impl BrewUi {
             }
             _ => {}
         }
-        right = right
-            .child(action_button(
-                _this.clone(),
-                "command-palette-open",
-                l10n::text("命令", "Commands"),
-                BtnKind::Ghost,
-                true,
-                *p,
-                |ui, window, cx| ui.open_command_palette(false, window, cx),
-            ))
-            .child(div().w(px(1.0)).h(px(18.0)).bg(p.border_soft))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.0))
-                    .child(titlebar_button(
-                        "win-min",
-                        "−",
-                        false,
-                        *p,
-                        |window, _cx| window.minimize_window(),
-                    ))
-                    .child(titlebar_button(
-                        "win-max",
-                        "□",
-                        false,
-                        *p,
-                        |window, _cx| window.zoom_window(),
-                    ))
-                    .child(titlebar_button(
-                        "win-close",
-                        "×",
-                        true,
-                        *p,
-                        |_window, cx| cx.quit(),
-                    )),
-            );
+        right = right.child(toolbar_icon_button(
+            _this.clone(),
+            "command-palette-open",
+            icons::COMMAND,
+            l10n::text("命令面板 (Ctrl+K)", "Command Palette (Ctrl+K)"),
+            true,
+            *p,
+            |ui, window, cx| ui.open_command_palette(false, window, cx),
+        ));
         div()
-            .h(px(52.0))
+            .h(px(48.0))
             .flex_none()
             .flex()
             .items_center()
@@ -1134,14 +1283,14 @@ impl BrewUi {
                     )
                     .child(
                         div()
-                            .text_size(theme::scaled(15.0))
+                            .text_size(theme::scaled(14.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(self.page.title()),
                     )
                     .child(
                         div()
-                            .text_size(theme::scaled(10.0))
+                            .text_size(theme::scaled(10.5))
                             .text_color(p.muted)
                             .child(self.page.subtitle()),
                     ),
@@ -1280,173 +1429,13 @@ impl BrewUi {
         window: &Window,
         p: &Palette,
     ) -> AnyElement {
-        let compact = compact_console_layout(f32::from(window.viewport_size().width));
-        let selected_phase = self
-            .console_history
-            .selected()
-            .map(|job| job.phase)
-            .unwrap_or(self.task_phase);
-        let phase_color = match selected_phase {
-            TaskPhase::Running => p.brand,
+        let compact = compact_console_layout_for_console(f32::from(window.viewport_size().width));
+        let dot_color = |phase: TaskPhase| match phase {
+            TaskPhase::Running => p.accent_text,
             TaskPhase::Done => p.success,
             TaskPhase::Failed => p.error,
-            TaskPhase::Cancelled => p.dim,
-            TaskPhase::Idle => p.dim,
+            TaskPhase::Cancelled | TaskPhase::Idle => p.dim,
         };
-        let phase_label = match selected_phase {
-            TaskPhase::Running => l10n::text("正在运行", "Running"),
-            TaskPhase::Done => l10n::text("已完成", "Completed"),
-            TaskPhase::Failed => l10n::text("执行失败", "Failed"),
-            TaskPhase::Cancelled => l10n::text("已取消", "Cancelled"),
-            TaskPhase::Idle => l10n::text("就绪", "Ready"),
-        };
-        let status = div()
-            .id("console-status")
-            .role(Role::Status)
-            .aria_label(phase_label)
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(5.0))
-            .px(px(8.0))
-            .py(px(3.0))
-            .rounded(px(999.0))
-            .bg(p.panel_alt)
-            .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(phase_color))
-            .child(
-                div()
-                    .text_size(theme::scaled(11.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.muted)
-                    .child(phase_label),
-            );
-        let task_label = self
-            .console_history
-            .selected()
-            .map(|job| job.label.clone())
-            .unwrap_or_else(|| {
-                if self.task_label.is_empty() {
-                    l10n::text("Homebrew 控制台", "Homebrew Console").to_string()
-                } else {
-                    self.task_label.clone()
-                }
-            });
-        let mut summary = div()
-            .id("console-summary")
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .child(status)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_family("monospace")
-                    .text_size(theme::scaled(11.0))
-                    .text_color(p.dim)
-                    .child(task_label),
-            );
-        if !self.console_expanded {
-            let this_click = this.clone();
-            summary = summary.cursor_pointer().on_click(move |_, _window, cx| {
-                this_click.update(cx, |ui, cx| ui.toggle_console(cx));
-            });
-        }
-
-        let mut header = div()
-            .h(theme::scaled(theme::CONSOLE_HEADER_HEIGHT))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .px(px(16.0))
-            .bg(p.panel)
-            .child(summary);
-        if self.task_phase.is_running() {
-            header = header.child(action_button(
-                this.clone(),
-                "console-cancel",
-                l10n::text("取消任务", "Cancel Task"),
-                BtnKind::Danger,
-                true,
-                *p,
-                |ui, window, cx| ui.cancel_write(window, cx),
-            ));
-        }
-        if self.console_expanded {
-            header = header
-                .child(action_button(
-                    this.clone(),
-                    "console-export",
-                    if self.console_exporting {
-                        l10n::text("导出中…", "Exporting…")
-                    } else {
-                        l10n::text("导出", "Export")
-                    },
-                    BtnKind::Secondary,
-                    !self.console_exporting && !self.console_text.is_empty(),
-                    *p,
-                    |ui, window, cx| {
-                        ui.open_save_dialog(crate::app::SaveKind::ConsoleLog, window, cx)
-                    },
-                ))
-                .child(action_button(
-                    this.clone(),
-                    "console-copy",
-                    l10n::text("复制", "Copy"),
-                    BtnKind::Secondary,
-                    !self.console_text.is_empty(),
-                    *p,
-                    move |ui, _window, cx| ui.copy_console_selection(cx),
-                ));
-            if !compact {
-                header = header.child(action_button(
-                    this.clone(),
-                    "console-select-all",
-                    l10n::text("全选", "Select All"),
-                    BtnKind::Secondary,
-                    !self.console_text.is_empty(),
-                    *p,
-                    move |ui, window, cx| {
-                        window.focus(&ui.console_focus.clone(), cx);
-                        ui.select_all_console(cx);
-                    },
-                ));
-            }
-            header = header.child(action_button(
-                this.clone(),
-                "console-clear",
-                l10n::text("清空", "Clear"),
-                BtnKind::Secondary,
-                self.console_history
-                    .jobs
-                    .iter()
-                    .any(|job| !job.phase.is_running()),
-                *p,
-                |ui, _window, cx| ui.clear_console(cx),
-            ));
-        }
-        header = header.child(
-            action_button(
-                this.clone(),
-                "console-toggle",
-                if self.console_expanded {
-                    l10n::text("收起控制台 ⌄", "Hide Console ⌄")
-                } else {
-                    l10n::text("展开控制台 ⌃", "Show Console ⌃")
-                },
-                BtnKind::Ghost,
-                true,
-                *p,
-                |ui, _window, cx| ui.toggle_console(cx),
-            )
-            .aria_expanded(self.console_expanded),
-        );
 
         let mut console = div()
             .flex_none()
@@ -1456,19 +1445,297 @@ impl BrewUi {
             .bg(p.panel)
             .border_t_1()
             .border_color(p.border)
-            .shadow(vec![
-                BoxShadow::new(px(0.0), px(4.0), p.shadow.into()).blur_radius(px(16.0)),
-            ])
             .overflow_hidden();
-        if self.console_expanded {
-            let this_resize = this.clone();
-            let resize_hover = p.panel_alt;
-            console = console.child(
+
+        if !self.console_expanded {
+            let (command, phase, exit_code) = self
+                .console_history
+                .status_job()
+                .map(|job| (job.command.clone(), job.phase, job.exit_code))
+                .unwrap_or_else(|| {
+                    (
+                        if self.task_label.is_empty() {
+                            l10n::text("就绪", "Ready").to_string()
+                        } else {
+                            self.task_label.clone()
+                        },
+                        self.task_phase,
+                        None,
+                    )
+                });
+            let summary = if command == l10n::text("就绪", "Ready") {
+                command.clone()
+            } else {
+                crate::console::middle_truncate(&command, 96)
+            };
+            let (suffix, suffix_color) = match phase {
+                TaskPhase::Running => {
+                    (format!(" — {}", l10n::text("正在运行", "Running")), p.muted)
+                }
+                TaskPhase::Done => (format!(" — {}", l10n::text("已完成", "Done")), p.muted),
+                TaskPhase::Failed => match exit_code {
+                    Some(code) => (
+                        format!(" — {} · exit {code}", l10n::text("失败", "Failed")),
+                        p.error,
+                    ),
+                    None => (format!(" — {}", l10n::text("失败", "Failed")), p.error),
+                },
+                TaskPhase::Cancelled => {
+                    (format!(" — {}", l10n::text("已取消", "Cancelled")), p.muted)
+                }
+                TaskPhase::Idle => (String::new(), p.muted),
+            };
+            let this_click = this.clone();
+            let bar = div()
+                .id("console-status-bar")
+                .role(Role::Status)
+                .aria_label(format!("{command}{suffix}"))
+                .aria_expanded(false)
+                .h(theme::scaled(theme::CONSOLE_HEADER_HEIGHT))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(16.0))
+                .bg(p.panel)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover))
+                .on_click(move |_, window, cx| {
+                    this_click.update(cx, |ui, cx| ui.toggle_console(window, cx));
+                })
+                .child(
+                    div()
+                        .w(px(8.0))
+                        .h(px(8.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(dot_color(phase)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .font_family("monospace")
+                        .text_size(theme::scaled(11.5))
+                        .text_color(p.text)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(0.0))
+                                .child(
+                                    div()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_color(p.text)
+                                        .child(summary),
+                                )
+                                .child(div().flex_none().text_color(suffix_color).child(suffix)),
+                        ),
+                )
+                .child(icons::icon(icons::CHEVRON_UP, 14.0, p.muted));
+            return console.child(bar).into_any_element();
+        }
+
+        let mut pills = div()
+            .id("console-job-pills")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .overflow_x_scroll();
+        if self.console_history.jobs.is_empty() {
+            pills = pills.child(
+                div()
+                    .text_size(theme::scaled(11.5))
+                    .text_color(p.muted)
+                    .child(l10n::text("暂无任务活动", "No activity")),
+            );
+        }
+        for (index, job) in self.console_history.jobs.iter().enumerate() {
+            let selected = self.console_history.selected == job.id;
+            let job_id = job.id.clone();
+            let job_id_for_dismiss = job.id.clone();
+            let job_phase = job.phase;
+            let command_text = if job.command.is_empty() {
+                job.label.clone()
+            } else {
+                job.command.clone()
+            };
+            let pill_text = crate::console::middle_truncate(&command_text, 46);
+            let this_job = this.clone();
+            let this_dismiss = this.clone();
+            let mut pill_el = div()
+                .id(("console-job-pill", index))
+                .role(Role::Tab)
+                .aria_label(command_text.clone())
+                .aria_selected(selected)
+                .h(px(26.0))
+                .px(px(8.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .rounded(px(5.0))
+                .cursor_pointer()
+                .border_1()
+                .border_color(if selected { p.selected } else { p.border })
+                .bg(if selected { p.selected } else { p.elevated })
+                .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
+                .on_click(move |_, _window, cx| {
+                    this_job.update(cx, |ui, cx| {
+                        ui.select_console_job(job_id.clone(), cx);
+                    });
+                })
+                .child(
+                    div()
+                        .w(px(7.0))
+                        .h(px(7.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(dot_color(job_phase)),
+                )
+                .child(
+                    div()
+                        .max_w(px(300.0))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .font_family("monospace")
+                        .text_size(theme::scaled(11.0))
+                        .text_color(if selected { p.text } else { p.muted })
+                        .child(pill_text),
+                );
+            if selected && !job_phase.is_running() {
+                pill_el = pill_el.child(
+                    div()
+                        .id(("console-job-dismiss", index))
+                        .role(Role::Button)
+                        .aria_label(l10n::text("关闭任务标签", "Dismiss job tab"))
+                        .w(px(16.0))
+                        .h(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(3.0))
+                        .hover(|s| s.bg(p.panel_alt))
+                        .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                            cx.stop_propagation();
+                        })
+                        .on_click(move |_event, _window, cx| {
+                            this_dismiss.update(cx, |ui, cx| {
+                                ui.dismiss_console_job(job_id_for_dismiss.clone(), cx);
+                            });
+                        })
+                        .child(icons::icon(icons::CLOSE, 11.0, p.muted)),
+                );
+            }
+            pills = pills.child(pill_el);
+        }
+
+        let mut actions = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .pl(px(8.0));
+        if self.task_phase.is_running() && self.write_job.is_some() {
+            actions = actions.child(action_button(
+                this.clone(),
+                "console-cancel",
+                l10n::text("取消", "Cancel"),
+                BtnKind::Danger,
+                true,
+                *p,
+                |ui, window, cx| ui.cancel_write(window, cx),
+            ));
+        }
+        actions = actions
+            .child(console_tool_button(
+                this.clone(),
+                "console-export",
+                icons::SAVE,
+                if compact {
+                    None
+                } else {
+                    Some(l10n::text("保存", "Save"))
+                },
+                if self.console_exporting {
+                    l10n::text("导出中…", "Exporting…")
+                } else {
+                    l10n::text("保存输出到文件", "Save output to file")
+                },
+                !self.console_exporting && !self.console_text.is_empty(),
+                *p,
+                |ui, window, cx| ui.open_save_dialog(crate::app::SaveKind::ConsoleLog, window, cx),
+            ))
+            .child(console_tool_button(
+                this.clone(),
+                "console-copy",
+                icons::COPY,
+                if compact {
+                    None
+                } else {
+                    Some(l10n::text("复制", "Copy"))
+                },
+                l10n::text("复制输出到剪贴板", "Copy output to clipboard"),
+                !self.console_text.is_empty(),
+                *p,
+                |ui, _window, cx| ui.copy_console_selection(cx),
+            ))
+            .child(console_tool_button(
+                this.clone(),
+                "console-clear",
+                icons::TRASH,
+                if compact {
+                    None
+                } else {
+                    Some(l10n::text("清除", "Clear"))
+                },
+                l10n::text("清除已完成的任务", "Clear completed jobs"),
+                self.console_history
+                    .jobs
+                    .iter()
+                    .any(|job| !job.phase.is_running()),
+                *p,
+                |ui, _window, cx| ui.clear_console(cx),
+            ))
+            .child(div().w(px(1.0)).h(px(14.0)).bg(p.border).mx(px(4.0)))
+            .child(toolbar_icon_button(
+                this.clone(),
+                "console-toggle",
+                icons::CHEVRON_DOWN,
+                l10n::text("隐藏控制台", "Hide console"),
+                true,
+                *p,
+                |ui, window, cx| ui.toggle_console(window, cx),
+            ));
+
+        let toolbar = div()
+            .h(theme::scaled(theme::CONSOLE_HEADER_HEIGHT))
+            .flex_none()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(12.0))
+            .bg(p.panel)
+            .child(pills)
+            .child(actions);
+
+        let this_resize = this.clone();
+        let resize_hover = p.panel_alt;
+        console = console
+            .child(
                 div()
                     .id("console-resize-handle")
                     .role(Role::Splitter)
                     .aria_label(l10n::text("调整控制台高度", "Resize console"))
-                    .h(px(8.0))
+                    .h(px(5.0))
                     .w_full()
                     .flex_none()
                     .flex()
@@ -1482,138 +1749,106 @@ impl BrewUi {
                             ui.start_console_resize(f32::from(event.position.y), cx)
                         });
                     })
-                    .child(div().w(px(48.0)).h(px(3.0)).rounded_full().bg(p.border)),
-            );
-        }
-        console = console.child(header);
-        if self.console_expanded && !self.console_history.jobs.is_empty() {
-            let mut tabs = div()
-                .id("console-job-tabs")
-                .role(Role::TabList)
-                .aria_label(l10n::text("任务历史", "Task history"))
-                .h(px(34.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .overflow_x_scroll()
-                .px(px(12.0))
-                .py(px(4.0))
-                .bg(p.panel)
-                .border_b_1()
-                .border_color(p.border_soft);
-            for (index, job) in self.console_history.jobs.iter().enumerate() {
-                let selected = self.console_history.selected == job.id;
-                let status = match job.phase {
-                    TaskPhase::Running => "●",
-                    TaskPhase::Done => "✓",
-                    TaskPhase::Failed => "×",
-                    TaskPhase::Cancelled => "■",
-                    TaskPhase::Idle => "·",
-                };
-                let id = job.id.clone();
-                tabs = tabs.child(
-                    action_button(
-                        this.clone(),
-                        SharedString::from(format!("console-job-{index}")),
-                        format!("{status} {}", job.label),
-                        if selected {
-                            BtnKind::Secondary
-                        } else {
-                            BtnKind::Ghost
-                        },
-                        true,
-                        *p,
-                        move |ui, _window, cx| ui.select_console_job(id.clone(), cx),
-                    )
-                    .role(Role::Tab)
-                    .aria_selected(selected),
-                );
-                if !job.phase.is_running() {
-                    let dismiss_id = job.id.clone();
-                    tabs = tabs.child(action_button(
-                        this.clone(),
-                        SharedString::from(format!("console-job-dismiss-{index}")),
-                        "×",
-                        BtnKind::Ghost,
-                        true,
-                        *p,
-                        move |ui, _window, cx| ui.dismiss_console_job(dismiss_id.clone(), cx),
-                    ));
-                }
-            }
-            console = console.child(tabs);
-        }
-        if self.console_expanded {
-            let output = if self.console_text.is_empty() {
-                l10n::text(
-                    "暂无任务输出\n执行 Homebrew 命令后，输出会显示在这里。",
-                    "No task output yet\nRun a Homebrew command to see its output here.",
-                )
-                .to_string()
-            } else {
-                self.console_text.clone()
-            };
-            let selection = self.console_selection().map(|selection| selection.range());
-            let output_for_a11y = output.clone();
-            let this_down = this.clone();
-            let this_move = this.clone();
-            let highlights = console_highlights(
-                &self.console_spans,
-                selection,
-                &output_for_a11y,
-                self.console_color,
-                p,
-            );
-            let text =
-                StyledText::new(output).with_default_highlights(&window.text_style(), highlights);
-            let text_layout = text.layout().clone();
-            let down_layout = text_layout.clone();
-            let content = InteractiveText::new("console-interactive-text", text).into_any_element();
-            console = console.child(
+                    .child(div().w(px(36.0)).h(px(2.0)).rounded_full().bg(p.border)),
+            )
+            .child(toolbar);
+
+        let has_content = self
+            .console_history
+            .jobs
+            .iter()
+            .any(|job| !job.output.is_empty())
+            || (!self.console_text.is_empty() && !self.console_text.starts_with("$ brew …"));
+        let output = if !has_content {
+            String::new()
+        } else {
+            self.console_text.clone()
+        };
+        let selection = self.console_selection().map(|selection| selection.range());
+        let output_for_a11y = output.clone();
+        let this_down = this.clone();
+        let this_move = this.clone();
+        let highlights = console_highlights(
+            &self.console_spans,
+            selection,
+            &output_for_a11y,
+            self.console_color,
+            p,
+        );
+        let text = StyledText::new(output.clone())
+            .with_default_highlights(&window.text_style(), highlights);
+        let text_layout = text.layout().clone();
+        let down_layout = text_layout.clone();
+        let content = InteractiveText::new("console-interactive-text", text).into_any_element();
+
+        let mut output_box = div()
+            .id("console-output")
+            .role(Role::Terminal)
+            .aria_label(l10n::text("控制台输出", "Console output"))
+            .aria_value(output_for_a11y)
+            .track_focus(&self.console_focus)
+            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                let anchor = down_layout
+                    .index_for_position(event.position)
+                    .unwrap_or_else(|index| index);
+                this_down.update(cx, |ui, cx| {
+                    ui.start_console_selection(anchor, window, cx);
+                });
+            })
+            .on_mouse_move(move |event, _window, cx| {
+                let head = text_layout
+                    .index_for_position(event.position)
+                    .unwrap_or_else(|index| index);
+                this_move.update(cx, |ui, cx| ui.update_console_selection(head, cx));
+            })
+            .h(px(self.console_height))
+            .w_full()
+            .min_w_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.console_scroll)
+            .px(px(14.0))
+            .py(px(10.0))
+            .bg(p.elevated)
+            .border_t_1()
+            .border_color(p.border_soft)
+            .font_family("monospace")
+            .text_size(theme::scaled(12.0))
+            .line_height(theme::scaled(18.0))
+            .text_color(p.text)
+            .whitespace_normal();
+
+        if output.is_empty() {
+            output_box = output_box.child(
                 div()
-                    .id("console-output")
-                    .role(Role::Terminal)
-                    .aria_label(l10n::text("控制台输出", "Console output"))
-                    .aria_value(output_for_a11y)
-                    .track_focus(&self.console_focus)
-                    .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                        let anchor = down_layout
-                            .index_for_position(event.position)
-                            .unwrap_or_else(|index| index);
-                        this_down.update(cx, |ui, cx| {
-                            ui.start_console_selection(anchor, window, cx);
-                        });
-                    })
-                    .on_mouse_move(move |event, _window, cx| {
-                        let head = text_layout
-                            .index_for_position(event.position)
-                            .unwrap_or_else(|index| index);
-                        this_move.update(cx, |ui, cx| ui.update_console_selection(head, cx));
-                    })
-                    .h(px(self.console_height))
-                    .w_full()
-                    .min_w_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.console_scroll)
-                    .px(px(12.0))
-                    .py(px(12.0))
-                    .bg(p.elevated)
-                    .border_t_1()
-                    .border_color(p.border_soft)
-                    .font_family("monospace")
-                    .text_size(theme::scaled(12.0))
-                    .line_height(theme::scaled(18.0))
-                    .text_color(if self.console_text.is_empty() {
-                        p.muted
-                    } else {
-                        p.text
-                    })
-                    .whitespace_normal()
-                    .child(content),
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .child(icons::icon(icons::COMMAND, 24.0, p.dim))
+                    .child(
+                        div()
+                            .text_size(theme::scaled(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.muted)
+                            .child(l10n::text("暂无任务输出", "No activity")),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::scaled(11.5))
+                            .text_color(p.dim)
+                            .child(l10n::text(
+                                "运行 Homebrew 命令后，输出会显示在这里。",
+                                "Run a brew command to see its output here.",
+                            )),
+                    ),
             );
+        } else {
+            output_box = output_box.child(content);
         }
-        console.into_any_element()
+
+        console.child(output_box).into_any_element()
     }
 
     fn render_save_dialog(
@@ -1724,20 +1959,25 @@ impl BrewUi {
         )
     }
 
-    fn render_command_palette(&self, this: &Entity<BrewUi>, p: &Palette) -> Option<AnyElement> {
+    fn render_command_palette(
+        &self,
+        this: &Entity<BrewUi>,
+        window: &Window,
+        cx: &mut Context<BrewUi>,
+        p: &Palette,
+    ) -> Option<AnyElement> {
         if !self.command_palette_open {
             return None;
         }
         let mut panel = div()
             .id("command-palette-panel")
-            .track_focus(&self.command_palette_focus)
-            .w(px(480.0))
-            .max_h(px(580.0))
+            .w(px(540.0))
+            .max_h(px(600.0))
             .flex()
             .flex_col()
-            .gap(px(7.0))
-            .p(px(16.0))
-            .rounded(px(12.0))
+            .gap(px(8.0))
+            .p(px(14.0))
+            .rounded(px(10.0))
             .bg(p.elevated)
             .border_1()
             .border_color(p.border)
@@ -1748,53 +1988,63 @@ impl BrewUi {
                 cx.stop_propagation();
             });
         if self.command_palette_shortcuts {
-            panel = panel.child(page_header(
-                l10n::text("键盘快捷键", "Keyboard Shortcuts"),
-                l10n::text(
-                    "所有页面均可通过键盘完成主要操作",
-                    "Complete the main workflows with the keyboard",
-                )
-                .to_string(),
-                *p,
-            ));
+            panel = panel
+                .track_focus(&self.command_palette_focus)
+                .child(page_header(
+                    l10n::text("键盘快捷键", "Keyboard Shortcuts"),
+                    l10n::text(
+                        "所有页面均可通过键盘完成主要操作",
+                        "Complete the main workflows with the keyboard",
+                    )
+                    .to_string(),
+                    *p,
+                ));
             for (shortcut, description) in [
                 (
-                    "Ctrl/Cmd K",
-                    l10n::text("打开命令面板", "Open the command palette"),
+                    "Ctrl K",
+                    l10n::text("打开或关闭命令面板", "Toggle the command palette"),
                 ),
-                ("Ctrl/Cmd R", l10n::text("刷新全部数据", "Refresh all data")),
                 (
-                    "Ctrl/Cmd F",
+                    "Ctrl R",
+                    l10n::text("刷新当前环境数据", "Refresh cached data"),
+                ),
+                (
+                    "Ctrl F",
                     l10n::text("聚焦当前页面搜索框", "Focus the current search field"),
                 ),
                 (
-                    "Ctrl/Cmd `",
+                    "Ctrl S",
+                    l10n::text("保存控制台输出", "Save console output"),
+                ),
+                (
+                    "Ctrl `",
                     l10n::text("展开或收起控制台", "Toggle the console"),
                 ),
                 (
-                    "Ctrl/Cmd + / - / 0",
+                    "Ctrl = / - / 0",
                     l10n::text(
                         "放大、缩小、恢复字体",
                         "Increase, decrease or reset font size",
                     ),
                 ),
-                ("Ctrl/Cmd 1…7", l10n::text("切换页面", "Switch pages")),
+                ("Ctrl 1…7", l10n::text("切换页面", "Switch pages")),
                 (
-                    "Ctrl/Cmd A / C / X / V",
+                    "Ctrl Shift U",
+                    l10n::text("全部升级（升级页可用）", "Upgrade all (on Upgrades)"),
+                ),
+                (
+                    "Ctrl A / C / X / V",
                     l10n::text("全选、复制、剪切、粘贴", "Select all, copy, cut and paste"),
+                ),
+                (
+                    "Ctrl Z / Ctrl Shift Z",
+                    l10n::text("撤销 / 重做", "Undo / Redo"),
                 ),
                 (
                     "方向键 / Home / End",
                     l10n::text(
                         "移动光标；按住 Shift 扩展选区",
                         "Move the cursor; hold Shift to extend the selection",
-                    ),
-                ),
-                (
-                    "Esc / Enter / ↑ / ↓",
-                    l10n::text(
-                        "关闭面板、执行命令、选择命令",
-                        "Close, execute and navigate commands",
                     ),
                 ),
             ] {
@@ -1805,11 +2055,11 @@ impl BrewUi {
                         .gap(px(12.0))
                         .child(
                             div()
-                                .w(px(180.0))
+                                .w(px(170.0))
                                 .flex_none()
                                 .font_family("monospace")
                                 .text_size(theme::scaled(11.0))
-                                .text_color(p.accent)
+                                .text_color(p.accent_text)
                                 .child(shortcut),
                         )
                         .child(
@@ -1822,43 +2072,133 @@ impl BrewUi {
                 );
             }
         } else {
-            panel = panel.child(page_header(
-                l10n::text("命令面板", "Command Palette"),
-                l10n::text(
-                    "刷新、Brewfile、清理、文档、反馈与快捷键",
-                    "Refresh, Brewfile, cleanup, documentation, feedback and shortcuts",
-                )
-                .to_string(),
-                *p,
-            ));
-            for (index, action) in CommandAction::ALL.into_iter().enumerate() {
-                let label = if action.shortcut().is_empty() {
-                    action.label().to_string()
-                } else {
-                    format!("{}  ·  {}", action.label(), action.shortcut())
-                };
-                panel = panel.child(action_button(
-                    this.clone(),
-                    SharedString::from(format!("command-action-{index}")),
-                    label,
-                    if index == self.command_palette_index {
-                        BtnKind::Secondary
-                    } else {
-                        BtnKind::Ghost
-                    },
-                    true,
-                    *p,
-                    move |ui, window, cx| ui.run_command(action, window, cx),
-                ));
-            }
+            let actions = filter_commands(&self.command_query);
+            let selected_index = if actions.is_empty() {
+                0
+            } else {
+                self.command_palette_index.min(actions.len() - 1)
+            };
             panel = panel.child(
+                input_field(
+                    cx,
+                    window,
+                    InputTarget::CommandSearch,
+                    &self.command_query,
+                    self.input_edit(InputTarget::CommandSearch),
+                    l10n::text(
+                        "搜索命令、页面或功能…",
+                        "Search commands, pages and actions…",
+                    ),
+                    *p,
+                    &self.command_search_focus,
+                    None,
+                )
+                .w_full()
+                .h(theme::scaled(34.0)),
+            );
+
+            let mut list = div()
+                .id("command-palette-results")
+                .w_full()
+                .max_h(px(380.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(1.0));
+            if actions.is_empty() {
+                list = list.child(
+                    div()
+                        .w_full()
+                        .py(px(20.0))
+                        .text_align(TextAlign::Center)
+                        .text_size(theme::scaled(12.0))
+                        .text_color(p.muted)
+                        .child(l10n::text("没有匹配的命令", "No matching commands")),
+                );
+            } else {
+                for (index, action) in actions.iter().copied().enumerate() {
+                    if index == 0 || actions[index - 1].group() != action.group() {
+                        list = list.child(
+                            div()
+                                .w_full()
+                                .px(px(8.0))
+                                .pt(px(if index == 0 { 2.0 } else { 7.0 }))
+                                .pb(px(2.0))
+                                .text_size(theme::scaled(10.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.dim)
+                                .child(action.group_label()),
+                        );
+                    }
+                    let selected = index == selected_index;
+                    let this_row = this.clone();
+                    let mut row = div()
+                        .id(("command-action-row", index))
+                        .role(Role::Button)
+                        .aria_label(action.label())
+                        .w_full()
+                        .h(px(30.0))
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .rounded(px(5.0))
+                        .cursor_pointer()
+                        .bg(if selected {
+                            p.selected
+                        } else {
+                            rgba(0x00000000)
+                        })
+                        .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
+                        .on_click(move |_, window, cx| {
+                            this_row.update(cx, |ui, cx| {
+                                ui.run_command(action, window, cx);
+                            });
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(theme::scaled(12.0))
+                                .text_color(if selected { p.accent_text } else { p.text })
+                                .child(action.label()),
+                        );
+                    if action == CommandAction::AutoExpandConsole {
+                        row = row.child(
+                            div()
+                                .text_size(theme::scaled(10.5))
+                                .text_color(p.muted)
+                                .child(if self.console_auto_expand {
+                                    l10n::text("已开启", "On")
+                                } else {
+                                    l10n::text("已关闭", "Off")
+                                }),
+                        );
+                    }
+                    if !action.shortcut().is_empty() {
+                        row = row.child(
+                            div()
+                                .flex_none()
+                                .font_family("monospace")
+                                .text_size(theme::scaled(10.5))
+                                .text_color(p.muted)
+                                .child(action.shortcut()),
+                        );
+                    }
+                    list = list.child(row);
+                }
+            }
+            panel = panel.child(list).child(
                 div()
-                    .pt(px(5.0))
-                    .text_size(theme::scaled(10.0))
+                    .w_full()
+                    .pt(px(6.0))
+                    .border_t_1()
+                    .border_color(p.border_soft)
+                    .text_size(theme::scaled(10.5))
                     .text_color(p.dim)
                     .child(l10n::text(
-                        "↑↓ 选择 · Enter 执行 · Esc 关闭",
-                        "↑↓ Select · Enter Run · Esc Close",
+                        "↑↓ 选择 · Enter 执行 · Esc 关闭 · Ctrl+K 开关面板",
+                        "↑↓ Select · Enter Run · Esc Close · Ctrl+K Toggle",
                     )),
             );
         }
@@ -1868,7 +2208,7 @@ impl BrewUi {
                 .id("command-palette-overlay")
                 .absolute()
                 .size_full()
-                .bg(rgba(0x00000055))
+                .bg(rgba(0x00000044))
                 .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
                     this_close.update(cx, |ui, cx| ui.close_command_palette(window, cx));
                 })
@@ -1883,6 +2223,378 @@ impl BrewUi {
                 .into_any_element(),
         )
     }
+
+    fn render_import_dialog(
+        &self,
+        this: &Entity<BrewUi>,
+        window: &Window,
+        cx: &mut Context<BrewUi>,
+        p: &Palette,
+    ) -> Option<AnyElement> {
+        if !self.import_dialog_open {
+            return None;
+        }
+        let input = input_field(
+            cx,
+            window,
+            InputTarget::BrewfilePath,
+            &self.brewfile_path,
+            self.input_edit(InputTarget::BrewfilePath),
+            l10n::text("Brewfile 绝对路径", "Absolute Brewfile path"),
+            *p,
+            &self.brewfile_focus,
+            None,
+        )
+        .w_full();
+        let mut panel = div()
+            .id("import-brewfile-panel")
+            .w(px(540.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(18.0))
+            .rounded(px(10.0))
+            .bg(p.elevated)
+            .border_1()
+            .border_color(p.border)
+            .shadow(vec![
+                BoxShadow::new(px(0.0), px(12.0), p.shadow.into()).blur_radius(px(32.0)),
+            ])
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            })
+            .child(page_header(
+                l10n::text("从 Brewfile 安装", "Install from Brewfile"),
+                l10n::text(
+                    "将运行 brew bundle install，安装文件中声明的软件包。",
+                    "Runs brew bundle install for packages listed in the file.",
+                )
+                .to_string(),
+                *p,
+            ))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.0))
+                    .p(px(10.0))
+                    .rounded(px(6.0))
+                    .bg(p.warning_soft)
+                    .child(icons::icon(icons::INFO, 15.0, p.warning))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(theme::scaled(11.5))
+                            .line_height(theme::scaled(17.0))
+                            .text_color(p.text)
+                            .child(l10n::text(
+                                "Brewfile 可以执行任意代码，请只选择你信任来源的文件。",
+                                "Brewfiles can run arbitrary code. Only choose a file from a source you trust.",
+                            )),
+                    ),
+            )
+            .child(input);
+        if !self.brewfile_error.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_size(theme::scaled(11.5))
+                    .text_color(p.error)
+                    .child(self.brewfile_error.clone()),
+            );
+        }
+        panel = panel.child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(8.0))
+                .child(action_button(
+                    this.clone(),
+                    "import-brewfile-cancel",
+                    l10n::text("取消", "Cancel"),
+                    BtnKind::Secondary,
+                    true,
+                    *p,
+                    |ui, _window, cx| ui.cancel_import_dialog(cx),
+                ))
+                .child(action_button(
+                    this.clone(),
+                    "import-brewfile-confirm",
+                    l10n::text("安装", "Install"),
+                    BtnKind::Primary,
+                    !self.task_phase.is_running() && !self.brewfile_path.trim().is_empty(),
+                    *p,
+                    |ui, window, cx| ui.submit_import_brewfile(window, cx),
+                )),
+        );
+        let this_close = this.clone();
+        Some(
+            div()
+                .id("import-brewfile-overlay")
+                .absolute()
+                .size_full()
+                .bg(rgba(0x00000055))
+                .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                    this_close.update(cx, |ui, cx| ui.cancel_import_dialog(cx));
+                })
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(panel),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_cleanup_sheet(
+        &self,
+        this: &Entity<BrewUi>,
+        _window: &Window,
+        _cx: &mut Context<BrewUi>,
+        p: &Palette,
+    ) -> Option<AnyElement> {
+        if !self.cleanup_sheet_open {
+            return None;
+        }
+        let args = crate::commands::cleanup_args(self.cleanup_prune_all, false);
+        let command_text = format!("brew {}", args.join(" "));
+        let prune_switch = crate::pages::toggle_switch(
+            this.clone(),
+            "cleanup-prune-all-toggle",
+            l10n::text(
+                "删除全部缓存下载（--prune=all）",
+                "Remove all cached downloads (--prune=all)",
+            ),
+            self.cleanup_prune_all,
+            *p,
+            |ui, window, cx| {
+                let next = !ui.cleanup_prune_all;
+                ui.set_cleanup_prune_all(next, window, cx);
+            },
+        );
+
+        let mut preview_box = div()
+            .id("cleanup-preview-scroll")
+            .w_full()
+            .h(px(210.0))
+            .p(px(12.0))
+            .rounded(px(8.0))
+            .bg(p.panel)
+            .border_1()
+            .border_color(p.border)
+            .overflow_y_scroll();
+        if self.cleanup_preview_loading {
+            preview_box = preview_box.child(
+                div()
+                    .text_size(theme::scaled(12.0))
+                    .text_color(p.muted)
+                    .child(l10n::text(
+                        "正在运行 dry-run 预览…",
+                        "Running dry-run preview…",
+                    )),
+            );
+        } else {
+            if !self.cleanup_preview_error.is_empty() {
+                preview_box = preview_box.child(
+                    div()
+                        .pb(px(8.0))
+                        .text_size(theme::scaled(11.5))
+                        .text_color(p.error)
+                        .child(self.cleanup_preview_error.clone()),
+                );
+            }
+            if self.cleanup_preview_output.trim().is_empty() {
+                preview_box = preview_box.child(
+                    div()
+                        .w_full()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(8.0))
+                        .child(icons::icon(icons::CHECK_CIRCLE, 32.0, p.success))
+                        .child(
+                            div()
+                                .text_size(theme::scaled(13.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text)
+                                .child(l10n::text("没有需要清理的内容", "Nothing to clean up")),
+                        ),
+                );
+            } else {
+                preview_box = preview_box.child(
+                    div()
+                        .font_family("monospace")
+                        .text_size(theme::scaled(11.5))
+                        .line_height(theme::scaled(17.0))
+                        .text_color(p.text)
+                        .whitespace_normal()
+                        .child(self.cleanup_preview_output.clone()),
+                );
+            }
+        }
+
+        let panel = div()
+            .id("cleanup-sheet-panel")
+            .w(px(580.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(20.0))
+            .rounded(px(12.0))
+            .bg(p.elevated)
+            .border_1()
+            .border_color(p.border)
+            .shadow(vec![
+                BoxShadow::new(px(0.0), px(12.0), p.shadow.into()).blur_radius(px(32.0)),
+            ])
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            })
+            .child(page_header(
+                l10n::text("清理 Homebrew", "Clean Up Homebrew"),
+                l10n::text(
+                    "先预览本次将删除的内容，确认后才执行清理。",
+                    "Preview what will be removed, then confirm to run cleanup.",
+                )
+                .to_string(),
+                *p,
+            ))
+            .child(prune_switch)
+            .child(
+                div()
+                    .pl(px(28.0))
+                    .text_size(theme::scaled(10.5))
+                    .text_color(p.muted)
+                    .child(l10n::text(
+                        "默认保留近期下载以便快速重装；勾选 --prune=all 会删除全部下载缓存。",
+                        "Recent downloads are kept for faster reinstalls unless --prune=all is enabled.",
+                    )),
+            )
+            .child(preview_box)
+            .child(
+                div()
+                    .text_size(theme::scaled(11.0))
+                    .text_color(p.warning)
+                    .child(l10n::text(
+                        "旧版本与缓存文件删除后不可恢复。",
+                        "Old versions and cached downloads are deleted and cannot be restored.",
+                    )),
+            )
+            .child(command_block(
+                this.clone(),
+                "cleanup-sheet-command",
+                command_text,
+                l10n::text("确认后执行此清理命令", "This command runs after confirmation"),
+                *p,
+            ))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(8.0))
+                    .child(action_button(
+                        this.clone(),
+                        "cleanup-sheet-cancel",
+                        l10n::text("取消", "Cancel"),
+                        BtnKind::Secondary,
+                        true,
+                        *p,
+                        |ui, _window, cx| ui.close_cleanup_sheet(cx),
+                    ))
+                    .child(action_button(
+                        this.clone(),
+                        "cleanup-sheet-confirm",
+                        l10n::text("清理", "Clean Up"),
+                        BtnKind::Danger,
+                        !self.cleanup_preview_loading
+                            && self.cleanup_preview_error.is_empty()
+                            && !self.task_phase.is_running(),
+                        *p,
+                        |ui, window, cx| ui.confirm_cleanup(window, cx),
+                    )),
+            );
+        let this_close = this.clone();
+        Some(
+            div()
+                .id("cleanup-sheet-overlay")
+                .absolute()
+                .size_full()
+                .bg(rgba(0x00000055))
+                .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                    this_close.update(cx, |ui, cx| ui.close_cleanup_sheet(cx));
+                })
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(panel),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+macro_rules! ui_action_table {
+    ($m:ident) => {
+        $m!(
+            (GoInstalled, ActGoInstalled),
+            (GoUpgrades, ActGoUpgrades),
+            (GoDiscover, ActGoDiscover),
+            (GoDesktopApps, ActGoDesktopApps),
+            (GoServices, ActGoServices),
+            (GoDoctor, ActGoDoctor),
+            (GoConfig, ActGoConfig),
+            (Refresh, ActRefresh),
+            (UpgradeAll, ActUpgradeAll),
+            (Find, ActFind),
+            (SelectAll, ActSelectAll),
+            (Copy, ActCopy),
+            (Cut, ActCut),
+            (Paste, ActPaste),
+            (Undo, ActUndo),
+            (Redo, ActRedo),
+            (ToggleConsole, ActToggleConsole),
+            (AutoExpandConsole, ActAutoExpandConsole),
+            (FontBigger, ActFontBigger),
+            (FontSmaller, ActFontSmaller),
+            (FontReset, ActFontReset),
+            (SaveBrewfile, ActSaveBrewfile),
+            (ImportBrewfile, ActImportBrewfile),
+            (SaveConsole, ActSaveConsole),
+            (CleanupSheet, ActCleanupSheet),
+            (CancelTask, ActCancelTask),
+            (Documentation, ActDocumentation),
+            (Feedback, ActFeedback),
+            (Shortcuts, ActShortcuts),
+            (CommandPalette, ActCommandPalette)
+        )
+    };
+}
+
+fn attach_ui_actions(root: Div, cx: &mut Context<BrewUi>) -> Div {
+    macro_rules! attach_all {
+        ($(($variant:ident, $ty:ident)),* $(,)?) => {{
+            let mut root = root;
+            $(root = root.on_action::<crate::app::$ty>(
+                cx.listener(|ui, _action, window, cx| {
+                    ui.run_menu_action(UiMenuAction::$variant, window, cx);
+                })
+            );)*
+            root
+        }};
+    }
+    ui_action_table!(attach_all)
 }
 
 impl Render for BrewUi {
@@ -1949,8 +2661,11 @@ impl Render for BrewUi {
         main_col = main_col
             .child(body)
             .child(self.render_console(&this, window, &p));
-        let command_palette = self.render_command_palette(&this, &p);
+        self.sync_native_menus(cx);
+        let command_palette = self.render_command_palette(&this, window, cx, &p);
         let save_dialog = self.render_save_dialog(&this, window, cx, &p);
+        let import_dialog = self.render_import_dialog(&this, window, cx, &p);
+        let cleanup_sheet = self.render_cleanup_sheet(&this, window, cx, &p);
 
         let mut root = div()
             .size_full()
@@ -1993,6 +2708,13 @@ impl Render for BrewUi {
         if let Some(save_dialog) = save_dialog {
             root = root.child(save_dialog);
         }
+        if let Some(import_dialog) = import_dialog {
+            root = root.child(import_dialog);
+        }
+        if let Some(cleanup_sheet) = cleanup_sheet {
+            root = root.child(cleanup_sheet);
+        }
+        root = attach_ui_actions(root, cx);
         root
     }
 }

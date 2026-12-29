@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 50
+  revision 52
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r53"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fc64e8abbeb83ff9c5a8cc9d635f27fbffbbcdf20e09310090fa5512a1f0492f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r55"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9fed61c0e369c17c3ad9cf93b981f59e415abc602b3273e44a576ecf3a8ebc3a"
   end
 
   depends_on "node" => :build
@@ -90,6 +90,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/entry/src/main/cpp/brewui_bridge.c
     Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/index.d.ts
     Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/oh-package.json5
+    Resources/brewui-desktop/app/entry/src/main/ets/entryability/BrewUiMenuBar.ets
     Resources/brewui-desktop/app/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/brewui-desktop/app/entry/src/main/ets/entrybackupability/EntryBackupAbility.ets
     Resources/brewui-desktop/app/entry/src/main/ets/pages/Index.ets
@@ -126,6 +127,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/ui/src/desktop.rs
     Resources/brewui-desktop/ui/src/edit.rs
     Resources/brewui-desktop/ui/src/host.rs
+    Resources/brewui-desktop/ui/src/icons.rs
     Resources/brewui-desktop/ui/src/layout.rs
     Resources/brewui-desktop/ui/src/l10n.rs
     Resources/brewui-desktop/ui/src/lib.rs
@@ -166,7 +168,7 @@ class BrewuiDesktop < Formula
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 10
+                           major: major, minor: minor, patch: patch).to_i / 100) + 12
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -351,6 +353,14 @@ class BrewuiDesktop < Formula
     assert_includes ui_lib, "https://hybrora.com/hmapp/index.json"
     assert_includes ui_lib, "https://harmonybrew-dl.pages.dev/hit"
     assert_includes ui_lib, "version_published_at"
+    assert_includes ui_lib, "brewui-icons-v1"
+    assert_includes ui_lib, "command-palette-results"
+    assert_includes ui_lib, "cleanup-sheet-panel"
+
+    assert_includes bytecode, "handleKeyboardShortcuts"
+    assert_includes bytecode, "brewui-menubar-controls"
+    assert_includes bytecode, "gpui-window-minimize"
+    assert_includes bytecode, "gpui-window-zoom"
 
     host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")
@@ -387,7 +397,7 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_operator descriptor.dig("artifact", "version_code"), :>, 4009
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 4011
 
     overlay = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }

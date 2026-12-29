@@ -14,13 +14,13 @@ import { LazyPlugin, NativeAbility } from '@ohos-rs/ability';
 import { AppControlPlugin } from '@ohos-rs/ability-plugin-app-control';
 import { ClipboardPlugin } from '@ohos-rs/ability-plugin-clipboard';
 import { FilesPlugin } from '@ohos-rs/ability-plugin-files';
-import { MenuPlugin } from '@ohos-rs/ability-plugin-menu';
 import { NotificationPlugin } from '@ohos-rs/ability-plugin-notification';
 import { PermissionPlugin } from '@ohos-rs/ability-plugin-permission';
 import { SystemStatePlugin } from '@ohos-rs/ability-plugin-system-state';
 import { UrlPlugin } from '@ohos-rs/ability-plugin-url';
 import { WindowPlugin } from '@ohos-rs/ability-plugin-window';
 import brewuiBridge from 'libbrewui_bridge.so';
+import { BrewUiMenuPlugin } from './BrewUiMenuBar';
 
 const TAG = 'BrewUI';
 
@@ -55,7 +55,7 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new ClipboardPlugin()),
     new LazyPlugin(() => new PermissionPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
-    new LazyPlugin(() => new MenuPlugin({ showMenuBar: false })),
+    new LazyPlugin(() => new BrewUiMenuPlugin({ showMenuBar: true, handleKeyboardShortcuts: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: 'brewui' })),
     new LazyPlugin(() => new SystemStatePlugin()),
     new LazyPlugin(() => new UrlPlugin()),

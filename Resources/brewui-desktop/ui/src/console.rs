@@ -13,6 +13,20 @@ impl TaskPhase {
     }
 }
 
+pub fn middle_truncate(input: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    if max_chars < 5 || chars.len() <= max_chars {
+        return input.to_string();
+    }
+    let head = (max_chars - 1) / 2;
+    let tail = max_chars - 1 - head;
+    format!(
+        "{}…{}",
+        chars[..head].iter().collect::<String>(),
+        chars[chars.len() - tail..].iter().collect::<String>()
+    )
+}
+
 pub fn compact_console_layout(viewport_width: f32) -> bool {
     viewport_width < 1280.0
 }
@@ -76,10 +90,12 @@ pub fn highlight_boundaries(
 pub struct ConsoleJob {
     pub id: String,
     pub label: String,
+    pub command: String,
     pub output: String,
     pub spans: Vec<AnsiSpan>,
     pub selection: Option<TextSelection>,
     pub phase: TaskPhase,
+    pub exit_code: Option<i64>,
 }
 
 #[derive(Default)]
@@ -91,14 +107,19 @@ pub struct ConsoleHistory {
 
 impl ConsoleHistory {
     pub fn start(&mut self, id: String, label: String, command: String) {
-        let output = format!("$ {command}\n→ 执行中…");
+        let output = format!(
+            "$ {command}\n→ {}",
+            crate::l10n::text("执行中…", "Running…")
+        );
         let job = ConsoleJob {
             id: id.clone(),
             label,
+            command,
             output,
             spans: Vec::new(),
             selection: None,
             phase: TaskPhase::Running,
+            exit_code: None,
         };
         if let Some(existing) = self.jobs.iter_mut().find(|job| job.id == id) {
             *existing = job;
@@ -116,13 +137,32 @@ impl ConsoleHistory {
     }
 
     pub fn update(&mut self, id: &str, output: String, phase: TaskPhase) {
+        self.update_with_exit(id, output, phase, None);
+    }
+
+    pub fn update_with_exit(
+        &mut self,
+        id: &str,
+        output: String,
+        phase: TaskPhase,
+        exit_code: Option<i64>,
+    ) {
         if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
             job.selection = job.selection.and_then(|selection| {
                 TextSelection::new(selection.anchor, selection.head, &output)
             });
             job.output = output;
             job.phase = phase;
+            job.exit_code = if phase.is_running() { None } else { exit_code };
         }
+    }
+
+    pub fn active_job(&self) -> Option<&ConsoleJob> {
+        self.jobs.iter().rev().find(|job| job.phase.is_running())
+    }
+
+    pub fn status_job(&self) -> Option<&ConsoleJob> {
+        self.active_job().or_else(|| self.jobs.last())
     }
 
     pub fn update_spans(&mut self, id: &str, spans: Vec<AnsiSpan>) {
@@ -195,7 +235,10 @@ mod tests {
         history.update("two", "second output".into(), TaskPhase::Done);
         assert_eq!(
             history.selected().unwrap().output,
-            "$ brew info one\n→ 执行中…"
+            format!(
+                "$ brew info one\n→ {}",
+                crate::l10n::text("执行中…", "Running…")
+            )
         );
         assert_eq!(history.selected().unwrap().phase, TaskPhase::Running);
     }
@@ -255,6 +298,16 @@ mod tests {
     }
 
     #[test]
+    fn middle_truncate_keeps_both_ends_on_utf8_boundaries() {
+        use super::middle_truncate;
+        assert_eq!(middle_truncate("short", 20), "short");
+        assert_eq!(middle_truncate("abcdefghij", 7), "abc…hij");
+        let zh = middle_truncate("升级软件包一二三四五六七八", 9);
+        assert!(zh.contains('…') && zh.starts_with('升') && zh.ends_with('八'));
+        assert_eq!(zh.chars().count(), 9);
+    }
+
+    #[test]
     fn console_layout_compacts_only_narrow_windows() {
         assert!(compact_console_layout(1000.0));
         assert!(compact_console_layout(1279.0));
@@ -269,6 +322,29 @@ mod tests {
         let second = history.start_local("second".into(), "two".into());
         assert_ne!(first, second);
         assert_eq!(history.jobs.len(), 2);
+    }
+
+    #[test]
+    fn status_job_prefers_active_then_last_while_body_keeps_selection() {
+        let mut history = ConsoleHistory::default();
+        history.start("one".into(), "one label".into(), "brew upgrade one".into());
+        history.update_with_exit("one", "ok".into(), TaskPhase::Done, Some(0));
+        history.start("two".into(), "two label".into(), "brew upgrade two".into());
+        history.select("one");
+        assert_eq!(
+            history.selected().map(|job| job.id.as_str()),
+            Some("one"),
+            "expanded body keeps the user's explicit tab selection"
+        );
+        assert_eq!(
+            history.status_job().map(|job| job.command.as_str()),
+            Some("brew upgrade two"),
+            "collapsed status bar shows the active command, not the stale selection"
+        );
+        history.update_with_exit("two", "failed".into(), TaskPhase::Failed, Some(7));
+        let last = history.status_job().unwrap();
+        assert_eq!(last.id, "two");
+        assert_eq!(last.exit_code, Some(7));
     }
 
     #[test]
