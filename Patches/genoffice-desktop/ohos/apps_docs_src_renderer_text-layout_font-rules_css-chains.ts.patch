@@ -1,7 +1,7 @@
 OHOS: Resolve missing Windows CJK font names to installed HarmonyOS families.
---- a/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts	2026-12-26 21:59:53.000000000 +0800
-+++ b/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts	2026-12-29 13:57:42.865867813 +0800
-@@ -201,7 +201,47 @@
+--- a/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts
++++ b/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts
+@@ -201,7 +201,48 @@
    fontAliasLookup = fn
  }
  
@@ -10,6 +10,7 @@ OHOS: Resolve missing Windows CJK font names to installed HarmonyOS families.
 +// names only. Lead with the installed HarmonyOS face directly: routing its
 +// localized name through Word substitution rules would replace it again.
 +const OHOS_CJK_CANDIDATES: ReadonlyArray<readonly [RegExp, readonly string[], Generic]> = [
++  [/(?:\u5c0f\u6807\u5b8b|xiaobiaosong|fzxiaobs)/, ['\u65b9\u6b63\u5c0f\u6807\u5b8b-\u7b80', 'FZXiaoBS-SC'], 'serif'],
 +  [/(?:\u4eff\u5b8b|fangsong|stfangsong)/, ['\u4eff\u5b8b-\u7b80', 'FangS-SC', '\u65b9\u6b63\u4eff\u5b8b-\u7b80', 'FZFangS-SC'], 'serif'],
 +  [/^(?:\u5b8b\u4f53|\u65b0\u5b8b\u4f53|simsun|nsimsun|stsong)$/, ['Noto Serif CJK SC', '\u4e66\u5b8b-\u7b80', 'ShuS-SC'], 'serif'],
 +  [/(?:\u6977\u4f53|kaiti|stkaiti)/, ['\u6977\u4f53-\u7b80', 'KaiT-SC', '\u65b9\u6b63\u6977\u4f53-\u7b80', 'FZKaiT-SC'], 'serif'],

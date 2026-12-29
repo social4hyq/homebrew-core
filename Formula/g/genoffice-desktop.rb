@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a5d4e34c5aa3491976b4c90b333dfeedbaa8112fef2f22ad6da0df56b7319e6e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f86be3596b670682e0618efd0be50bcffd4f8e196fb6bd722f009025dadf2cec"
   end
 
   depends_on "genoffice" => :build
@@ -424,6 +424,7 @@ class GenofficeDesktop < Formula
     refute_empty docs_js
     js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
     assert_match(/FZFangS-SC/, js_bundles)
+    assert_match(/FZXiaoBS-SC/, js_bundles)
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
     # code signature. It must sit in libs/arm64-v8a, not resfile (EPERM on spawn).
