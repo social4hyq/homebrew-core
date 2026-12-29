@@ -1,0 +1,438 @@
+--- a/src-tauri/src/ohos_bridge.rs
++++ b/src-tauri/src/ohos_bridge.rs
+@@ -74,6 +74,63 @@
+         // SAFETY: called at startup before background threads and shell env caching run.
+         unsafe { std::env::set_var("SHELL", "/usr/bin/zsh") };
+     }
++    if let Ok(home) = std::env::var("HOME") {
++        if let Some(user) = std::path::Path::new(&home).file_name().and_then(|s| s.to_str()).filter(|s| !s.is_empty()) {
++            let bad = |k: &str| {
++                std::env::var(k)
++                    .map(|v| v.is_empty() || v == "root" || v.chars().all(|c| c.is_ascii_digit()))
++                    .unwrap_or(true)
++            };
++            // SAFETY: called at startup before background threads and shell env caching run.
++            unsafe {
++                if bad("USER") {
++                    std::env::set_var("USER", user);
++                }
++                if bad("LOGNAME") {
++                    std::env::set_var("LOGNAME", user);
++                }
++            }
++        }
++    }
++}
++
++pub fn sync_tool_env() {
++    fn push_unique(dirs: &mut Vec<PathBuf>, p: PathBuf) {
++        if p.is_absolute() && !dirs.contains(&p) {
++            dirs.push(p);
++        }
++    }
++    if let Ok(Some(vars)) = ide_host::shell_env::read_login_env_now() {
++        ide_core::process::set_shell_env(vars);
++    }
++    let mut dirs = Vec::new();
++    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
++        for sub in [".harmonybrew/bin", ".harmonybrew/sbin", "usr/local/bin", ".local/bin"] {
++            let d = home.join(sub);
++            if d.is_dir() {
++                push_unique(&mut dirs, d);
++            }
++        }
++    }
++    if let Some(shell_path) =
++        ide_core::process::login_env().and_then(|env| env.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.clone()))
++    {
++        for d in std::env::split_paths(&shell_path) {
++            push_unique(&mut dirs, d);
++        }
++    }
++    for d in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
++        push_unique(&mut dirs, d);
++    }
++    for d in std::env::split_paths(&ide_core::tool_path::search_path()) {
++        push_unique(&mut dirs, d);
++    }
++    if let Ok(joined) = std::env::join_paths(dirs) {
++        if !joined.is_empty() {
++            // SAFETY: called at startup before background threads read the environment.
++            unsafe { std::env::set_var("PATH", joined) };
++        }
++    }
+ }
+ 
+ pub fn init_early(app: &AppHandle) {
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -158,6 +158,8 @@
+     if let Some(refresh) = refresh_shell_path {
+         refresh();
+     }
++    #[cfg(target_env = "ohos")]
++    ohos_bridge::sync_tool_env();
+ 
+     let builder = specta_builder();
+     #[cfg(debug_assertions)]
+--- a/crates/ide-scaffold/src/engine.rs
++++ b/crates/ide-scaffold/src/engine.rs
+@@ -43,6 +43,10 @@
+ }
+ 
+ fn search_path() -> OsString {
++    #[cfg(target_env = "ohos")]
++    if let Some(p) = std::env::var_os("PATH").filter(|p| !p.is_empty()) {
++        return p;
++    }
+     ide_core::process::host_var_os("PATH").unwrap_or_default()
+ }
+ 
+@@ -59,19 +63,55 @@
+         let search = search_path();
+         let needs_go = needs(def, values, "go");
+         let usable = |g: &&Path| ide_core::tool_path::find_command("go", g.join("bin").as_os_str(), g).is_some();
+-        match goroot.filter(|_| needs_go).filter(usable) {
++        let mut tools = match goroot.filter(|_| needs_go).filter(usable) {
+             Some(goroot) => Toolchain {
+                 search: std::env::join_paths(std::iter::once(goroot.join("bin")).chain(std::env::split_paths(&search)))
+                     .unwrap_or(search),
+                 goroot: Some(goroot.to_path_buf()),
+             },
+             None => Toolchain { search, goroot: None },
++        };
++        #[cfg(target_env = "ohos")]
++        if needs(def, values, "zig") {
++            if let Some(bin) = ohos_zig16_prefix(&tools.search) {
++                if let Some(dir) = bin.parent().map(Path::to_path_buf) {
++                    if let Ok(joined) =
++                        std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&tools.search)))
++                    {
++                        tools.search = joined;
++                    }
++                }
++            }
+         }
++        tools
+     }
+ 
+     fn command(&self, program: &Path) -> Command {
+         let mut cmd = Command::new(program);
+         cmd.env("PATH", &self.search);
++        #[cfg(target_env = "ohos")]
++        {
++            let root = Path::new("/");
++            if let Some(cc) = ide_core::tool_path::find_command("clang", &self.search, root) {
++                cmd.env("CC", cc);
++            }
++            if let Some(cxx) = ide_core::tool_path::find_command("clang++", &self.search, root) {
++                cmd.env("CXX", cxx);
++            }
++        }
++        #[cfg(target_env = "ohos")]
++        if Path::new("/usr/bin/zsh").is_file() {
++            cmd.env("npm_config_script_shell", "/usr/bin/zsh");
++        }
++        #[cfg(target_env = "ohos")]
++        if let Some(shim) = ohos_compat_shim_lib() {
++            let shim_s = shim.to_string_lossy().into_owned();
++            let cur = std::env::var("LD_PRELOAD").unwrap_or_default();
++            if !cur.split_whitespace().any(|p| p == shim_s) {
++                let merged = if cur.trim().is_empty() { shim_s } else { format!("{shim_s} {cur}") };
++                cmd.env("LD_PRELOAD", merged);
++            }
++        }
+         if let Some(goroot) = &self.goroot {
+             cmd.env("GOROOT", goroot);
+         }
+@@ -79,6 +119,49 @@
+     }
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn ohos_compat_shim_lib() -> Option<PathBuf> {
++    let mut roots = vec![PathBuf::from("/storage/Users/currentUser/.harmonybrew")];
++    if let Some(h) = std::env::var_os("HOME") {
++        roots.push(PathBuf::from(h).join(".harmonybrew"));
++    }
++    for r in roots {
++        let p = r.join("opt/ohos-compat-shim/lib/libohos_compat.so");
++        if p.is_file() {
++            return Some(p);
++        }
++    }
++    None
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_zig16_bin() -> Option<PathBuf> {
++    let mut roots = vec![PathBuf::from("/storage/Users/currentUser/.harmonybrew")];
++    if let Some(h) = std::env::var_os("HOME") {
++        roots.push(PathBuf::from(h).join(".harmonybrew"));
++    }
++    for r in roots {
++        let p = r.join("opt/zig@0.16/bin/zig");
++        if p.is_file() {
++            return Some(p);
++        }
++    }
++    None
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_zig16_prefix(search: &std::ffi::OsStr) -> Option<PathBuf> {
++    let default_zig = ide_core::process::find_executable("zig", search)?;
++    let mut cmd = Command::new(default_zig);
++    cmd.arg("version").env("PATH", search);
++    let (ok, out) = run_quiet(cmd, std::time::Duration::from_secs(5))?;
++    if !ok {
++        return None;
++    }
++    let v = parse_version(&out)?;
++    if version_at_least(&v, "0.17") { ohos_zig16_bin() } else { None }
++}
++
+ /// `values` plus every field's rendered default it lacks, `name` included.
+ fn with_defaults(def: &Def, name: &str, values: &Values) -> Values {
+     let mut out = values.clone();
+@@ -168,12 +251,26 @@
+         // A failing version command (`dotnet` without an SDK) reports no version.
+         Some(if ok { parse_version(&out).unwrap_or_default() } else { String::new() })
+     });
+-    let satisfied = match (&found, &min) {
++    let base_satisfied = match (&found, &min) {
+         (None, _) => false,
+         (Some(_), None) => true,
+         (Some(v), Some(min)) => !v.is_empty() && version_at_least(v, min),
+     };
+-    let hint = denied.clone().unwrap_or_else(|| r.hint.clone());
++    let base_hint = denied.clone().unwrap_or_else(|| r.hint.clone());
++    #[cfg(target_env = "ohos")]
++    let (satisfied, hint) = if program == "zig"
++        && found.as_deref().is_some_and(|v| version_at_least(v, "0.17"))
++        && ohos_zig16_bin().is_none()
++    {
++        (
++            false,
++            "zig 0.17 hangs in zig init/build on OpenHarmony; install zig@0.16 with: brew install zig@0.16".to_string(),
++        )
++    } else {
++        (base_satisfied, base_hint)
++    };
++    #[cfg(not(target_env = "ohos"))]
++    let (satisfied, hint) = (base_satisfied, base_hint);
+     (Requirement { program, min, found: found.filter(|v| !v.is_empty()), satisfied, hint }, denied)
+ }
+ 
+@@ -574,12 +671,35 @@
+     }
+     write_files(def, &values, &project)?;
+     write_settings(def, &values, &project)?;
++    #[cfg(target_env = "ohos")]
++    apply_ohos_npm_overrides(&project)?;
++    #[cfg(target_env = "ohos")]
++    let mut npm_signed = false;
++    #[cfg(target_env = "ohos")]
++    if !def.after.iter().filter(|s| s.applies(&values)).any(|s| is_ohos_npm_install(s, &values))
++        && project.join("node_modules").is_dir()
++        && project.join("package.json").is_file()
++    {
++        let base = ohos_base_npm_step();
++        run_ohos_npm_three_phase(&base, &values, &project, &tools, owner, cancel, emit)?;
++        npm_signed = true;
++    }
+     for step in def.after.iter().filter(|s| s.applies(&values)) {
+         if cancel.is_cancelled() {
+             return Err(IdeError::cancelled());
+         }
++        #[cfg(target_env = "ohos")]
++        if is_ohos_npm_install(step, &values) {
++            run_ohos_npm_three_phase(step, &values, &project, &tools, owner, cancel, emit)?;
++            npm_signed = true;
++            continue;
++        }
+         run_step(step, &values, &project, &tools, owner, cancel, emit)?;
+     }
++    #[cfg(target_env = "ohos")]
++    if !npm_signed {
++        sign_ohos_node_modules(&project, &tools, owner, cancel, emit)?;
++    }
+     let git_dir = project.join(".git");
+     if !(req.git && def.git) && git_dir.is_dir() {
+         // Some CLIs always create a repository.
+@@ -601,6 +721,164 @@
+     Ok(target)
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn apply_ohos_npm_overrides(project: &Path) -> IdeResult<()> {
++    const LC_SPEC: &str = "npm:@ohos-npm-ports/lightningcss@latest";
++    const OX_SPEC: &str = "npm:@ohos-npm-ports/tailwindcss-oxide@latest";
++    fn put_overrides(map: &mut serde_json::Map<String, serde_json::Value>, lc_direct: bool, ox_direct: bool) {
++        if !lc_direct {
++            map.insert("lightningcss".into(), serde_json::Value::String(LC_SPEC.into()));
++        }
++        if !ox_direct {
++            map.insert("@tailwindcss/oxide".into(), serde_json::Value::String(OX_SPEC.into()));
++        }
++    }
++    let path = project.join("package.json");
++    if !path.is_file() {
++        return Ok(());
++    }
++    let text = std::fs::read_to_string(&path)?;
++    let Ok(mut pkg) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()) };
++    let Some(obj) = pkg.as_object_mut() else { return Ok(()) };
++    let mut ts_dep = false;
++    let mut lc_direct = false;
++    let mut ox_direct = false;
++    for key in ["dependencies", "devDependencies", "optionalDependencies"] {
++        if let Some(map) = obj.get_mut(key).and_then(serde_json::Value::as_object_mut) {
++            if let Some(v) = map.get_mut("next") {
++                if v.is_string() {
++                    *v = serde_json::Value::String("npm:@ohos-npm-ports/next@latest".into());
++                }
++            }
++            if map.contains_key("typescript") {
++                ts_dep = true;
++            }
++            if let Some(v) = map.get_mut("lightningcss") {
++                if v.is_string() {
++                    *v = serde_json::Value::String(LC_SPEC.into());
++                    lc_direct = true;
++                }
++            }
++            if let Some(v) = map.get_mut("@tailwindcss/oxide") {
++                if v.is_string() {
++                    *v = serde_json::Value::String(OX_SPEC.into());
++                    ox_direct = true;
++                }
++            }
++        }
++    }
++    if ts_dep || project.join("tsconfig.json").is_file() {
++        let dev = obj
++            .entry("devDependencies")
++            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
++        if let Some(map) = dev.as_object_mut() {
++            map.insert(
++                "@typescript/typescript-openharmony-arm64".into(),
++                serde_json::Value::String("npm:@ohos-npm-ports/typescript-openharmony-arm64@latest".into()),
++            );
++        }
++    }
++    if !lc_direct || !ox_direct {
++        if obj.get("overrides").is_none() {
++            obj.insert("overrides".into(), serde_json::Value::Object(serde_json::Map::new()));
++        }
++        if let Some(map) = obj.get_mut("overrides").and_then(serde_json::Value::as_object_mut) {
++            put_overrides(map, lc_direct, ox_direct);
++        }
++        if obj.get("pnpm").is_none() {
++            obj.insert("pnpm".into(), serde_json::Value::Object(serde_json::Map::new()));
++        }
++        if let Some(pnpm) = obj.get_mut("pnpm").and_then(serde_json::Value::as_object_mut) {
++            if pnpm.get("overrides").is_none() {
++                pnpm.insert("overrides".into(), serde_json::Value::Object(serde_json::Map::new()));
++            }
++            if let Some(map) = pnpm.get_mut("overrides").and_then(serde_json::Value::as_object_mut) {
++                put_overrides(map, lc_direct, ox_direct);
++            }
++        }
++    }
++    let out = serde_json::to_string_pretty(&pkg).map_err(|e| IdeError::internal(e.to_string()))?;
++    std::fs::write(path, out + "\n")?;
++    Ok(())
++}
++
++#[cfg(target_env = "ohos")]
++fn is_ohos_npm_install(step: &StepDef, values: &Values) -> bool {
++    let argv = argv(step, values);
++    argv.first().map(String::as_str) == Some("npm") && argv.get(1).map(String::as_str) == Some("install")
++}
++
++#[cfg(target_env = "ohos")]
++fn step_with_args(step: &StepDef, args: Vec<ArgDef>) -> StepDef {
++    StepDef {
++        label: step.label.clone(),
++        program: step.program.clone(),
++        package: None,
++        args,
++        cwd: step.cwd,
++        creates: None,
++        when: Default::default(),
++        if_set: None,
++        env: step.env.clone(),
++        optional: step.optional,
++    }
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_base_npm_step() -> StepDef {
++    StepDef {
++        label: "Installing dependencies".into(),
++        program: "npm".into(),
++        package: None,
++        args: vec![ArgDef::Plain("install".into())],
++        cwd: Cwd::Project,
++        creates: None,
++        when: Default::default(),
++        if_set: None,
++        env: Default::default(),
++        optional: false,
++    }
++}
++
++#[cfg(target_env = "ohos")]
++#[allow(clippy::too_many_arguments)]
++fn run_ohos_npm_three_phase(
++    step: &StepDef,
++    values: &Values,
++    project: &Path,
++    tools: &Toolchain,
++    owner: Option<&str>,
++    cancel: &CancellationToken,
++    emit: Emit,
++) -> IdeResult<()> {
++    let ignore = step_with_args(step, vec![ArgDef::Plain("install".into()), ArgDef::Plain("--ignore-scripts".into())]);
++    run_step(&ignore, values, project, tools, owner, cancel, emit)?;
++    sign_ohos_node_modules(project, tools, owner, cancel, emit)?;
++    let rebuild = step_with_args(step, vec![ArgDef::Plain("rebuild".into())]);
++    run_step(&rebuild, values, project, tools, owner, cancel, emit)
++}
++
++#[cfg(target_env = "ohos")]
++fn sign_ohos_node_modules(
++    project: &Path,
++    tools: &Toolchain,
++    owner: Option<&str>,
++    cancel: &CancellationToken,
++    emit: Emit,
++) -> IdeResult<()> {
++    if !project.join("node_modules").is_dir() {
++        return Ok(());
++    }
++    let Ok(program) = resolve_executable("ohos-signpost", tools, owner) else { return Ok(()) };
++    let mut cmd = tools.command(&program);
++    cmd.current_dir(project).env("NO_COLOR", "1");
++    let sink = line_sink(emit);
++    if let Err(e) = run_streamed(cmd, cancel, &sink) {
++        emit(ScaffoldEvent::Line { text: e.message });
++    }
++    Ok(())
++}
++
+ /// A virtual environment holds absolute paths (its scripts, the link to the project's own package),
+ /// so one uv made in the staging folder is made again where the project ended up; the packages come
+ /// from uv's cache. A failure is only shown: the project itself is complete.
+--- a/generators/ruby.toml
++++ b/generators/ruby.toml
+@@ -35,7 +35,7 @@
+ label = "Running bundle gem"
+ program = "bundle"
+ cwd = "parent"
+-args = ["gem", "{{name}}", "--test={{test}}", "--ci=none", "--linter=none", "--no-coc", "--no-mit", "--no-changelog"]
++args = ["gem", "{{name}}", "--test={{test}}", "--no-ci", "--no-coc", "--no-mit", "--no-changelog"]
+ when = { kind = "gem" }
+ 
+ [[files]]
