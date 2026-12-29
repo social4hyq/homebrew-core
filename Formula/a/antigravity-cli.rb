@@ -5,6 +5,7 @@ class AntigravityCli < Formula
   version "1.6.5"
   sha256 "d6e8f61839a3a4a6fa9e81c2c2621dca02949173f1fa6bc5676f89b8b65abd77"
   license :cannot_represent # Google Terms of Service; the CLI is a closed-source native binary
+  revision 1
 
   livecheck do
     url "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
@@ -12,8 +13,8 @@ class AntigravityCli < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.6.5-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b0b354ac189a462056bcec53b41c22a9645859f8f48fcf62c5288a44078d9a8d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-cli-v1.6.5-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b2b827b91a0dc9d529146163f788ba68a1a01aa14abbd2e6e4e4fe78feae693e"
   end
 
   depends_on "ohos-sdk" => :build
@@ -46,23 +47,47 @@ class AntigravityCli < Formula
       # binary with an unsigned one, which OHOS refuses to execute.
       export AGY_CLI_DISABLE_AUTO_UPDATE="${AGY_CLI_DISABLE_AUTO_UPDATE:-true}"
       export TMPDIR="${TMPDIR:-/data/storage/el2/base/cache}"
-      compat="$HOMEBREW_PREFIX/var/#{name}/#{pkg_version}/libagy_compat.so"
+      vroot="$HOMEBREW_PREFIX/var/#{name}"
+      exe=""
+      if [ -L "$vroot/current" ]; then
+        rel=$(readlink "$vroot/current" 2>/dev/null || true)
+        case "$rel" in
+          */agy) if [ -x "$vroot/$rel" ]; then exe="$vroot/$rel"; fi ;;
+        esac
+      fi
+      if [ -z "$exe" ]; then
+        for d in "$vroot"/*/; do
+          if [ -x "${d}agy" ]; then exe="${d%/}/agy"; fi
+        done
+      fi
+      if [ -z "$exe" ]; then
+        echo "agy: runtime is not installed; run 'brew postinstall antigravity-cli'" >&2
+        exit 1
+      fi
+      compat="${exe%/*}/libagy_compat.so"
       if [ -f "$compat" ]; then
         export LD_PRELOAD="$compat${LD_PRELOAD:+:$LD_PRELOAD}"
       fi
-      exec "$HOMEBREW_PREFIX/var/#{name}/#{pkg_version}/agy" "$@"
+      exec "$exe" "$@"
     SH
     chmod 0755, bin/"agy"
 
     (libexec/"install-agy.sh").write <<~SH
       set -eu
       prefix="$1"
-      target="${3:-$prefix/var/#{name}/#{pkg_version}}"
+      override="${3:-}"
       case "$0" in */*) script_dir=${0%/*} ;; *) script_dir=. ;; esac
       work=$(mktemp -d "$2/agy-install.XXXXXX")
-      pending=""
-      compat_pending=""
-      trap 'rm -rf "$work"; [ -z "$pending" ] || rm -f "$pending"; [ -z "$compat_pending" ] || rm -f "$compat_pending"' EXIT
+      stage=""
+      old_dest=""
+      tmp_link=""
+      cleanup() {
+        rm -rf "$work"
+        [ -z "$stage" ] || rm -rf "$stage"
+        [ -z "$old_dest" ] || rm -rf "$old_dest"
+        [ -z "$tmp_link" ] || rm -f "$tmp_link"
+      }
+      trap cleanup EXIT
       trap 'exit 1' HUP INT TERM
       cd "$work"
       found=""
@@ -76,23 +101,46 @@ class AntigravityCli < Formula
       done
       [ -n "$found" ] || { echo "failed to download the official Antigravity CLI" >&2; exit 1; }
       tar -xzf payload.tar.gz
-      mkdir -p "$target"
-      pending=$(mktemp "$target/.agy.XXXXXX")
-      cp antigravity "$pending"
-      "$prefix/opt/patchelf/bin/patchelf" --set-interpreter "$prefix/opt/glibc/lib/ld-linux-aarch64.so.1" "$pending"
-      "$prefix/opt/ohos-selfsign/bin/selfsign" "$pending"
-      chmod +x "$pending"
-      compat_pending=$(mktemp "$target/.agy-compat.XXXXXX")
-      cp "$script_dir/libagy_compat.so" "$compat_pending"
-      chmod 0644 "$compat_pending"
-      mv -f "$pending" "$target/agy"
-      mv -f "$compat_pending" "$target/libagy_compat.so"
-      pending=""
-      compat_pending=""
-      if [ -z "${3:-}" ]; then
-        find "$prefix/var/#{name}" -mindepth 1 -maxdepth 1 -type d \
-          ! -name "#{pkg_version}" -exec rm -rf {} +
+      "$prefix/opt/patchelf/bin/patchelf" --set-interpreter "$prefix/opt/glibc/lib/ld-linux-aarch64.so.1" "$work/antigravity"
+      "$prefix/opt/ohos-selfsign/bin/selfsign" "$work/antigravity"
+      chmod 0755 "$work/antigravity"
+      if [ -n "$override" ]; then
+        mkdir -p "$override"
+        cp "$work/antigravity" "$override/.agy.new.$$"
+        chmod 0755 "$override/.agy.new.$$"
+        mv -f "$override/.agy.new.$$" "$override/agy"
+        cp "$script_dir/libagy_compat.so" "$override/libagy_compat.so"
+        chmod 0644 "$override/libagy_compat.so"
+        exit 0
       fi
+      vroot="$prefix/var/#{name}"
+      versions="$vroot/versions"
+      mkdir -p "$versions"
+      stage=$(mktemp -d "$versions/.stage.XXXXXX")
+      cp "$work/antigravity" "$stage/agy"
+      chmod 0755 "$stage/agy"
+      cp "$script_dir/libagy_compat.so" "$stage/libagy_compat.so"
+      chmod 0644 "$stage/libagy_compat.so"
+      dest="$versions/#{pkg_version}"
+      if [ -e "$dest" ] || [ -L "$dest" ]; then
+        old_dest="$versions/.old.$$"
+        rm -rf "$old_dest"
+        mv "$dest" "$old_dest"
+      fi
+      mv "$stage" "$dest"
+      stage=""
+      tmp_link="$vroot/.current.$$"
+      ln -s "versions/#{pkg_version}/agy" "$tmp_link"
+      mv -f "$tmp_link" "$vroot/current"
+      tmp_link=""
+      if [ -n "$old_dest" ]; then
+        rm -rf "$old_dest"
+        old_dest=""
+      fi
+      find "$versions" -mindepth 1 -maxdepth 1 -type d \
+        ! -name "#{pkg_version}" -exec rm -rf {} +
+      find "$vroot" -mindepth 1 -maxdepth 1 -type d \
+        ! -name versions -exec rm -rf {} +
     SH
   end
 
