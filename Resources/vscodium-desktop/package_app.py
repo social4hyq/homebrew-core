@@ -268,6 +268,7 @@ def main():
     parser.add_argument("--libcxx", type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--version-code", type=int, required=True)
+    parser.add_argument("--revision", type=int, default=0)
     args = parser.parse_args()
 
     shell = args.shell
@@ -366,6 +367,7 @@ def main():
         raise RuntimeError(f"Expected Open VSX gallery in product.json, got {gallery}")
 
     product["version"] = args.version
+    product["ohosRevision"] = args.revision
     package["version"] = args.version
     product.pop("updateUrl", None)
     for key in list(product.get("checksums", {})):

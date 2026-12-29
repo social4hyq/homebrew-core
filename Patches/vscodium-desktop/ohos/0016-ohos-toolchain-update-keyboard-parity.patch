@@ -1,0 +1,628 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Add OpenHarmony toolchain defaults, update loop and layout mapping
+
+diff --git a/src/ohosRuntime.ts b/src/ohosRuntime.ts
+index 1c40fe43..5af24bfe 100644
+--- a/src/ohosRuntime.ts
++++ b/src/ohosRuntime.ts
+@@ -315,6 +315,80 @@ export async function moveToTrashOhos(fullPath: string): Promise<void> {
+ 	recordOhosTrashManifest(privateTrash, { originalPath: resolved, trashedName, trashedAt: new Date().toISOString() });
+ }
+ 
++function findHomebrewClangd(hbDir: string): string | undefined {
++	const direct = path.join(hbDir, 'bin', 'clangd');
++	if (executableFile(direct)) { return direct; }
++	const optDir = path.join(hbDir, 'opt');
++	try {
++		const llvmDirs = fs.readdirSync(optDir)
++			.map(name => /^llvm@(\d+)$/.exec(name))
++			.filter((m): m is RegExpExecArray => !!m)
++			.sort((a, b) => Number(b[1]) - Number(a[1]));
++		for (const m of llvmDirs) {
++			const candidate = path.join(optDir, m[0], 'bin', 'clangd');
++			if (executableFile(candidate)) { return candidate; }
++		}
++	} catch { }
++	const unversioned = path.join(optDir, 'llvm', 'bin', 'clangd');
++	return executableFile(unversioned) ? unversioned : undefined;
++}
++
++function writeOhosClaudeWrapper(filesDir: string): string | undefined {
++	try {
++		const binDir = path.join(filesDir, 'bin');
++		fs.mkdirSync(binDir, { recursive: true });
++		const wrapper = path.join(binDir, 'claude-homebrew-wrapper.sh');
++		const content = [
++			'#!/bin/sh',
++			'if [ "$#" -gt 0 ] && [ -f "$1" ]; then',
++			'  shift',
++			'fi',
++			'CLAUDE_CODE_TMPDIR="${CLAUDE_CODE_TMPDIR:-/data/storage/el2/base/cache}" exec "${HOME:-/storage/Users/currentUser}/.harmonybrew/bin/claude" "$@"',
++			'',
++		].join('\n');
++		let current = '';
++		try { current = fs.readFileSync(wrapper, 'utf8'); } catch { }
++		if (current !== content) { fs.writeFileSync(wrapper, content, { mode: 0o755 }); }
++		fs.chmodSync(wrapper, 0o755);
++		return wrapper;
++	} catch {
++		return undefined;
++	}
++}
++
++/** Default tool paths pointing at Homebrew OHOS binaries; user settings still take precedence. */
++export function ohosConfigurationDefaults(homeDir?: string, filesDir?: string): Record<string, unknown> {
++	const home = homeDir || process.env['HOME'] || os.homedir();
++	const hbBin = path.join(home, '.harmonybrew', 'bin');
++	const hbDir = path.join(home, '.harmonybrew');
++	const defaults: Record<string, unknown> = {
++		'update.mode': 'default',
++		'remote.SSH.serverDownloadUrlTemplate': 'https://github.com/VSCodium/vscodium/releases/download/${version}/vscodium-reh-${os}-${arch}-${version}.tar.gz',
++	};
++	const clangd = findHomebrewClangd(hbDir);
++	if (clangd) { defaults['clangd.path'] = clangd; }
++	const rustAnalyzer = path.join(hbBin, 'rust-analyzer');
++	if (executableFile(rustAnalyzer)) { defaults['rust-analyzer.server.path'] = rustAnalyzer; }
++	const gopls = path.join(hbBin, 'gopls');
++	if (executableFile(gopls)) { defaults['go.alternateTools'] = { gopls }; }
++	const goBin = path.join(hbBin, 'go');
++	if (executableFile(goBin)) { defaults['go.toolsManagement.go'] = goBin; }
++	const codex = path.join(hbBin, 'codex');
++	if (executableFile(codex)) { defaults['chatgpt.cliExecutable'] = codex; }
++	const claude = path.join(hbBin, 'claude');
++	if (executableFile(claude)) {
++		const wrapper = writeOhosClaudeWrapper(filesDir || APP_FILES_DIR);
++		if (wrapper) { defaults['claudeCode.claudeProcessWrapper'] = wrapper; }
++	}
++	for (const sshPath of ['/usr/bin/ssh', '/bin/ssh']) {
++		if (executableFile(sshPath)) {
++			defaults['remote.SSH.path'] = sshPath;
++			break;
++		}
++	}
++	return defaults;
++}
++
+ if (process.platform === 'openharmony') {
+ 	restoreUtilityEnv();
+ 	fs.mkdirSync(APP_CACHE_DIR, { recursive: true });
+diff --git a/src/vs/base/common/product.ts b/src/vs/base/common/product.ts
+index d84ebb6b..9a897418 100644
+--- a/src/vs/base/common/product.ts
++++ b/src/vs/base/common/product.ts
+@@ -98,6 +98,7 @@ export interface IDictationRuntimeProductConfig {
+ 
+ export interface IProductConfiguration {
+ 	readonly version: string;
++	readonly ohosRevision?: number;
+ 	readonly date?: string;
+ 	readonly quality?: string;
+ 	readonly commit?: string;
+diff --git a/src/vs/code/electron-main/app.ts b/src/vs/code/electron-main/app.ts
+index 4af5e0e5..26cb11ef 100644
+--- a/src/vs/code/electron-main/app.ts
++++ b/src/vs/code/electron-main/app.ts
+@@ -93,6 +93,7 @@ import { UpdateChannel } from '../../platform/update/common/updateIpc.js';
+ import { NotAvailableUpdateDialog } from '../../platform/update/electron-main/notAvailableUpdateDialog.js';
+ import { DarwinUpdateService } from '../../platform/update/electron-main/updateService.darwin.js';
+ import { LinuxUpdateService } from '../../platform/update/electron-main/updateService.linux.js';
++import { OhosUpdateService } from '../../platform/update/electron-main/updateService.ohos.js';
+ import { SnapUpdateService } from '../../platform/update/electron-main/updateService.snap.js';
+ import { Win32UpdateService } from '../../platform/update/electron-main/updateService.win32.js';
+ import { isInnoSetupInstall } from '../../platform/update/electron-main/win32UpdateType.js';
+@@ -1351,8 +1352,11 @@ export class CodeApplication extends Disposable {
+ 				services.set(IUpdateService, new SyncDescriptor(Win32UpdateService));
+ 				break;
+ 
+-			case 'linux':
+ 			case 'openharmony':
++				services.set(IUpdateService, new SyncDescriptor(OhosUpdateService));
++				break;
++
++			case 'linux':
+ 				if (isLinuxSnap) {
+ 					services.set(IUpdateService, new SyncDescriptor(SnapUpdateService, [process.env['SNAP'], process.env['SNAP_REVISION']]));
+ 				} else {
+diff --git a/src/vs/platform/update/electron-main/updateService.ohos.ts b/src/vs/platform/update/electron-main/updateService.ohos.ts
+new file mode 100644
+index 00000000..1cbc2706
+--- /dev/null
++++ b/src/vs/platform/update/electron-main/updateService.ohos.ts
+@@ -0,0 +1,228 @@
++/*---------------------------------------------------------------------------------------------
++ *  Copyright (c) Microsoft Corporation. All rights reserved.
++ *  Licensed under the MIT License. See License.txt in the project root for license information.
++ *--------------------------------------------------------------------------------------------*/
++
++import { CancellationTokenSource } from '../../../base/common/cancellation.js';
++import { Emitter, Event } from '../../../base/common/event.js';
++import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
++import * as nls from '../../../nls.js';
++import { IConfigurationService } from '../../configuration/common/configuration.js';
++import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
++import { ILifecycleMainService } from '../../lifecycle/electron-main/lifecycleMainService.js';
++import { ILogService } from '../../log/common/log.js';
++import { IProductService } from '../../product/common/productService.js';
++import { asText, isSuccess, IRequestService, NO_FETCH_TELEMETRY } from '../../request/common/request.js';
++import { IWindowsMainService } from '../../windows/electron-main/windows.js';
++import { DisablementReason, IUpdate, IUpdateService, State, StateType, UpdateType } from '../common/update.js';
++
++const OHOS_TAP_FORMULA_PATH = 'Formula/v/vscodium-desktop.rb';
++const OHOS_FORMULA_URLS = [
++	`https://raw.githubusercontent.com/social4hyq/homebrew-core/main/${OHOS_TAP_FORMULA_PATH}`,
++	`https://atomgit.com/social4hyq/homebrew-core/raw/main/${OHOS_TAP_FORMULA_PATH}`,
++];
++const OHOS_BREW_UPGRADE_COMMAND = 'export PATH="$HOME/.harmonybrew/bin:/data/app/bin:$PATH"; brew update && brew upgrade social4hyq/core/vscodium-desktop && ohos-app sync vscodium-desktop';
++
++export interface IOhosTapVersion {
++	version: string;
++	revision: number;
++}
++
++export function parseOhosTapVersion(formulaText: string): IOhosTapVersion | undefined {
++	const urlMatch = /\/tags\/([^/"'\s]+)\.tar\.gz/.exec(formulaText);
++	if (!urlMatch) {
++		return undefined;
++	}
++	const revMatch = /^\s*revision\s+(\d+)\s*$/m.exec(formulaText);
++	return { version: urlMatch[1], revision: revMatch ? Number(revMatch[1]) : 0 };
++}
++
++export function isOhosTapVersionNewer(remote: IOhosTapVersion, currentVersion: string, currentRevision: number): boolean {
++	const parts = (v: string) => v.split('.').map(n => parseInt(n, 10) || 0);
++	const r = parts(remote.version);
++	const c = parts(currentVersion);
++	for (let i = 0; i < Math.max(r.length, c.length); i++) {
++		const rv = r[i] || 0;
++		const cv = c[i] || 0;
++		if (rv !== cv) { return rv > cv; }
++	}
++	return remote.revision > currentRevision;
++}
++
++export class OhosUpdateService extends Disposable implements IUpdateService {
++
++	declare readonly _serviceBrand: undefined;
++
++	private _state: State = State.Uninitialized;
++	private readonly _onStateChange = this._register(new Emitter<State>());
++	readonly onStateChange: Event<State> = this._onStateChange.event;
++	get state(): State { return this._state; }
++
++	private _upgradeLaunched = false;
++
++	constructor(
++		@ILifecycleMainService private readonly lifecycleMainService: ILifecycleMainService,
++		@IConfigurationService private readonly configurationService: IConfigurationService,
++		@IEnvironmentMainService environmentMainService: IEnvironmentMainService,
++		@IRequestService private readonly requestService: IRequestService,
++		@ILogService private readonly logService: ILogService,
++		@IProductService private readonly productService: IProductService,
++		@IWindowsMainService private readonly windowsMainService: IWindowsMainService,
++	) {
++		super();
++		if (environmentMainService.disableUpdates) {
++			this.setState(State.Disabled(DisablementReason.DisabledByEnvironment));
++			return;
++		}
++		this.setState(State.Idle(UpdateType.Archive));
++
++		const startupTimer = setTimeout(() => {
++			const mode = this.getUpdateMode();
++			if (mode === 'default' || mode === 'start') {
++				this.checkForUpdates(false).catch(err => this.logService.error(err));
++			}
++		}, 30 * 1000);
++		const intervalTimer = setInterval(() => {
++			if (this.getUpdateMode() === 'default') {
++				this.checkForUpdates(false).catch(err => this.logService.error(err));
++			}
++		}, 60 * 60 * 1000);
++		this._register(toDisposable(() => {
++			clearTimeout(startupTimer);
++			clearInterval(intervalTimer);
++		}));
++	}
++
++	private getUpdateMode(): string {
++		const v = this.configurationService.inspect<string>('update.mode');
++		return v?.policyValue ?? v?.applicationValue ?? v?.userValue ?? v?.value ?? 'default';
++	}
++
++	private setState(state: State): void {
++		this.logService.info('ohosUpdate#setState', state.type);
++		this._state = state;
++		this._onStateChange.fire(state);
++		if (state.type === StateType.Idle && (state.error || state.notAvailable)) {
++			this._state = State.Idle(state.updateType);
++		}
++	}
++
++	private async fetchTapVersion(): Promise<IOhosTapVersion> {
++		const cts = new CancellationTokenSource();
++		const timer = setTimeout(() => cts.cancel(), 15 * 1000);
++		try {
++			let lastError: unknown;
++			for (const url of OHOS_FORMULA_URLS) {
++				try {
++					const context = await this.requestService.request({ url, callSite: NO_FETCH_TELEMETRY }, cts.token);
++					if (isSuccess(context)) {
++						const text = await asText(context);
++						const parsed = text ? parseOhosTapVersion(text) : undefined;
++						if (parsed) { return parsed; }
++					}
++				} catch (error) {
++					lastError = error;
++				}
++			}
++			throw (lastError instanceof Error ? lastError : new Error('Unable to fetch OpenHarmony tap formula version'));
++		} finally {
++			clearTimeout(timer);
++			cts.dispose();
++		}
++	}
++
++	async checkForUpdates(explicit: boolean): Promise<void> {
++		if (this._state.type === StateType.CheckingForUpdates) {
++			return;
++		}
++		this.setState(State.CheckingForUpdates(explicit));
++		try {
++			const remote = await this.fetchTapVersion();
++			if ((this._state.type as StateType) !== StateType.CheckingForUpdates) {
++				return;
++			}
++			if (isOhosTapVersionNewer(remote, this.productService.version, this.productService.ohosRevision ?? 0)) {
++				const update: IUpdate = {
++					version: `${remote.version}_${remote.revision}`,
++					productVersion: remote.version,
++					url: `https://github.com/social4hyq/homebrew-core/blob/main/${OHOS_TAP_FORMULA_PATH}`,
++				};
++				this.setState(State.AvailableForDownload(update, true));
++			} else {
++				this.setState(State.Idle(UpdateType.Archive, undefined, explicit || undefined));
++			}
++		} catch (error) {
++			this.logService.error('ohosUpdate#checkForUpdates failed', error);
++			if ((this._state.type as StateType) !== StateType.CheckingForUpdates) {
++				return;
++			}
++			this.setState(State.Idle(UpdateType.Archive, explicit ? (error instanceof Error ? error.message : String(error)) : undefined));
++		}
++	}
++
++	private openUpgradeTerminal(): void {
++		if (this._upgradeLaunched) { return; }
++		const lastActive = this.windowsMainService.getLastActiveWindow()?.win;
++		const visibleWins = (this.windowsMainService.getWindows() || [])
++			.map(w => w.win)
++			.filter((w): w is NonNullable<typeof w> => !!w && !w.isDestroyed() && w.isVisible() && w.getBounds().height > 100);
++		const win = (lastActive && !lastActive.isDestroyed() && visibleWins.includes(lastActive) ? lastActive : undefined)
++			|| visibleWins[visibleWins.length - 1];
++		if (!win || win.isDestroyed()) {
++			throw new Error(nls.localize('ohosUpdate.noWindow', 'No active VSCodium window is available to run the Homebrew update.'));
++		}
++		const script = `${OHOS_BREW_UPGRADE_COMMAND}; __vsc_rc=$?; printf '\\nUpdate command exited with code %s. Restart VSCodium after it finishes to use the new version.\\n' "$__vsc_rc"; read -r _`;
++		const config = {
++			name: nls.localize('ohosUpdate.terminalTitle', 'VSCodium Homebrew Update'),
++			executable: '/bin/sh',
++			args: ['-c', script],
++			ignoreConfigurationCwd: true,
++		};
++		try { win.show(); } catch { }
++		try { win.focus(); } catch { }
++		win.webContents.send('vscode:runAction', { id: 'workbench.action.terminal.new', from: 'systemWideKeybinding', args: [{ config }] });
++		this._upgradeLaunched = true;
++		setTimeout(() => { this._upgradeLaunched = false; }, 30 * 1000);
++	}
++
++	private async runUpgrade(): Promise<void> {
++		try {
++			this.openUpgradeTerminal();
++			this.setState(State.Idle(UpdateType.Archive));
++		} catch (error) {
++			this.logService.error('ohosUpdate#runUpgrade failed', error);
++			this.setState(State.Idle(UpdateType.Archive, error instanceof Error ? error.message : String(error), true));
++		}
++	}
++
++	async downloadUpdate(explicit: boolean): Promise<void> {
++		if (this._state.type !== StateType.AvailableForDownload) {
++			return;
++		}
++		await this.runUpgrade();
++	}
++
++	async applyUpdate(): Promise<void> {
++		await this.runUpgrade();
++	}
++
++	async quitAndInstall(): Promise<void> {
++		await this.lifecycleMainService.quit();
++	}
++
++	async isLatestVersion(): Promise<boolean | undefined> {
++		try {
++			const remote = await this.fetchTapVersion();
++			return !isOhosTapVersionNewer(remote, this.productService.version, this.productService.ohosRevision ?? 0);
++		} catch {
++			return undefined;
++		}
++	}
++
++	async _applySpecificUpdate(_packagePath: string): Promise<void> {
++		await this.runUpgrade();
++	}
++
++	async setInternalOrg(_internalOrg: string | undefined): Promise<void> {
++	}
++}
+diff --git a/src/vs/platform/window/common/window.ts b/src/vs/platform/window/common/window.ts
+index 23a27433..5a6f1565 100644
+--- a/src/vs/platform/window/common/window.ts
++++ b/src/vs/platform/window/common/window.ts
+@@ -509,6 +509,7 @@ export interface IColorScheme {
+ 
+ export interface IWindowConfiguration {
+ 	remoteAuthority?: string;
++	configurationDefaults?: Record<string, unknown>;
+ 
+ 	filesToOpenOrCreate?: IPath[];
+ 	filesToDiff?: IPath[];
+diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/vs/platform/windows/electron-main/windowsMainService.ts
+index d5884ce2..4a993a1b 100644
+--- a/src/vs/platform/windows/electron-main/windowsMainService.ts
++++ b/src/vs/platform/windows/electron-main/windowsMainService.ts
+@@ -17,7 +17,8 @@ import { Disposable, DisposableStore, IDisposable } from '../../../base/common/l
+ import { Schemas } from '../../../base/common/network.js';
+ import { basename, join, normalize, posix } from '../../../base/common/path.js';
+ import { getMarks, mark } from '../../../base/common/performance.js';
+-import { IProcessEnvironment, isMacintosh, isWindows, OS } from '../../../base/common/platform.js';
++import { IProcessEnvironment, isMacintosh, isOhos, isWindows, OS } from '../../../base/common/platform.js';
++import { ohosConfigurationDefaults } from '../../../../ohosRuntime.js';
+ import { cwd } from '../../../base/common/process.js';
+ import { extUriBiasedIgnorePathCase, isEqual, isEqualAuthority, normalizePath, originalFSPath, removeTrailingPathSeparator } from '../../../base/common/resources.js';
+ import { assertReturnsDefined } from '../../../base/common/types.js';
+@@ -1561,6 +1562,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
+ 			},
+ 
+ 			homeDir: this.environmentMainService.userHome.with({ scheme: Schemas.file }).fsPath,
++			configurationDefaults: isOhos ? ohosConfigurationDefaults() : undefined,
+ 			tmpDir: this.environmentMainService.tmpDir.with({ scheme: Schemas.file }).fsPath,
+ 			userDataDir: this.environmentMainService.userDataPath,
+ 			userStateDir: this.environmentMainService.userStatePath,
+diff --git a/src/vs/workbench/contrib/update/browser/update.contribution.ts b/src/vs/workbench/contrib/update/browser/update.contribution.ts
+index 3a3ca539..fca9ba0c 100644
+--- a/src/vs/workbench/contrib/update/browser/update.contribution.ts
++++ b/src/vs/workbench/contrib/update/browser/update.contribution.ts
+@@ -8,7 +8,7 @@ import { localize, localize2 } from '../../../../nls.js';
+ import { Registry } from '../../../../platform/registry/common/platform.js';
+ import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions } from '../../../common/contributions.js';
+ import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
+-import { MenuId, registerAction2, Action2 } from '../../../../platform/actions/common/actions.js';
++import { MenuId, MenuRegistry, registerAction2, Action2 } from '../../../../platform/actions/common/actions.js';
+ import { ICommandService } from '../../../../platform/commands/common/commands.js';
+ import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+ import { ProductContribution, UpdateContribution, CONTEXT_UPDATE_STATE, SwitchProductQualityContribution, showReleaseNotesInEditor, DefaultAccountUpdateContribution } from './update.js';
+@@ -18,7 +18,7 @@ import { LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js'
+ import product from '../../../../platform/product/common/product.js';
+ import { IUpdateService, StateType } from '../../../../platform/update/common/update.js';
+ import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+-import { isWindows } from '../../../../base/common/platform.js';
++import { isOhos, isWindows } from '../../../../base/common/platform.js';
+ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+ import { mnemonicButtonLabel } from '../../../../base/common/labels.js';
+ import { ShowCurrentReleaseNotesActionId, ShowCurrentReleaseNotesFromCurrentFileActionId } from '../common/update.js';
+@@ -213,6 +213,20 @@ if (DownloadAction.AVAILABLE) {
+ }
+ registerAction2(CheckForUpdateAction);
+ registerAction2(DownloadUpdateAction);
++if (isOhos) {
++	MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, {
++		group: '1_welcome',
++		order: 6,
++		command: { id: 'update.checkForUpdate', title: localize('ohosCheckForUpdates', 'Check for Updates...') },
++		when: CONTEXT_UPDATE_STATE.isEqualTo(StateType.Idle),
++	});
++	MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, {
++		group: '1_welcome',
++		order: 6,
++		command: { id: 'update.downloadUpdate', title: localize('ohosInstallUpdate', 'Install Update via Homebrew...') },
++		when: CONTEXT_UPDATE_STATE.isEqualTo(StateType.AvailableForDownload),
++	});
++}
+ registerAction2(InstallUpdateAction);
+ registerAction2(RestartToUpdateAction);
+ 
+diff --git a/src/vs/workbench/services/configuration/browser/configuration.ts b/src/vs/workbench/services/configuration/browser/configuration.ts
+index a83c04f4..17fece66 100644
+--- a/src/vs/workbench/services/configuration/browser/configuration.ts
++++ b/src/vs/workbench/services/configuration/browser/configuration.ts
+@@ -45,8 +45,10 @@ export class DefaultConfiguration extends BaseDefaultConfiguration {
+ 	) {
+ 		super(logService);
+ 		this.cacheKey = { type: 'defaults', key: `${cacheScope}-configurationDefaultsOverrides` };
+-		if (environmentService.options?.configurationDefaults) {
+-			this.configurationRegistry.registerDefaultConfigurations([{ overrides: environmentService.options.configurationDefaults as IStringDictionary<IStringDictionary<unknown>> }]);
++		const nativeDefaults = (environmentService as IBrowserWorkbenchEnvironmentService & { nativeConfigurationDefaults?: Record<string, unknown> }).nativeConfigurationDefaults;
++		const mergedDefaults = { ...(environmentService.options?.configurationDefaults ?? {}), ...(nativeDefaults ?? {}) };
++		if (!isEmptyObject(mergedDefaults)) {
++			this.configurationRegistry.registerDefaultConfigurations([{ overrides: mergedDefaults as IStringDictionary<IStringDictionary<unknown>> }]);
+ 		}
+ 	}
+ 
+diff --git a/src/vs/workbench/services/environment/electron-browser/environmentService.ts b/src/vs/workbench/services/environment/electron-browser/environmentService.ts
+index 9ae66bb9..05fc7abb 100644
+--- a/src/vs/workbench/services/environment/electron-browser/environmentService.ts
++++ b/src/vs/workbench/services/environment/electron-browser/environmentService.ts
+@@ -160,6 +160,10 @@ export class NativeWorkbenchEnvironmentService extends AbstractNativeEnvironment
+ 		return encodedSessionTitle ? decodeBase64(encodedSessionTitle).toString() : undefined;
+ 	}
+ 
++	get nativeConfigurationDefaults(): Record<string, unknown> | undefined {
++		return this.configuration.configurationDefaults;
++	}
++
+ 	constructor(
+ 		private readonly configuration: INativeWindowConfiguration,
+ 		productService: IProductService
+diff --git a/src/vs/workbench/services/keybinding/electron-browser/nativeKeyboardLayoutService.ts b/src/vs/workbench/services/keybinding/electron-browser/nativeKeyboardLayoutService.ts
+index 5953c1fb..002fa973 100644
+--- a/src/vs/workbench/services/keybinding/electron-browser/nativeKeyboardLayoutService.ts
++++ b/src/vs/workbench/services/keybinding/electron-browser/nativeKeyboardLayoutService.ts
+@@ -3,10 +3,11 @@
+  *  Licensed under the MIT License. See License.txt in the project root for license information.
+  *--------------------------------------------------------------------------------------------*/
+ 
+-import { Disposable } from '../../../../base/common/lifecycle.js';
++import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+ import { IKeyboardLayoutInfo, IKeyboardMapping, IMacLinuxKeyboardMapping, IWindowsKeyboardMapping, macLinuxKeyboardMappingEquals, windowsKeyboardMappingEquals } from '../../../../platform/keyboardLayout/common/keyboardLayout.js';
+ import { Emitter, Event } from '../../../../base/common/event.js';
+-import { OperatingSystem, OS } from '../../../../base/common/platform.js';
++import { isOhos, OperatingSystem, OS } from '../../../../base/common/platform.js';
++import { INavigatorWithKeyboard } from '../browser/navigatorKeyboard.js';
+ import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
+ import { INativeKeyboardLayoutService as IBaseNativeKeyboardLayoutService } from '../../../../platform/keyboardLayout/common/keyboardLayoutService.js';
+ import { ProxyChannel } from '../../../../base/parts/ipc/common/ipc.js';
+@@ -49,10 +50,19 @@ export class NativeKeyboardLayoutService extends Disposable implements INativeKe
+ 				return;
+ 			}
+ 
++			if (isOhos) { return; }
+ 			this._keyboardMapping = keyboardMapping;
+ 			this._keyboardLayoutInfo = keyboardLayoutInfo;
+ 			this._onDidChangeKeyboardLayout.fire();
+ 		}));
++
++		if (isOhos) {
++			const keyHandler = (event: KeyboardEvent) => this._observeOhosKeyEvent(event);
++			window.addEventListener('keydown', keyHandler, true);
++			this._register(toDisposable(() => window.removeEventListener('keydown', keyHandler, true)));
++			const navKeyboard = (navigator as INavigatorWithKeyboard).keyboard;
++			navKeyboard?.addEventListener?.('layoutchange', () => { this._applyBrowserKeyboardLayout().catch(() => { }); });
++		}
+ 	}
+ 
+ 	public initialize(): Promise<void> {
+@@ -62,11 +72,62 @@ export class NativeKeyboardLayoutService extends Disposable implements INativeKe
+ 		return this._initPromise;
+ 	}
+ 
++	private _ohosLayoutMapAllowed = true;
++	private _ohosObservedKeys: { [code: string]: string } = {};
++	private _ohosKeyFlushTimer: ReturnType<typeof setTimeout> | undefined;
++
+ 	private async _doInitialize(): Promise<void> {
+ 		const keyboardLayoutData = await this._keyboardLayoutService.getKeyboardLayoutData();
+ 		const { keyboardLayoutInfo, keyboardMapping } = keyboardLayoutData;
+ 		this._keyboardMapping = keyboardMapping;
+ 		this._keyboardLayoutInfo = keyboardLayoutInfo;
++		if (isOhos) {
++			await this._applyBrowserKeyboardLayout();
++		}
++	}
++
++	private async _applyBrowserKeyboardLayout(): Promise<void> {
++		const navKeyboard = (navigator as INavigatorWithKeyboard).keyboard;
++		if (!this._ohosLayoutMapAllowed || !navKeyboard || !navKeyboard.getLayoutMap) {
++			return;
++		}
++		try {
++			const map = await navKeyboard.getLayoutMap();
++			const raw: Record<string, string> = {};
++			for (const entry of (map as unknown as Iterable<[string, string]>)) {
++				raw[String(entry[0])] = String(entry[1]);
++			}
++			if (Object.keys(raw).length === 0) {
++				return;
++			}
++			const next = buildOhosKeyboardMapping(raw);
++			this._keyboardMapping = next;
++			this._keyboardLayoutInfo = ohosLayoutInfoForMapping(next);
++			this._onDidChangeKeyboardLayout.fire();
++		} catch {
++			this._ohosLayoutMapAllowed = false;
++		}
++	}
++
++	private _observeOhosKeyEvent(event: KeyboardEvent): void {
++		if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.key.length !== 1 || event.key === 'Dead') {
++			return;
++		}
++		const code = event.code;
++		if (!code) { return; }
++		const current = (this._keyboardMapping as IMacLinuxKeyboardMapping | null)?.[code]?.value;
++		if (current === event.key && Object.keys(this._ohosObservedKeys).length === 0) {
++			return;
++		}
++		this._ohosObservedKeys[code] = event.key;
++		if (this._ohosKeyFlushTimer) { clearTimeout(this._ohosKeyFlushTimer); }
++		this._ohosKeyFlushTimer = setTimeout(() => {
++			this._ohosKeyFlushTimer = undefined;
++			const next = applyOhosObservedKeys(this._keyboardMapping as IMacLinuxKeyboardMapping | null, this._ohosObservedKeys);
++			this._keyboardMapping = next;
++			this._keyboardLayoutInfo = ohosLayoutInfoForMapping(next);
++			this._onDidChangeKeyboardLayout.fire();
++		}, 30);
+ 	}
+ 
+ 	public getRawKeyboardMapping(): IKeyboardMapping | null {
+@@ -78,6 +139,58 @@ export class NativeKeyboardLayoutService extends Disposable implements INativeKe
+ 	}
+ }
+ 
++function ohosShiftValue(value: string): string {
++	return /^[a-z]$/.test(value) ? value.toUpperCase() : value;
++}
++
++function ohosUsBaseMapping(): IMacLinuxKeyboardMapping {
++	const out: IMacLinuxKeyboardMapping = {};
++	for (let i = 0; i < 26; i++) {
++		const lower = String.fromCharCode(97 + i);
++		out['Key' + String.fromCharCode(65 + i)] = { value: lower, withShift: lower.toUpperCase(), withAltGr: '', withShiftAltGr: '' };
++	}
++	const digits: Array<[string, string, string]> = [
++		['Digit1', '1', '!'], ['Digit2', '2', '@'], ['Digit3', '3', '#'], ['Digit4', '4', '$'], ['Digit5', '5', '%'],
++		['Digit6', '6', '^'], ['Digit7', '7', '&'], ['Digit8', '8', '*'], ['Digit9', '9', '('], ['Digit0', '0', ')'],
++		['Minus', '-', '_'], ['Equal', '=', '+'], ['BracketLeft', '[', '{'], ['BracketRight', ']', '}'], ['Backslash', '\\', '|'],
++		['Semicolon', ';', ':'], ['Quote', "'", '"'], ['Comma', ',', '<'], ['Period', '.', '>'], ['Slash', '/', '?'], ['Backquote', '`', '~'],
++	];
++	for (const [code, value, withShift] of digits) {
++		out[code] = { value, withShift, withAltGr: '', withShiftAltGr: '' };
++	}
++	return out;
++}
++
++export function buildOhosKeyboardMapping(raw: Record<string, string>): IMacLinuxKeyboardMapping {
++	const base = ohosUsBaseMapping();
++	const out: IMacLinuxKeyboardMapping = {};
++	for (const [code, value] of Object.entries(raw)) {
++		const usValue = base[code]?.value;
++		out[code] = {
++			value,
++			withShift: value === usValue ? base[code].withShift : ohosShiftValue(value),
++			withAltGr: '',
++			withShiftAltGr: '',
++		};
++	}
++	return out;
++}
++
++
++export function applyOhosObservedKeys(currentMapping: IMacLinuxKeyboardMapping | null, observed: { [code: string]: string }): IMacLinuxKeyboardMapping {
++	const base = (currentMapping && Object.keys(currentMapping).length > 0) ? currentMapping : ohosUsBaseMapping();
++	const next: IMacLinuxKeyboardMapping = { ...base };
++	for (const [k, v] of Object.entries(observed)) {
++		next[k] = { value: v, withShift: ohosShiftValue(v), withAltGr: '', withShiftAltGr: '' };
++	}
++	return next;
++}
++
++export function ohosLayoutInfoForMapping(mapping: IMacLinuxKeyboardMapping): IKeyboardLayoutInfo {
++	const isUs = mapping['KeyQ']?.value === 'q' && mapping['KeyA']?.value === 'a' && mapping['KeyW']?.value === 'w' && mapping['KeyZ']?.value === 'z';
++	return { model: '', group: 0, layout: isUs ? 'us' : 'ohos-keyboard-dynamic', variant: '', options: '', rules: '' };
++}
++
+ function keyboardMappingEquals(a: IKeyboardMapping | null, b: IKeyboardMapping | null): boolean {
+ 	if (OS === OperatingSystem.Windows) {
+ 		return windowsKeyboardMappingEquals(<IWindowsKeyboardMapping | null>a, <IWindowsKeyboardMapping | null>b);

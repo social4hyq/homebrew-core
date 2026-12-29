@@ -1,0 +1,100 @@
+From: social4hyq <social4hyq@163.com>
+Subject: Fix OHOS terminal IME input duplication by committing insertText directly
+
+diff --git a/src/vs/workbench/contrib/terminal/browser/xterm/xtermTerminal.ts b/src/vs/workbench/contrib/terminal/browser/xterm/xtermTerminal.ts
+index df53f345..248f0dff 100644
+--- a/src/vs/workbench/contrib/terminal/browser/xterm/xtermTerminal.ts
++++ b/src/vs/workbench/contrib/terminal/browser/xterm/xtermTerminal.ts
+@@ -51,6 +51,7 @@ import { clamp } from '../../../../../base/common/numbers.js';
+ import { LayoutSettings } from '../../../../services/layout/browser/layoutService.js';
+ import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
+ import { updateTerminalFontRendering } from './terminalFontRendering.js';
++import { isOhos } from '../../../../../base/common/platform.js';
+ 
+ const enum RenderConstants {
+ 	SmoothScrollDuration = 125
+@@ -523,6 +524,10 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
+ 			throw new Error('xterm elements not set after open');
+ 		}
+ 
++		if (isOhos) {
++			this._setupOhosTextInput();
++		}
++
+ 		const ad = this._attachedDisposables;
+ 		ad.clear();
+ 		ad.add(dom.addDisposableListener(this.raw.textarea, 'focus', () => this._setFocused(true)));
+@@ -549,6 +554,73 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
+ 		return this._attached?.container.querySelector('.xterm-screen')!;
+ 	}
+ 
++	private _setupOhosTextInput(): void {
++		interface IOhosInputCore extends IXtermCore {
++			textarea: HTMLTextAreaElement | undefined;
++			_compositionHelper: { readonly isComposing: boolean };
++			coreService: { triggerDataEvent(data: string, wasUserInput?: boolean): void };
++			_keyDown(event: KeyboardEvent): boolean | undefined;
++			_keyPress(event: KeyboardEvent): boolean;
++			_inputEvent(event: InputEvent): boolean;
++		}
++		const core = this._core as IOhosInputCore & { __ohosTextInputInstalled?: boolean };
++		if (core.__ohosTextInputInstalled) {
++			return;
++		}
++		core.__ohosTextInputInstalled = true;
++
++		// OpenHarmony's IME commits text via insertText input without composition* events (after a
++		// keyCode 229 "Process" keydown), driving CompositionHelper's async textarea diff. In screen
++		// reader optimized mode TextAreaSyncAddon also writes shell promptInputModel back into
++		// textarea.value, which makes those diffs resend stale text. Send IME insertText data directly
++		// without relying on textarea.value, and ignore the single input event that belongs to an
++		// already-consumed native keydown so keydown-based characters are not sent twice.
++		const origKeyDown = core._keyDown.bind(core);
++		const origKeyPress = core._keyPress.bind(core);
++		const origInputEvent = core._inputEvent.bind(core);
++		let suppressInput = false;
++		let suppressTimer: ReturnType<typeof setTimeout> | undefined;
++
++		core._keyDown = (event: KeyboardEvent): boolean | undefined => {
++			if (core._compositionHelper.isComposing) {
++				return origKeyDown(event);
++			}
++			if (event.keyCode === 229 || event.key === 'Process') {
++				return false;
++			}
++			const result = origKeyDown(event);
++			if (event.defaultPrevented || (event.key && event.key.length === 1 && !event.ctrlKey && !event.metaKey)) {
++				suppressInput = true;
++				clearTimeout(suppressTimer);
++				suppressTimer = setTimeout(() => { suppressInput = false; }, 50);
++			}
++			return result;
++		};
++
++		core._keyPress = (event: KeyboardEvent): boolean => {
++			if (suppressInput && !core._compositionHelper.isComposing) {
++				return false;
++			}
++			return origKeyPress(event);
++		};
++
++		core._inputEvent = (event: InputEvent): boolean => {
++			if (core._compositionHelper.isComposing) {
++				return origInputEvent(event);
++			}
++			if (suppressInput && event.inputType === 'insertText') {
++				suppressInput = false;
++				clearTimeout(suppressTimer);
++				return false;
++			}
++			if (event.data && event.inputType === 'insertText') {
++				core.coreService.triggerDataEvent(event.data, true);
++				return true;
++			}
++			return origInputEvent(event);
++		};
++	}
++
+ 	private _setFocused(isFocused: boolean) {
+ 		this._onDidChangeFocus.fire(isFocused);
+ 		this._anyTerminalFocusContextKey.set(isFocused);

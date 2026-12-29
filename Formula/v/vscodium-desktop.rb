@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -14,9 +14,8 @@ class VscodiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r12"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "223c1ba3b875c22e44111870e9a933b96b3079251c4d3ced4194da3ca32d6279"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r16"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "da225f977a9675c54c8598f4c6aa0b5dd0c1c3ad0c2c45362671503fb92949ef"
   end
 
   depends_on "bash" => :build
@@ -114,6 +113,8 @@ class VscodiumDesktop < Formula
     Patches/vscodium-desktop/ohos/0013-ohos-desktop-parity.patch
     Patches/vscodium-desktop/ohos/0014-ohos-runtime-and-dialog-parity.patch
     Patches/vscodium-desktop/ohos/0015-ohos-disable-smartshell-ghost.patch
+    Patches/vscodium-desktop/ohos/0016-ohos-toolchain-update-keyboard-parity.patch
+    Patches/vscodium-desktop/ohos/0017-ohos-terminal-ime-input.patch
   ].freeze
 
   NATIVE_ADDON_FILES = {
@@ -256,7 +257,8 @@ class VscodiumDesktop < Formula
            "--native-dir", native_dir.to_s,
            "--libcxx", cxx_shared.to_s,
            "--version", version.to_s,
-           "--version-code", version_code.to_s
+           "--version-code", version_code.to_s,
+           "--revision", revision.to_s
 
     (clt/"package.json").write JSON.generate("type" => "commonjs")
     ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s
@@ -424,6 +426,7 @@ class VscodiumDesktop < Formula
     assert_equal "VSCodium", product["nameShort"]
     assert_equal "codium", product["applicationName"]
     assert_equal version.to_s, product["version"]
+    assert_equal revision.to_i, product["ohosRevision"]
     assert_equal version.to_s, package["version"]
     refute product.key?("updateUrl")
     assert_match %r{\Ahttps://open-vsx\.org/}, product.dig("extensionsGallery", "serviceUrl")
@@ -481,6 +484,16 @@ class VscodiumDesktop < Formula
     assert_includes main_impl, "file://docs/"
     assert_includes main_impl, "/usr/bin/zsh"
     assert_includes main_impl, "_SMARTSHELL_PREDICTION_DISABLED"
+    assert_includes main_impl, "claude-homebrew-wrapper.sh"
+    assert_includes main_impl, "chatgpt.cliExecutable"
+    assert_includes main_impl, "claudeCode.claudeProcessWrapper"
+    assert_includes main_impl, "vscodium-reh-${os}-${arch}-${version}"
+    assert_includes main_impl, "Formula/v/vscodium-desktop.rb"
+    assert_includes main_impl, "brew upgrade social4hyq/core/vscodium-desktop"
+    workbench_bundle = File.binread(app_dir/"out/vs/workbench/workbench.desktop.main.js")
+    assert_includes workbench_bundle, "ohos-keyboard-dynamic"
+    assert_includes workbench_bundle, "__ohosTextInputInstalled"
+    assert_includes File.read(app_dir/"out/nls.messages.json"), "Install Update via Homebrew..."
 
     system "unzip", "-tq", hap
   end
