@@ -9,6 +9,8 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
+  revision 1
+
   livecheck do
     url :stable
     strategy :github_latest
@@ -351,6 +353,7 @@ class OrcaDesktop < Formula
     menu_js = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/window-chrome.cjs")
     assert_match "orca-shell:window-chrome", menu_js
     assert_match "orca-ohos-app-menu-button", menu_js
+    assert_match "resolveSystemProxyUrl", main_cjs
     assert_match "orca-shell:cloud-auth", menu_js
 
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
