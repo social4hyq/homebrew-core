@@ -5,6 +5,8 @@ class Orca < Formula
   sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   license "MIT"
 
+  revision 1
+
   livecheck do
     url :stable
     strategy :github_latest
@@ -170,6 +172,14 @@ class Orca < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/orca --version")
+
+    # OpenHarmony reports process.platform as "openharmony"; without the patched
+    # Linux /proc branch, ACP agents fail with "start time for pid could not be read".
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    patches = tap_root/"Patches/orca/ohos"
+    file = patches/"src_main_runtime_agent-session_ownership_agent-session-process-identity-probe.ts.patch"
+    assert_path_exists file
+    assert_match "openharmony", file.read
     assert_path_exists libexec/"orcad/orcad-server.js"
     assert_path_exists libexec/"orcad/web/web-index.html"
     assert_path_exists libexec/"orcad/out/cli/index.js"
