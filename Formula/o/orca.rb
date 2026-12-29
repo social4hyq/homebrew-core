@@ -5,7 +5,7 @@ class Orca < Formula
   sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   license "MIT"
 
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -185,6 +185,10 @@ class Orca < Formula
     # inside the app sandbox it needs --jitless on argv to start its node runtime.
     assert_includes (libexec/"orcad/orcad-server.js").read,
                     'process.platform==="openharmony"?["--jitless"]'
+    # Kimi's proxy dispatcher parses responses with WASM llhttp, unavailable under --jitless.
+    kimi_patch = patches/"src_main_kimi_kimi-acp-launch-spec.ts.patch"
+    assert_path_exists kimi_patch
+    assert_match "HTTP_PROXY", kimi_patch.read
     assert_path_exists libexec/"orcad/web/web-index.html"
     assert_path_exists libexec/"orcad/out/cli/index.js"
 
