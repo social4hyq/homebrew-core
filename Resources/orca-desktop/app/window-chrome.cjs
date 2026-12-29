@@ -12,6 +12,8 @@ const MENU_LAYER_ID = 'orca-ohos-app-menu-layer';
 const MENU_POPUP_ID = 'orca-ohos-app-menu';
 const MENU_PANEL_CLASS = 'orca-ohos-menu-panel';
 const MENU_IPC_CHANNEL = 'orca-shell:window-chrome';
+const CLOUD_IPC_CHANNEL = 'orca-shell:cloud-auth';
+const CLOUD_EVENT_CHANNEL = 'orca-shell:cloud-auth-event';
 // The system caption button group occupies about 140 CSS px on OHOS PC.
 const CONTROLS_INSET = 'calc(142px / var(--ui-zoom-factor, 1))';
 const MENU_TOGGLE_MARGIN = 36;
@@ -742,6 +744,33 @@ function mountAppMenu(doc, win, ipc) {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  try {
+    const electron = require('electron');
+    const contextBridge = electron.contextBridge;
+    const ipcRenderer = electron.ipcRenderer;
+    if (contextBridge && typeof contextBridge.exposeInMainWorld === 'function') {
+      const allowedCloudMethods = new Set([
+        'authStatus', 'connectCurrent', 'cancelSignIn', 'signInProgress',
+        'refreshAuth', 'signOutCurrent', 'selectOrg', 'getRelayStatus',
+      ]);
+      contextBridge.exposeInMainWorld('__orcaCloudAuth', {
+        call: (method, args) => allowedCloudMethods.has(method)
+          ? ipcRenderer.invoke(CLOUD_IPC_CHANNEL, method, args)
+          : Promise.reject(new Error('unsupported cloud-auth method')),
+        onEvent: (cb) => {
+          const listener = (_event, msg) => cb(msg);
+          ipcRenderer.on(CLOUD_EVENT_CHANNEL, listener);
+          return () => {
+            if (typeof ipcRenderer.removeListener === 'function') {
+              ipcRenderer.removeListener(CLOUD_EVENT_CHANNEL, listener);
+            }
+          };
+        },
+      });
+    }
+  } catch (error) {
+    console.error('ORCA_CLOUD_BRIDGE preload error: ' + String(error));
+  }
   const apply = () => ensureWindowChrome(document, window.location ? window.location.protocol : '');
   apply();
   window.addEventListener('DOMContentLoaded', apply);
@@ -763,6 +792,8 @@ module.exports = {
   MENU_POPUP_ID,
   MENU_PANEL_CLASS,
   MENU_IPC_CHANNEL,
+  CLOUD_IPC_CHANNEL,
+  CLOUD_EVENT_CHANNEL,
   CONTROLS_INSET,
   MENU_LABELS,
   baseCss,

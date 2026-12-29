@@ -256,6 +256,17 @@ test('first launch starts its own runtime, clears saved server and opens pairing
   await assert.rejects(fetch(`http://127.0.0.1:${ctx.port}/web-index.html`));
 });
 
+test('host serve args ask for a wildcard bind so LAN phone pairing is reachable', async (t) => {
+  const ctx = await setup(t);
+  const fakeLog = path.join(ctx.dir, 'fake-orca.log');
+  const run = ctx.start({ FAKE_ORCA_LOG: fakeLog });
+  await until(() => run.events.some(isLink), 'the pairing link');
+  const childStart = JSON.parse(fs.readFileSync(fakeLog, 'utf8').trim().split('\n')[0]);
+  assert.deepEqual(childStart.args, ['serve', '--port', String(ctx.port), '--json', '--bind', '0.0.0.0']);
+  run.send('quit');
+  await run.exited;
+});
+
 test('embedded mode uses a private profile, an ephemeral port and bundled CLI', async (t) => {
   const ctx = await setup(t);
   const libs = path.join(ctx.dir, 'libs');
@@ -277,6 +288,8 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   const shimDir = path.join(ctx.dir, 'userData/bin');
   assert.equal(fs.readlinkSync(path.join(shimDir, 'rg')), path.join(libs, 'rg.bin'));
   const childStart = JSON.parse(fs.readFileSync(fakeLog, 'utf8').trim().split('\n')[0]);
+  assert.deepEqual(childStart.args, ['--bind', '0.0.0.0', '--web-client-root', path.join(runtime, 'web'),
+    '--port', '0', '--json']);
   const pathDirs = childStart.path.split(':');
   assert.deepEqual(pathDirs.slice(0, 3), [libs, shimDir, pathDirs[2]]);
   assert.equal(childStart.ldLibraryPath, libs);

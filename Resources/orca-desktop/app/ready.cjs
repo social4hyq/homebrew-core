@@ -39,8 +39,8 @@ function parseReadyLine(line) {
   } catch {
     return null;
   }
-  // The runtime is bound to loopback inside the app sandbox; a link for any
-  // other host is not ours to open.
+  // The window loads over loopback even on a wildcard (LAN-reachable) bind;
+  // a link for any other host is not ours to open.
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') return null;
   const port = Number(url.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;

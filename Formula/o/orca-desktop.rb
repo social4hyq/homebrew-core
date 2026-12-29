@@ -9,7 +9,7 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -17,8 +17,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.323-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f6fb7ea191c8613d3c4362f4c0619272da3c4f3e221831f55dbdbb923c837815"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.323-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "177def4a7c7cd05c4457de080ae68a78790726b45e1b6d3d13b017e3f9b36ae1"
   end
 
   depends_on "gnu-tar" => :build
@@ -39,6 +39,8 @@ class OrcaDesktop < Formula
     Resources/_shared/web-shell/tray.cjs
     Resources/orca-desktop/app-package.json
     Resources/orca-desktop/app/attach.cjs
+    Resources/orca-desktop/app/cloud-auth-client.cjs
+    Resources/orca-desktop/app/cloud-auth.cjs
     Resources/orca-desktop/app/config.json
     Resources/orca-desktop/app/main.cjs
     Resources/orca-desktop/app/package.json
@@ -52,6 +54,7 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/ohos/PermissionGuide.ets
     Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
+    Resources/orca-desktop/tests/cloud-auth.test.cjs
     Resources/orca-desktop/tests/embedded-readiness.test.cjs
     Resources/orca-desktop/tests/fake-orca.cjs
     Resources/orca-desktop/tests/shell-flow.test.cjs
@@ -83,7 +86,10 @@ class OrcaDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     rm_r app if app.exist?
     app.mkpath
-    %w[main.cjs attach.cjs ready.cjs package.json config.json window-chrome.cjs].each do |name|
+    %w[
+      main.cjs attach.cjs ready.cjs package.json config.json window-chrome.cjs cloud-auth.cjs
+      cloud-auth-client.cjs
+    ].each do |name|
       cp res/"app"/name, app/name
     end
     inreplace app/"main.cjs", "const ORCA_RELEASE_VERSION = '';",
@@ -307,6 +313,8 @@ class OrcaDesktop < Formula
     system "node", "--check", tap_root/"Resources/orca-desktop/embedded/native-preload.cjs"
     system "node", "--check", tap_root/"Resources/orca-desktop/app/ready.cjs"
     system "node", "--check", tap_root/"Resources/orca-desktop/app/window-chrome.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/app/cloud-auth.cjs"
+    system "node", "--check", tap_root/"Resources/orca-desktop/app/cloud-auth-client.cjs"
     package_spec = JSON.parse((tap_root/"Resources/orca-desktop/app-package.json").read)
     assert_equal "libexec/orca-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
@@ -330,14 +338,21 @@ class OrcaDesktop < Formula
     assert_match "resources/resfile/resources/app/tray.cjs", listing
     assert_match "resources/resfile/resources/app/quit-confirmation.cjs", listing
     assert_match "resources/resfile/resources/app/window-chrome.cjs", listing
+    assert_match "resources/resfile/resources/app/cloud-auth.cjs", listing
+    assert_match "resources/resfile/resources/app/cloud-auth-client.cjs", listing
     main_cjs = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/main.cjs")
     assert_match "titleBarStyle: 'hidden'", main_cjs
     assert_match "window-chrome.cjs", main_cjs
     assert_match "orca-shell:window-chrome", main_cjs
+    assert_match "'--bind', '0.0.0.0'", main_cjs
+    assert_match "cloudAuth.CLOUD_IPC_CHANNEL", main_cjs
+    cloud_auth_cjs = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/cloud-auth.cjs")
+    assert_match "orca-shell:cloud-auth", cloud_auth_cjs
     assert_match "const ORCA_RELEASE_VERSION = '#{version}';", main_cjs
     menu_js = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/window-chrome.cjs")
     assert_match "orca-shell:window-chrome", menu_js
     assert_match "orca-ohos-app-menu-button", menu_js
+    assert_match "orca-shell:cloud-auth", menu_js
 
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
     assert_equal 0, placeholder.fetch("port")
@@ -380,6 +395,7 @@ class OrcaDesktop < Formula
 
     tests = tap_root/"Resources/orca-desktop/tests"
     system "node", "--test", tests/"attach.test.cjs", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
-           tests/"embedded-readiness.test.cjs", tests/"shell-flow.test.cjs", tests/"window-chrome.test.cjs"
+           tests/"cloud-auth.test.cjs", tests/"embedded-readiness.test.cjs",
+           tests/"shell-flow.test.cjs", tests/"window-chrome.test.cjs"
   end
 end
