@@ -1,0 +1,11 @@
+OHOS: Export shared HarmonyOS font mapping module from ui.
+--- a/packages/ui/package.json
++++ b/packages/ui/package.json
+@@ -16,6 +16,7 @@
+     "./ribbon-group": "./src/ribbon-group.tsx",
+     "./ribbon-group-labels": "./src/strings-ribbon-groups.ts",
+     "./font-list": "./src/font-list.ts",
++    "./ohos-font-map": "./src/ohos-font-map.ts",
+     "./measurement": "./src/measurement.ts",
+     "./use-measurement-unit": "./src/use-measurement-unit.ts",
+     "./tokens.css": "./src/tokens.css",

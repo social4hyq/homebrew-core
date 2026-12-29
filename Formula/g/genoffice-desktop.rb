@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f86be3596b670682e0618efd0be50bcffd4f8e196fb6bd722f009025dadf2cec"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a2ac97d88555643ad120311193d0b4ca1c18513eccb0d12b80e67ff3144662e2"
   end
 
   depends_on "genoffice" => :build
@@ -425,6 +425,13 @@ class GenofficeDesktop < Formula
     js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
     assert_match(/FZFangS-SC/, js_bundles)
     assert_match(/FZXiaoBS-SC/, js_bundles)
+    sheets_assets = "resources/resfile/resources/modules/sheets/renderer/assets/"
+    sheets_js = entries.select { |entry| entry.start_with?(sheets_assets) && entry.end_with?(".js") }
+    refute_empty sheets_js
+    sheets_bundles = shell_output("unzip -p #{hap} #{sheets_js.join(" ")}")
+    assert_match(/FZXiaoBS-SC/, sheets_bundles)
+    slides_main = "resources/resfile/resources/modules/slides/main/index.js"
+    assert_match(/FZXiaoBS-SC/, shell_output("unzip -p #{hap} #{slides_main}"))
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
     # code signature. It must sit in libs/arm64-v8a, not resfile (EPERM on spawn).
