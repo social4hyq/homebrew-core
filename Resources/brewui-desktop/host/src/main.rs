@@ -744,98 +744,81 @@ fn brew_environment(paths: &HostPaths, interactive: bool) -> Vec<(String, String
     envs
 }
 
-const TRUST_SETTING_KEYS: [&str; 4] = [
-    "trustedtaps",
-    "trustedformulae",
-    "trustedcasks",
-    "trustedcommands",
-];
-
-fn trust_entries_for(value: Option<&Json>, key: &str) -> Vec<String> {
+fn env_file_setting_from_text(text: &str, key: &str) -> Option<String> {
+    let prefix = format!("{key}=");
+    let mut value = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix(&prefix) {
+            let unquoted = rest.trim().trim_matches('"').trim_matches('\'').trim();
+            if !unquoted.is_empty() {
+                value = Some(unquoted.to_string());
+            }
+        }
+    }
     value
-        .and_then(|entry| entry.get(key))
-        .and_then(Json::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Json::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
-fn merged_trust_store(host: Option<&Json>, private: Option<&Json>) -> Json {
-    let mut entries: Vec<(String, Json)> = Vec::new();
-    for key in TRUST_SETTING_KEYS {
-        let mut items = trust_entries_for(private, key);
-        items.extend(trust_entries_for(host, key));
-        items.sort();
-        items.dedup();
-        entries.push((
-            key.to_string(),
-            Json::Arr(items.into_iter().map(Json::Str).collect()),
-        ));
-    }
-    if let Some(Json::Obj(private_entries)) = private {
-        for (key, value) in private_entries {
-            if !TRUST_SETTING_KEYS.contains(&key.as_str()) {
-                entries.push((key.clone(), value.clone()));
-            }
-        }
-    }
-    Json::Obj(entries)
+fn env_file_setting(path: &Path, key: &str) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| env_file_setting_from_text(&text, key))
 }
 
-fn ensure_user_trust_store_at(home: &Path, user_config_home: &Path) {
-    if user_config_home == home.join(".homebrew") {
-        return;
-    }
-    if fs::create_dir_all(user_config_home).is_err()
-        || fs::set_permissions(user_config_home, fs::Permissions::from_mode(0o700)).is_err()
-    {
-        return;
-    }
-    let trust_path = user_config_home.join("trust.json");
-    let private_json = fs::read_to_string(&trust_path)
-        .ok()
-        .and_then(|text| JsonParser::parse(&text).ok());
-    let host_json = fs::read_to_string(home.join(".homebrew/trust.json"))
-        .ok()
-        .and_then(|text| JsonParser::parse(&text).ok());
-    let merged = merged_trust_store(host_json.as_ref(), private_json.as_ref());
-    if private_json.as_ref() == Some(&merged) {
-        let _ = fs::set_permissions(&trust_path, fs::Permissions::from_mode(0o600));
-        return;
-    }
-    let temp_path = user_config_home.join(format!(".trust.json.{}.tmp", random_hex(4)));
-    let write_result = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temp_path)
-        .and_then(|mut file| file.write_all(merged.to_compact().as_bytes()));
-    match write_result {
-        Ok(()) => {
-            if fs::rename(&temp_path, &trust_path).is_ok() {
-                let _ = fs::set_permissions(&trust_path, fs::Permissions::from_mode(0o600));
-            } else {
-                let _ = fs::remove_file(&temp_path);
-            }
-        }
-        Err(_) => {
-            let _ = fs::remove_file(&temp_path);
-        }
+fn brew_xdg_config_home_from(
+    system_xdg: Option<&str>,
+    prefix_xdg: Option<&str>,
+    env_xdg: Option<&str>,
+) -> Option<String> {
+    [prefix_xdg, system_xdg, env_xdg]
+        .into_iter()
+        .flatten()
+        .find(|value| !value.trim().is_empty())
+        .map(|value| value.trim().to_string())
+}
+
+fn brew_xdg_config_home(prefix: &Path) -> Option<String> {
+    let system_xdg = env_file_setting(
+        Path::new("/etc/homebrew/brew.env"),
+        "HOMEBREW_XDG_CONFIG_HOME",
+    );
+    let prefix_xdg = env_file_setting(
+        &prefix.join("etc/homebrew/brew.env"),
+        "HOMEBREW_XDG_CONFIG_HOME",
+    );
+    brew_xdg_config_home_from(
+        system_xdg.as_deref(),
+        prefix_xdg.as_deref(),
+        env::var("HOMEBREW_XDG_CONFIG_HOME").ok().as_deref(),
+    )
+}
+
+fn brew_user_config_home_with_xdg(home: &Path, xdg: Option<&str>) -> PathBuf {
+    match xdg.filter(|value| !value.is_empty()) {
+        Some(path) => Path::new(path).join("homebrew"),
+        None => home.join(".homebrew"),
     }
 }
 
 fn apply_brew_env(command: &mut Command, paths: &HostPaths, interactive: bool) {
-    ensure_user_trust_store_at(&paths.home, &brew_user_config_home(&paths.home));
     command.current_dir(&paths.home);
     command.env_clear();
     for (key, value) in brew_environment(paths, interactive) {
         command.env(key, value);
+    }
+    apply_brew_xdg_env(command, paths);
+}
+
+fn apply_brew_xdg_env(command: &mut Command, paths: &HostPaths) {
+    if command.get_program() == paths.brew.as_os_str() {
+        command.env_remove("XDG_CONFIG_HOME");
+        match brew_xdg_config_home(&paths.prefix) {
+            Some(xdg) => command.env("HOMEBREW_XDG_CONFIG_HOME", xdg),
+            None => command.env_remove("HOMEBREW_XDG_CONFIG_HOME"),
+        };
     }
 }
 
@@ -1892,7 +1875,7 @@ fn handle_brew_env(
     method: &str,
     body: &[u8],
 ) -> Result<(), ApiError> {
-    let env_path = brew_env_path(&state.paths.home);
+    let env_path = brew_env_path(&state.paths.home, &state.paths.prefix);
     if method == "GET" {
         let content = fs::read_to_string(&env_path).unwrap_or_default();
         let reply = Json::Obj(vec![
@@ -2068,32 +2051,12 @@ fn handle_console_export(
     Ok(())
 }
 
-fn brew_user_config_home_from(
-    home: &Path,
-    xdg_config_home: Option<&str>,
-    homebrew_xdg_config_home: Option<&str>,
-) -> PathBuf {
-    if let Some(path) = xdg_config_home.filter(|value| !value.is_empty()) {
-        return Path::new(path).join("homebrew");
-    }
-    if let Some(path) = homebrew_xdg_config_home.filter(|value| !value.is_empty()) {
-        return Path::new(path).join("homebrew");
-    }
-    home.join(".homebrew")
+fn brew_user_config_home_for_brew(home: &Path, prefix: &Path) -> PathBuf {
+    brew_user_config_home_with_xdg(home, brew_xdg_config_home(prefix).as_deref())
 }
 
-fn brew_user_config_home(home: &Path) -> PathBuf {
-    let xdg_config_home = env::var("XDG_CONFIG_HOME").ok();
-    let homebrew_xdg_config_home = env::var("HOMEBREW_XDG_CONFIG_HOME").ok();
-    brew_user_config_home_from(
-        home,
-        xdg_config_home.as_deref(),
-        homebrew_xdg_config_home.as_deref(),
-    )
-}
-
-fn brew_env_path(home: &Path) -> PathBuf {
-    brew_user_config_home(home).join("brew.env")
+fn brew_env_path(home: &Path, prefix: &Path) -> PathBuf {
+    brew_user_config_home_for_brew(home, prefix).join("brew.env")
 }
 
 fn scan_desktop_formula_dir(directory: &Path, tap: &str, ids: &mut BTreeSet<String>) {
@@ -2832,20 +2795,88 @@ mod tests {
     }
 
     #[test]
-    fn brew_env_path_matches_homebrew_precedence() {
+    fn brew_user_config_home_matches_brew_env_resolution() {
         let home = Path::new("/home/test");
         assert_eq!(
-            brew_user_config_home_from(home, Some("/xdg"), Some("/homebrew-xdg")).join("brew.env"),
-            PathBuf::from("/xdg/homebrew/brew.env")
+            brew_xdg_config_home_from(Some("/system"), Some("/prefix"), Some("/env")),
+            Some("/prefix".to_string())
         );
         assert_eq!(
-            brew_user_config_home_from(home, Some(""), Some("/homebrew-xdg")).join("brew.env"),
+            brew_xdg_config_home_from(Some("/system"), Some(""), Some("/env")),
+            Some("/system".to_string())
+        );
+        assert_eq!(
+            brew_xdg_config_home_from(Some(""), Some("  "), Some("/env")),
+            Some("/env".to_string())
+        );
+        assert_eq!(brew_xdg_config_home_from(None, Some(""), None), None);
+        assert_eq!(
+            brew_user_config_home_with_xdg(home, Some("/homebrew-xdg")).join("brew.env"),
             PathBuf::from("/homebrew-xdg/homebrew/brew.env")
         );
         assert_eq!(
-            brew_user_config_home_from(home, None, Some("")).join("brew.env"),
+            brew_user_config_home_with_xdg(home, None).join("brew.env"),
             PathBuf::from("/home/test/.homebrew/brew.env")
         );
+        assert_eq!(
+            env_file_setting_from_text(
+                "# comment\nHOMEBREW_NO_AUTO_UPDATE=1\nHOMEBREW_XDG_CONFIG_HOME=\"/my/xdg\"\n",
+                "HOMEBREW_XDG_CONFIG_HOME"
+            ),
+            Some("/my/xdg".to_string())
+        );
+    }
+
+    #[test]
+    fn brew_jobs_drop_sandbox_xdg_override_but_other_tools_keep_it() {
+        let root = make_temp_dir("brewui-brew-xdg-test-").unwrap();
+        let home = root.join("home");
+        let prefix = root.join("prefix");
+        fs::create_dir_all(prefix.join("etc/homebrew")).unwrap();
+        fs::write(
+            prefix.join("etc/homebrew/brew.env"),
+            "HOMEBREW_XDG_CONFIG_HOME=/data/storage/el2/base/files/homebrew\n",
+        )
+        .unwrap();
+        let paths = HostPaths {
+            home: home.clone(),
+            brew: prefix.join("bin/brew"),
+            ohos_app: prefix.join("bin/ohos-app"),
+            prefix,
+            brew_services: PathBuf::from("/unused"),
+        };
+        assert_eq!(
+            brew_env_path(&home, &paths.prefix),
+            PathBuf::from("/data/storage/el2/base/files/homebrew/homebrew/brew.env")
+        );
+
+        let mut brew_command = Command::new(&paths.brew);
+        brew_command.env("XDG_CONFIG_HOME", "/sandbox/private/xdg");
+        apply_brew_xdg_env(&mut brew_command, &paths);
+        let lookup = |command: &Command, key: &str| -> Option<String> {
+            command
+                .get_envs()
+                .find(|(name, _)| name.to_string_lossy() == key)
+                .and_then(|(_, value)| value.map(|v| v.to_string_lossy().to_string()))
+        };
+        assert_eq!(lookup(&brew_command, "XDG_CONFIG_HOME"), None);
+        assert_eq!(
+            lookup(&brew_command, "HOMEBREW_XDG_CONFIG_HOME").as_deref(),
+            Some("/data/storage/el2/base/files/homebrew")
+        );
+        assert_eq!(
+            brew_user_config_home_for_brew(&paths.home, &paths.prefix),
+            PathBuf::from("/data/storage/el2/base/files/homebrew/homebrew")
+        );
+
+        let mut app_command = Command::new(&paths.ohos_app);
+        app_command.env("XDG_CONFIG_HOME", "/sandbox/private/xdg");
+        apply_brew_xdg_env(&mut app_command, &paths);
+        assert_eq!(
+            lookup(&app_command, "XDG_CONFIG_HOME").as_deref(),
+            Some("/sandbox/private/xdg")
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -3057,69 +3088,5 @@ mod tests {
         );
         assert!(lookup("PATH").unwrap().starts_with("/opt/harmonybrew/bin"));
         assert_eq!(lookup("HOME").as_deref(), Some("/home/test"));
-    }
-
-    #[test]
-    fn ensure_user_trust_store_merges_host_entries_privately() {
-        let root = make_temp_dir("brewui-trust-store-test-").unwrap();
-        let home = root.join("home");
-        let host_config = home.join(".homebrew");
-        fs::create_dir_all(&host_config).unwrap();
-        fs::write(
-            host_config.join("trust.json"),
-            r#"{"trustedtaps":["social4hyq/core"],"trustedformulae":["social4hyq/core/magpie"]}"#,
-        )
-        .unwrap();
-        let config_home = root.join("private/.config/homebrew");
-        fs::create_dir_all(&config_home).unwrap();
-        fs::write(
-            config_home.join("trust.json"),
-            r#"{"trustedformulae":["social4hyq/core/llvm@21"],"trustedcommands":["custom/cmd"]}"#,
-        )
-        .unwrap();
-
-        ensure_user_trust_store_at(&home, &config_home);
-
-        let trust_path = config_home.join("trust.json");
-        let text = fs::read_to_string(&trust_path).unwrap();
-        let value = JsonParser::parse(&text).unwrap();
-        let strings = |key: &str| -> Vec<String> {
-            value
-                .get(key)
-                .and_then(Json::as_array)
-                .unwrap()
-                .iter()
-                .filter_map(Json::as_str)
-                .map(str::to_string)
-                .collect()
-        };
-        assert_eq!(strings("trustedtaps"), vec!["social4hyq/core"]);
-        assert_eq!(
-            strings("trustedformulae"),
-            vec!["social4hyq/core/llvm@21", "social4hyq/core/magpie"]
-        );
-        assert_eq!(strings("trustedcommands"), vec!["custom/cmd"]);
-        assert_eq!(
-            fs::metadata(&config_home).unwrap().permissions().mode() & 0o777,
-            0o700
-        );
-        assert_eq!(
-            fs::metadata(&trust_path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-
-        ensure_user_trust_store_at(&home, &config_home);
-        assert_eq!(fs::read_to_string(&trust_path).unwrap(), text);
-
-        let shared = home.join(".homebrew");
-        ensure_user_trust_store_at(&home, &shared);
-        assert!(fs::read_to_string(shared.join("trust.json"))
-            .unwrap()
-            .contains("social4hyq/core/magpie"));
-        assert!(!fs::read_to_string(shared.join("trust.json"))
-            .unwrap()
-            .contains("custom/cmd"));
-
-        let _ = fs::remove_dir_all(root);
     }
 }
