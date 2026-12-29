@@ -5,7 +5,7 @@ class Orca < Formula
   sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   license "MIT"
 
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class Orca < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.326-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "dbdb47604671a2a3ee32a5897e2e4989026091d413e5ce07a04626048e7b43fa"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.326-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "875b0b87741e2053b85d092adba212d39161f86584ff577d356ceec348af8bf9"
   end
 
   depends_on "bun" => :build
@@ -181,14 +181,11 @@ class Orca < Formula
     assert_path_exists file
     assert_match "openharmony", file.read
     assert_path_exists libexec/"orcad/orcad-server.js"
-    # The provider supervisor strips NODE_OPTIONS from its own environment, so
-    # inside the app sandbox it needs --jitless on argv to start its node runtime.
-    assert_includes (libexec/"orcad/orcad-server.js").read,
-                    'process.platform==="openharmony"?["--jitless"]'
-    # Kimi's proxy dispatcher parses responses with WASM llhttp, unavailable under --jitless.
-    kimi_patch = patches/"src_main_kimi_kimi-acp-launch-spec.ts.patch"
-    assert_path_exists kimi_patch
-    assert_match "HTTP_PROXY", kimi_patch.read
+    # The desktop shell stages node outside the HAP bundle directory so it runs
+    # with JIT and WebAssembly; orcad must not force --jitless on itself or its children.
+    orcad = (libexec/"orcad/orcad-server.js").read
+    refute_includes orcad, "--jitless"
+    assert_includes orcad, "KIMI_CODE_NO_AUTO_UPDATE"
     assert_path_exists libexec/"orcad/web/web-index.html"
     assert_path_exists libexec/"orcad/out/cli/index.js"
 
