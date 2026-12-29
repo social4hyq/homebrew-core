@@ -1,0 +1,24 @@
+OHOS: Keep ascii-only CJK faces on runs for East Asian script spans.
+--- a/apps/docs/src/renderer/text-layout/run-faces.ts
++++ b/apps/docs/src/renderer/text-layout/run-faces.ts
+@@ -7,6 +7,7 @@
+ import type { StyleDisplay } from '@genoffice/docx-engine'
+ import type { ListNumberingStorage } from '../editor/extensions'
+ import { SYMBOL_LOCAL } from './face-chains'
++import { isEastAsianFaceName } from './face-info'
+ import {
+   cssCsFontFamily,
+   cssFontFamily,
+@@ -135,8 +136,10 @@
+   const { ascii, eastAsia: ea, declaredEa } = runSlotFaces(attrs)
+   const decls: string[] = []
+   const explicitEa = declaredEa ? wordSlotFaces(null, declaredEa).eastAsia : null
+-  if (explicitEa && !attrs.eaSlotEmpty)
+-    decls.push(`--doc-east-asian-font:${cssFontFamily(explicitEa)}`)
++  // an ascii-only CJK face (font === ascii with rawRPr) still draws its own Han
++  // runs; without a run-level var the span would inherit the page's EA chain
++  const runEa = explicitEa ?? (ea && !attrs.eaSlotEmpty && isEastAsianFaceName(ea) ? ea : null)
++  if (runEa) decls.push(`--doc-east-asian-font:${cssFontFamily(runEa)}`)
+   const family = cs
+     ? cssCsFontFamily(cs, ascii ?? undefined, ea ?? undefined)
+     : cssRunFontFamily(ascii, ea)

@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -424,6 +424,7 @@ class GenofficeDesktop < Formula
     refute_empty docs_js
     js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
     assert_match(/FZFangS-SC/, js_bundles)
+    assert_match(/FZXiaoBS-SC/, js_bundles)
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
     # code signature. It must sit in libs/arm64-v8a, not resfile (EPERM on spawn).
