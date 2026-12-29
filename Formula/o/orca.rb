@@ -5,7 +5,7 @@ class Orca < Formula
   sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   license "MIT"
 
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -181,6 +181,10 @@ class Orca < Formula
     assert_path_exists file
     assert_match "openharmony", file.read
     assert_path_exists libexec/"orcad/orcad-server.js"
+    # The provider supervisor strips NODE_OPTIONS from its own environment, so
+    # inside the app sandbox it needs --jitless on argv to start its node runtime.
+    assert_includes (libexec/"orcad/orcad-server.js").read,
+                    'process.platform==="openharmony"?["--jitless"]'
     assert_path_exists libexec/"orcad/web/web-index.html"
     assert_path_exists libexec/"orcad/out/cli/index.js"
 
