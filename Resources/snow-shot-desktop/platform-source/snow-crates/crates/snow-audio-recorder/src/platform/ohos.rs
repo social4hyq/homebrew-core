@@ -2,7 +2,7 @@ use crate::{
     AudioControlHandle, AudioFormat, AudioSourceStatus,
     backend::{AudioBackend, AudioRecorderEngine, EngineEvent},
     control::source_index,
-    device::{AudioDeviceInfo, DeviceFlow, DeviceSelector},
+    device::{AudioDeviceInfo, DeviceFlow, MicrophoneSelection},
     error::{AudioError, AudioResult},
     packet::{AudioEvent, AudioPacket, AudioPacketMetadata, AudioSourceKind},
     session::{AudioStreamConfig, SourceConfig},
@@ -226,19 +226,11 @@ impl AudioBackend for OhosAudioBackend {
             id: id.into(),
             name: name.into(),
             is_default: true,
-            is_active: true,
             flow,
         }])
     }
 
     fn create_engine(
-        &self,
-        config: AudioStreamConfig,
-    ) -> AudioResult<Box<dyn AudioRecorderEngine>> {
-        Self::create_engine_impl(config, None)
-    }
-
-    fn create_engine_with_controls(
         &self,
         config: AudioStreamConfig,
         control: &AudioControlHandle,
@@ -258,13 +250,11 @@ impl OhosAudioBackend {
         control: Option<&AudioControlHandle>,
     ) -> AudioResult<Box<dyn AudioRecorderEngine>> {
         config.validate()?;
-        if config.system.enabled && !matches!(config.system.device, DeviceSelector::DefaultRender) {
-            return Err(AudioError::InvalidConfig(
-                "OHOS system audio uses desktop playback, not a render device".into(),
-            ));
-        }
         if config.microphone.enabled
-            && !matches!(config.microphone.device, DeviceSelector::DefaultCapture)
+            && matches!(
+                &config.microphone_selection,
+                MicrophoneSelection::Preferred(id) if !id.is_empty() && id != "ohos:microphone"
+            )
         {
             return Err(AudioError::InvalidConfig(
                 "OHOS microphone device selection is unavailable".into(),

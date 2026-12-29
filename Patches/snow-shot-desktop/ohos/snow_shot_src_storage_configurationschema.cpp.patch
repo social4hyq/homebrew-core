@@ -20,8 +20,8 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
  #include <QStandardPaths>
  
  #include <algorithm>
-@@ -456,6 +460,22 @@
- }
+@@ -228,6 +232,22 @@
+ const QStringList kSkinPositions = schemaStrings(kSkinPositionsData);
  
  QString defaultOutputDirectory(QStandardPaths::StandardLocation primary) {
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
@@ -43,7 +43,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
      QString root = QStandardPaths::writableLocation(primary);
      if (root.isEmpty()) {
          root = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-@@ -537,9 +557,17 @@
+@@ -309,9 +329,17 @@
                                                    SchemaAllowedProvider::OcrPunctuation};
  constexpr SchemaString kSchemaStrings19[] = {u"blur", u"background_fill"};
  constexpr SchemaAllowedValues kSchemaAllowed19 = {kSchemaStrings19, std::size(kSchemaStrings19)};
@@ -61,7 +61,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
  constexpr SchemaString kSchemaStrings23[] = {u"Ctrl+F3"};
  constexpr SchemaString kSchemaStrings24[] = {u"all_windows", u"game_windows"};
  constexpr SchemaString kScreenshotScenarios[] = {u"normal_screenshot", u"current_monitor",
-@@ -2122,6 +2150,21 @@
+@@ -1884,6 +1912,21 @@
      replaceDefault(QStringLiteral("global_shortcuts/pin_clipboard_content"),
                     macGlobalShortcutDefault(QStringLiteral("Meta+3"), 20));
  #endif
@@ -83,17 +83,18 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
      result.removeIf([](const ConfigurationSchemaEntry& entry) {
          return !app::editionConfigurationKeyAvailable(entry.key);
      });
-@@ -2231,10 +2274,11 @@
-         key == QStringLiteral("screenshot_shortcuts/toggle_guides"), policy);
-     if (policy == shortcuts::ShortcutPolicy::Application &&
+@@ -1987,10 +2030,11 @@
+     const auto bindings = ConfigurationSchema::shortcutBindings(key, value, &valid, &changed);
+     if (!key.startsWith(u"global_shortcuts/") &&
          unmapped == ConfigurationSchema::UnmappedShortcuts::Reject &&
 -        std::ranges::any_of(bindings, shortcuts::isUnmappedPortableShortcut))
 +        std::any_of(bindings.cbegin(), bindings.cend(), shortcuts::isUnmappedPortableShortcut))
          return {};
-     if (key.startsWith(QStringLiteral("pin_to_screen_shortcuts/")) &&
--        std::ranges::any_of(bindings, PinToScreenShortcutSettings::isReservedShortcut))
-+        std::any_of(bindings.cbegin(), bindings.cend(),
-+                    PinToScreenShortcutSettings::isReservedShortcut))
+-    if (std::ranges::any_of(
+-            bindings, [&](const auto& binding) { return isReservedLocalShortcut(key, binding); }))
++    if (std::any_of(
++            bindings.cbegin(), bindings.cend(),
++            [&](const auto& binding) { return isReservedLocalShortcut(key, binding); }))
          return {};
      return {shortcuts::shortcutBindingsToJson(bindings), valid, changed};
  }

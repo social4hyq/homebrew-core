@@ -2,16 +2,20 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 
 --- a/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
 +++ b/snow_shot/src/presentation/imageediting/imageeditingexportcontroller.cpp
-@@ -7,12 +7,22 @@
+@@ -5,6 +5,9 @@
+ #include "snow_shot/presentation/screenshotairdropservice.h"
+ #include "snow_shot/presentation/screenshotclouduploadservice.h"
  #include "snow_shot/presentation/screenshotmanualsave.h"
- #include "snow_shot/presentation/screenshotprintservice.h"
- #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
 +#ifdef Q_OS_HARMONY
 +#include "snow_shot/platform/ohos/userfileexportqueue.h"
 +#endif
- #include <QApplication>
+ #include "snow_shot/presentation/screenshotopenwith.h"
+ #include "snow_shot/presentation/screenshotprintservice.h"
+ #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
+@@ -12,9 +15,16 @@
  #include <QAbstractButton>
  #include <QClipboard>
+ #include <QCursor>
 +#include <QDir>
 +#include <QFile>
  #include <QFileDialog>
@@ -25,7 +29,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
  #include <utility>
  
  namespace snow_shot::presentation {
-@@ -33,6 +43,10 @@
+@@ -35,6 +45,10 @@
      QPointer<QWidget> owner;
      std::unique_ptr<ScreenshotPrintInteractionGuard> interaction;
      bool destinationChosen = false;
@@ -36,7 +40,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
  };
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
-@@ -53,6 +67,24 @@
+@@ -55,6 +69,24 @@
                                                        timestamp)};
  }
  #endif
@@ -61,18 +65,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
  } // namespace
  
  struct ImageEditingExportController::Impl {
-@@ -84,6 +116,10 @@
-         return request;
-     }
- 
-+    Impl(ImageEditingExportController& controller, ScreenshotPrintService* printService,
-+         ScreenshotAirDropService* airDropService, Pin action)
-+        : q(controller), printing(printService), airDrop(airDropService), pin(std::move(action)) {}
-+
-     void finish(QPointer<Request> request, bool success, ImageEditingError error = {}) {
-         if (!current(request))
-             return;
-@@ -149,10 +185,33 @@
+@@ -152,10 +184,33 @@
              startFailed(request);
      }
      void submit(QPointer<Request> request, ScreenshotExportCoordinator::Work work,
@@ -108,7 +101,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
                  if (!request || active != request)
                      return;
                  if (result.succeeded() && operation == Operation::Save)
-@@ -163,6 +222,134 @@
+@@ -166,6 +221,134 @@
          if (!request->job.isValid())
              startFailed(request);
      }
@@ -243,12 +236,13 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
      void confirmOverwrite(QPointer<Request> request, const QStringList& paths,
                            std::function<void()> write) {
          QStringList existing;
-@@ -210,17 +397,36 @@
+@@ -213,17 +396,38 @@
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
      void saveRecognition(QPointer<Request> request, Operation operation,
 -                         ScreenshotRecognitionFileSnapshot snapshot, QWidget* owner) {
-+                         ScreenshotRecognitionFileSnapshot snapshot, [[maybe_unused]] QWidget* owner) {
++                         ScreenshotRecognitionFileSnapshot snapshot,
++                         [[maybe_unused]] QWidget* owner) {
          const auto output = destination(operation);
          const auto kind = snapshot.kind;
          const auto write = [this, request, operation, output,
@@ -276,13 +270,14 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
 -            auto submitSnapshot = [this, request, snapshot, output, path, operation] {
 +            auto submitSnapshot = [this, request, snapshot, output, path, operation
 +#ifdef Q_OS_HARMONY
-+                                   , userFileUri, paths
++                                   ,
++                                   userFileUri, paths
 +#endif
 +            ] {
                  if (!request || active != request)
                      return;
                  submit(
-@@ -246,9 +452,18 @@
+@@ -249,9 +453,18 @@
                                               : ScreenshotExportFailureStage::File,
                                           result.error);
                      },
@@ -303,7 +298,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
                  confirmOverwrite(request, paths, std::move(submitSnapshot));
              else
                  submitSnapshot();
-@@ -257,6 +472,43 @@
+@@ -260,6 +473,43 @@
              write({});
              return;
          }
@@ -347,7 +342,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
          auto* dialog = new QFileDialog(owner, ImageEditingWindow::tr("Save as file"));
          request->dialog = dialog;
          dialog->setObjectName(QStringLiteral("imageEditingRecognitionSaveDialog"));
-@@ -294,6 +546,7 @@
+@@ -297,6 +547,7 @@
                  finish(request, false);
          });
          dialog->show();
@@ -355,7 +350,7 @@ OHOS: adapt snow_shot/src/presentation/imageediting/imageeditingexportcontroller
      }
  #endif
      void image(QPointer<Request> request, Operation operation, ScreenshotExportSource source,
-@@ -505,6 +758,18 @@
+@@ -529,6 +780,18 @@
      [[maybe_unused]] const auto completion = std::move(request->completion);
      request->job.cancel();
      request->save.cancel();
