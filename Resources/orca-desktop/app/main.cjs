@@ -442,11 +442,16 @@ app.whenReady().then(() => {
   }
 
   shellWindow = new BrowserWindow({
+    title: 'Orca',
+    titleBarStyle: 'hidden',
     backgroundColor: '#0f1115',
     width: 1280,
     height: 800,
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      preload: path.join(__dirname, 'window-chrome.cjs'),
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+    },
   });
   // Links the workbench opens in a new window: loopback stays in the shell,
   // external URLs go to the system browser (the shell has no second window).

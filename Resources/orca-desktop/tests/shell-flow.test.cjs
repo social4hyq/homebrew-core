@@ -92,6 +92,16 @@ async function until(check, what) {
 const isLink = (event) => event.type === 'load' && event.url.includes('#pairing=');
 const loads = (run) => run.events.filter((event) => event.type === 'load').map((event) => event.url);
 
+test('shell window hides native title bar and loads the window chrome preload', async (t) => {
+  const ctx = await setup(t);
+  const run = ctx.start();
+  const win = await until(() => run.events.find((event) => event.type === 'window'), 'the window');
+  assert.equal(win.title, 'Orca');
+  assert.equal(win.titleBarStyle, 'hidden');
+  assert.equal(path.basename(win.preload || ''), 'window-chrome.cjs');
+  assert.ok(fs.existsSync(win.preload));
+});
+
 test('switching from a terminal runtime to the shell\'s own drops the saved server too', async (t) => {
   const ctx = await setup(t);
   ctx.setState({ lastPairedRuntimeId: 'runtime-terminal-1', lastTriedRuntimeId: null, pairedHostId: 'installation:terminal-host' });
