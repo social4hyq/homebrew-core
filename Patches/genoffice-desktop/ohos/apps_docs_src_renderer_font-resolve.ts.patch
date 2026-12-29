@@ -1,4 +1,4 @@
-OHOS: Use mapped HarmonyOS face metrics for mapped CJK faces.
+OHOS: Use mapped HarmonyOS face metrics for mapped or user-substituted CJK faces.
 --- a/apps/docs/src/renderer/font-resolve.ts
 +++ b/apps/docs/src/renderer/font-resolve.ts
 @@ -6,6 +6,7 @@
@@ -9,15 +9,19 @@ OHOS: Use mapped HarmonyOS face metrics for mapped CJK faces.
    resolveFace,
    storeContext,
    type FaceHints,
-@@ -15,6 +16,7 @@
+@@ -15,6 +16,11 @@
    type WordFacesData,
  } from '@genoffice/font-metrics/resolve'
  import wordFaces from '@genoffice/font-metrics/word-faces.json'
-+import { isOhosPlatform, ohosFontRuleFor } from '@genoffice/ui/ohos-font-map'
++import {
++  isOhosPlatform,
++  ohosFontRuleFor,
++  ohosUserFontMappingFor,
++} from '@genoffice/ui/ohos-font-map'
  
  const EA_CODE_PAGES = 0x3e0000 // ulCodePageRange1 bits 17-21
  
-@@ -34,7 +36,7 @@
+@@ -34,7 +40,7 @@
    return /^win/i.test(platform)
  }
  
@@ -26,7 +30,7 @@ OHOS: Use mapped HarmonyOS face metrics for mapped CJK faces.
    const u = m.unitsPerEm
    const eastAsian = ((m.codePageRange1 ?? 0) & EA_CODE_PAGES) !== 0
    const hheaTotal = (m.hheaAscender - m.hheaDescender + m.hheaLineGap) / u
-@@ -52,7 +54,7 @@
+@@ -52,7 +58,7 @@
        : 0
    const useWin = winTotal > hheaTotal
    return {
@@ -35,7 +39,7 @@ OHOS: Use mapped HarmonyOS face metrics for mapped CJK faces.
      source: 'installed',
      hheaTotal: useWin ? winTotal : hheaTotal,
      ascent: (useWin ? m.winAscent! : m.hheaAscender) / u,
-@@ -97,9 +99,9 @@
+@@ -97,9 +103,9 @@
      if (!key || installed.has(key)) continue
      let p = inflight.get(key)
      if (!p) {
@@ -47,7 +51,7 @@ OHOS: Use mapped HarmonyOS face metrics for mapped CJK faces.
            () => installed.set(key, UNKNOWN),
          )
          .then(() => {
-@@ -113,6 +115,23 @@
+@@ -113,6 +119,30 @@
    return Promise.all(waits).then(() => undefined)
  }
  
@@ -56,6 +60,13 @@ OHOS: Use mapped HarmonyOS face metrics for mapped CJK faces.
 +  ipc: (family: string) => Promise<FaceVerticalMetrics | null>,
 +  key: string,
 +): Promise<StoredFace | null> {
++  if (isOhosPlatform()) {
++    const userPick = ohosUserFontMappingFor(key)
++    if (userPick) {
++      const m = await ipc(userPick)
++      if (m) return fromVertical(key, m, userPick)
++    }
++  }
 +  const direct = await ipc(key)
 +  if (direct) return fromVertical(key, direct)
 +  if (!isOhosPlatform()) return null
@@ -71,7 +82,7 @@ OHOS: Use mapped HarmonyOS face metrics for mapped CJK faces.
  /** drops the answers whose chain touched the family (null answers keep no path) */
  function invalidate(key: string): void {
    for (const [name, face] of resolved) {
-@@ -177,6 +196,25 @@
+@@ -177,6 +207,25 @@
    const key = faceKey(name)
    const cached = resolved.get(key)
    if (cached !== undefined) return cached

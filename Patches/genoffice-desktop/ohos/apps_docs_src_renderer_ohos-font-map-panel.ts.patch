@@ -1,0 +1,575 @@
+OHOS: Add editable HarmonyOS font mapping panel backed by main-process font index.
+--- a/apps/docs/src/main/docs-main.ts
++++ b/apps/docs/src/main/docs-main.ts
+@@ -91,6 +91,7 @@
+   configureMetricsCache,
+   familyAliases,
+   familyVerticalMetrics,
++  installedFamilies,
+ } from '@genoffice/font-metrics'
+ import { createI18n, getUiLang, normalizeLang, setUiLang } from '@genoffice/i18n'
+ import { ProjectStore } from '@genoffice/project-store'
+@@ -8896,6 +8897,9 @@
+     return out
+   })
+ 
++  // Installed family spellings straight from the main-process font index (no Local Font Access prompt).
++  ipcMain.handle('docs:installed-font-families', () => installedFamilies())
++
+   ipcMain.handle('docs:open', async (event) => {
+     const result = await openDialog(event, {
+       title: tm('dlgOpenDoc'),
+--- a/apps/docs/src/preload/index.ts
++++ b/apps/docs/src/preload/index.ts
+@@ -237,6 +237,7 @@
+     ipcRenderer.invoke('docs:merge-output', request),
+   fontMetrics: (family: string) => ipcRenderer.invoke('docs:font-metrics', family),
+   fontAliases: (names: readonly string[]) => ipcRenderer.invoke('docs:font-aliases', names),
++  installedFontFamilies: () => ipcRenderer.invoke('docs:installed-font-families'),
+   print: (scale?: number, job?: PrintJobOptions, paper?: PrintPaper) =>
+     ipcRenderer.invoke('docs:print', scale, job, paper),
+   listPrinters: () => ipcRenderer.invoke('docs:printers'),
+--- a/apps/docs/src/renderer/components/BordersShadingDialog.tsx
++++ b/apps/docs/src/renderer/components/BordersShadingDialog.tsx
+@@ -14,10 +14,18 @@
+ import { paraBorderCss, paraBorderDropShadow } from '../editor/para-border-css'
+ import { SHADING_HATCHES, shadingHatchCss } from '../editor/shading-hatch'
+ import { parseRunBorderAttr } from '../editor/run-border'
++import {
++  isOhosPlatform,
++  ohosBuiltInFontTarget,
++  OHOS_FONT_MAP_RULES,
++  ohosFontRuleFor,
++} from '@genoffice/ui/ohos-font-map'
+ import type { FontSubstitution } from '../font-check'
++import { fontSubstituteOf } from '../font-substitutes'
+ import { fontFamiliesFor, systemFamiliesBesidesCandidates } from '../font-list'
+ import { useI18n, type StringKey } from '../i18n/locale'
+ import { useSystemFontFamilies } from '../system-fonts'
++import { isFontAvailable } from '../text-layout/font-rules'
+ import { ColorDropdown } from './ColorDropdown'
+ import { useModalKeys } from './modal-keys'
+ import { NumberSpin } from '@genoffice/ui'
+@@ -736,19 +744,29 @@
+ }
+ 
+ /** Word's Format > Font Substitution: the document's fonts this computer lacks, and what stands in */
+-export function FontSubstitutionDialog({
+-  fonts,
+-  onSubstitute,
+-  onConvert,
+-  onClose,
+-}: {
++interface FontSubstitutionDialogProps {
+   fonts: FontSubstitution[]
+   /** resolves false when the picked font cannot stand in; null hands the choice back to the app */
+   onSubstitute: (name: string, substitute: string | null) => Promise<boolean>
+   /** Convert Permanently: missing font -> the font the document names from now on */
+   onConvert: (fonts: Record<string, string>) => void
+   onClose: () => void
+-}) {
++}
++
++export function FontSubstitutionDialog(props: FontSubstitutionDialogProps) {
++  return isOhosPlatform() ? (
++    <OhosFontMappingDialog {...props} />
++  ) : (
++    <WordFontSubstitutionDialog {...props} />
++  )
++}
++
++function WordFontSubstitutionDialog({
++  fonts,
++  onSubstitute,
++  onConvert,
++  onClose,
++}: FontSubstitutionDialogProps) {
+   const { t, lang } = useI18n()
+   const keys = useModalKeys(onClose)
+   const { families: systemFamilies, load: loadSystemFonts } = useSystemFontFamilies()
+@@ -825,6 +843,159 @@
+         </div>
+         <div className="modal-actions">
+           <button
++            type="button"
++            name="convert"
++            disabled={Object.keys(convertible).length === 0}
++            onClick={() => {
++              onClose()
++              onConvert(convertible)
++            }}
++          >
++            {t('ribbonFontSubConvert')}
++          </button>
++          <div className="tco-actions-right">
++            <button type="button" className="primary" onClick={onClose}>
++              {t('ribbonClose')}
++            </button>
++          </div>
++        </div>
++      </div>
++    </div>
++  )
++}
++
++/** OHOS font mapping panel: built-in HarmonyOS mappings plus user overrides, targets from the main font index. */
++function OhosFontMappingDialog({
++  fonts,
++  onSubstitute,
++  onConvert,
++  onClose,
++}: FontSubstitutionDialogProps) {
++  const { t } = useI18n()
++  const keys = useModalKeys(onClose)
++  const [query, setQuery] = useState('')
++  const [installed, setInstalled] = useState<readonly string[] | null>(null)
++  const { families: fallbackFamilies, load: loadFallback } = useSystemFontFamilies()
++  const [picks, setPicks] = useState<Record<string, string>>({})
++
++  useEffect(() => {
++    let alive = true
++    if (typeof window.desktop.installedFontFamilies === 'function') {
++      window.desktop.installedFontFamilies().then(
++        (list) => {
++          if (alive && list?.length) setInstalled(list)
++        },
++        () => loadFallback(),
++      )
++    } else loadFallback()
++    return () => {
++      alive = false
++    }
++  }, [loadFallback])
++
++  const rows = (() => {
++    const seen = new Set<string>()
++    const out: Array<{ name: string; defaultTarget: string | null }> = []
++    const add = (name: string) => {
++      const key = name.toLowerCase()
++      if (seen.has(key)) return
++      seen.add(key)
++      out.push({
++        name,
++        defaultTarget: ohosBuiltInFontTarget(name, isFontAvailable)?.family ?? null,
++      })
++    }
++    for (const rule of OHOS_FONT_MAP_RULES) for (const name of rule.names) add(name)
++    for (const f of fonts) add(f.name)
++    return out
++  })()
++
++  const pickOf = (name: string) => (name in picks ? picks[name]! : fontSubstituteOf(name) || '')
++  const needle = query.trim().toLowerCase()
++  const filtered = needle
++    ? rows.filter(
++        (r) =>
++          r.name.toLowerCase().includes(needle) ||
++          (r.defaultTarget ?? '').toLowerCase().includes(needle) ||
++          pickOf(r.name).toLowerCase().includes(needle),
++      )
++    : rows
++  const families = installed ?? fallbackFamilies
++  const convertible: Record<string, string> = {}
++  for (const r of rows) {
++    const pick = pickOf(r.name)
++    if (pick) convertible[r.name] = pick
++  }
++
++  return (
++    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
++      <div
++        className="modal gs-form tco-dialog doc-dialog font-substitution-dialog dlg pg-dlg"
++        style={{ width: 'min(680px, calc(100vw - 48px))' }}
++      >
++        <h2>{t('ribbonFontSubTitle')}</h2>
++        <div className="dlg-body">
++          <p className="font-substitution-none">{t('ribbonFontMapNote')}</p>
++          <div style={{ marginBottom: 8 }}>
++            <input
++              type="text"
++              value={query}
++              placeholder={t('ribbonFontMapFilter')}
++              aria-label={t('ribbonFontMapFilter')}
++              onChange={(e) => setQuery(e.target.value)}
++              style={{ width: '100%' }}
++            />
++          </div>
++          <div className="recipients-table" style={{ maxHeight: '58vh', overflowY: 'auto' }}>
++            <table>
++              <thead>
++                <tr>
++                  <th>{t('ribbonFontMapDeclared')}</th>
++                  <th>{t('ribbonFontSubSubstitute')}</th>
++                </tr>
++              </thead>
++              <tbody>
++                {filtered.map((row) => {
++                  const pick = pickOf(row.name)
++                  const auto = row.defaultTarget
++                  const ruleCands = ohosFontRuleFor(row.name)?.families ?? []
++                  const opts = [...new Set([...ruleCands, ...families])]
++                  return (
++                    <tr key={row.name} data-font={row.name}>
++                      <td>{row.name}</td>
++                      <td>
++                        <select
++                          value={pick}
++                          aria-label={`${t('ribbonFontSubSubstitute')}: ${row.name}`}
++                          onChange={(e) => {
++                            const value = e.target.value
++                            void onSubstitute(row.name, value || null).then((ok) => {
++                              if (ok) setPicks((prev) => ({ ...prev, [row.name]: value }))
++                            })
++                          }}
++                        >
++                          <option value="">
++                            {auto
++                              ? `${t('ribbonFontSubDefault')} (${auto})`
++                              : t('ribbonFontSubDefault')}
++                          </option>
++                          {pick && !opts.includes(pick) && <option value={pick}>{pick}</option>}
++                          {opts.map((family) => (
++                            <option key={family} value={family}>
++                              {family}
++                            </option>
++                          ))}
++                        </select>
++                      </td>
++                    </tr>
++                  )
++                })}
++              </tbody>
++            </table>
++          </div>
++        </div>
++        <div className="modal-actions">
++          <button
+             type="button"
+             name="convert"
+             disabled={Object.keys(convertible).length === 0}
+--- a/apps/docs/src/renderer/font-substitutes.ts
++++ b/apps/docs/src/renderer/font-substitutes.ts
+@@ -1,3 +1,4 @@
++import { setOhosUserFontMappingLookup } from '@genoffice/ui/ohos-font-map'
+ import { noteEmbeddedFontsChanged } from './line-metrics'
+ import { announceFontChange } from './system-fonts'
+ 
+@@ -122,6 +123,8 @@
+   return chosen.get(keyOf(name))?.substitute ?? null
+ }
+ 
++setOhosUserFontMappingLookup((name) => fontSubstituteOf(name))
++
+ /**
+  * Makes `substitute` stand in for the missing font `name`, or with null hands
+  * the choice back to the app. Resolves false when the stand-in cannot be loaded.
+--- a/apps/docs/src/renderer/i18n/ribbon/ar.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/ar.ts
+@@ -1650,6 +1650,10 @@
+   ribbonFontSubDefault: 'الخط الافتراضي',
+   ribbonFontSubConvert: 'تحويل بشكل دائم',
+   ribbonFontSubNone: 'لا حاجة إلى استبدال الخطوط. كل الخطوط المستخدمة في هذا المستند متوفرة.',
++  ribbonFontMapDeclared: 'الخط المحدد في المستند',
++  ribbonFontMapFilter: 'تصفية الخطوط…',
++  ribbonFontMapNote:
++    'تؤثر التعيينات الافتراضية في العرض والقياسات على هذا الجهاز فقط، وتحتفظ الملفات المحفوظة بأسماء الخطوط الأصلية. يؤدي الاختيار اليدوي إلى تجاوز الإعداد الافتراضي وحفظه على هذا الجهاز.',
+   ribbonBsPageBorder: 'حد الصفحة',
+   ribbonBsHorizontalLine: 'خط أفقي…',
+   ribbonBsFill: 'تعبئة',
+--- a/apps/docs/src/renderer/i18n/ribbon/cs.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/cs.ts
+@@ -1656,6 +1656,10 @@
+   ribbonFontSubConvert: 'Převést trvale',
+   ribbonFontSubNone:
+     'Není nutné nahrazovat žádná písma. Všechna písma použitá v dokumentu jsou k dispozici.',
++  ribbonFontMapDeclared: 'Deklarované písmo',
++  ribbonFontMapFilter: 'Filtrovat písma…',
++  ribbonFontMapNote:
++    'Výchozí mapování mění pouze zobrazení v tomto počítači a v uložených souborech ponechává původní názvy písem. Ruční výběr přepíše výchozí hodnotu a uloží se na tomto počítači.',
+   ribbonBsPageBorder: 'Ohraničení stránky',
+   ribbonBsHorizontalLine: 'Vodorovná čára…',
+   ribbonBsFill: 'Výplň',
+--- a/apps/docs/src/renderer/i18n/ribbon/de.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/de.ts
+@@ -1676,6 +1676,10 @@
+   ribbonFontSubConvert: 'Dauerhaft konvertieren',
+   ribbonFontSubNone:
+     'Es ist keine Schriftartersetzung nötig. Alle Schriftarten dieses Dokuments sind verfügbar.',
++  ribbonFontMapDeclared: 'Dokumentschriftart',
++  ribbonFontMapFilter: 'Schriften filtern…',
++  ribbonFontMapNote:
++    'Standardzuordnungen ändern nur die Anzeige auf diesem Computer und behalten die Schriftnamen in gespeicherten Dateien. Eine Auswahl ersetzt den Standard hier und wird gespeichert.',
+   ribbonBsPageBorder: 'Seitenrand',
+   ribbonBsHorizontalLine: 'Horizontale Linie…',
+   ribbonBsFill: 'Füllung',
+--- a/apps/docs/src/renderer/i18n/ribbon/en.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/en.ts
+@@ -1656,6 +1656,10 @@
+   ribbonFontSubConvert: 'Convert Permanently',
+   ribbonFontSubNone:
+     'No font substitution is necessary. All fonts used in this document are available.',
++  ribbonFontMapDeclared: 'Declared font',
++  ribbonFontMapFilter: 'Filter font names…',
++  ribbonFontMapNote:
++    'Default mappings only change rendering and metrics on this computer and keep font names in saved files. Picking a font overrides the default here and is remembered.',
+   ribbonBsPageBorder: 'Page Border',
+   ribbonBsHorizontalLine: 'Horizontal Line…',
+   ribbonBsFill: 'Fill',
+--- a/apps/docs/src/renderer/i18n/ribbon/es.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/es.ts
+@@ -1678,6 +1678,10 @@
+   ribbonFontSubConvert: 'Convertir permanentemente',
+   ribbonFontSubNone:
+     'No es necesario sustituir fuentes. Todas las fuentes de este documento están disponibles.',
++  ribbonFontMapDeclared: 'Fuente declarada',
++  ribbonFontMapFilter: 'Filtrar fuentes…',
++  ribbonFontMapNote:
++    'Las asignaciones predeterminadas solo cambian la vista en este equipo y conservan los nombres en el archivo. Elegir una fuente anula el valor predeterminado y se guarda en este equipo.',
+   ribbonBsPageBorder: 'Borde de página',
+   ribbonBsHorizontalLine: 'Línea horizontal…',
+   ribbonBsFill: 'Relleno',
+--- a/apps/docs/src/renderer/i18n/ribbon/fr.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/fr.ts
+@@ -1678,6 +1678,10 @@
+   ribbonFontSubConvert: 'Convertir définitivement',
+   ribbonFontSubNone:
+     'Aucune substitution de police n’est nécessaire. Toutes les polices de ce document sont disponibles.',
++  ribbonFontMapDeclared: 'Police déclarée',
++  ribbonFontMapFilter: 'Filtrer les polices…',
++  ribbonFontMapNote:
++    'Les correspondances par défaut ne modifient que l’affichage sur cet ordinateur et conservent les noms de police dans le fichier. Votre choix remplace la valeur par défaut et est mémorisé.',
+   ribbonBsPageBorder: 'Bordure de page',
+   ribbonBsHorizontalLine: 'Ligne horizontale…',
+   ribbonBsFill: 'Remplissage',
+--- a/apps/docs/src/renderer/i18n/ribbon/he.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/he.ts
+@@ -1639,6 +1639,10 @@
+   ribbonFontSubDefault: 'גופן ברירת מחדל',
+   ribbonFontSubConvert: 'המר לצמיתות',
+   ribbonFontSubNone: 'אין צורך בהחלפת גופנים. כל הגופנים במסמך זה זמינים.',
++  ribbonFontMapDeclared: 'גופן שהוגדר',
++  ribbonFontMapFilter: 'סינון גופנים…',
++  ribbonFontMapNote:
++    'מיפויים ברירת מחדל משנים רק את התצוגה במחשב זה ושומרים על שמות הגופנים בקובץ השמור. בחירה ידנית מחליפה את ברירת המחדל ונשמרת במחשב.',
+   ribbonBsPageBorder: 'גבול עמוד',
+   ribbonBsHorizontalLine: 'קו אופקי…',
+   ribbonBsFill: 'מילוי',
+--- a/apps/docs/src/renderer/i18n/ribbon/hi.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/hi.ts
+@@ -1663,6 +1663,10 @@
+   ribbonFontSubConvert: 'स्थायी रूप से कनवर्ट करें',
+   ribbonFontSubNone:
+     'फ़ॉन्ट प्रतिस्थापन की आवश्यकता नहीं है। इस दस्तावेज़ के सभी फ़ॉन्ट उपलब्ध हैं।',
++  ribbonFontMapDeclared: 'घोषित फ़ॉन्ट',
++  ribbonFontMapFilter: 'फ़ॉन्ट फ़िल्टर करें…',
++  ribbonFontMapNote:
++    'डिफ़ॉल्ट मैपिंग केवल इस कंप्यूटर पर प्रदर्शन बदलती हैं और सहेजी गई फ़ाइलों में फ़ॉन्ट नाम सुरक्षित रखती हैं। मैन्युअल चयन डिफ़ॉल्ट को बदलकर इस कंप्यूटर पर याद रखा जाता है।',
+   ribbonBsPageBorder: 'पृष्ठ बॉर्डर',
+   ribbonBsHorizontalLine: 'क्षैतिज रेखा…',
+   ribbonBsFill: 'भरण',
+--- a/apps/docs/src/renderer/i18n/ribbon/hu.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/hu.ts
+@@ -1673,6 +1673,10 @@
+   ribbonFontSubConvert: 'Végleges átalakítás',
+   ribbonFontSubNone:
+     'Nincs szükség betűtípus-helyettesítésre. A dokumentumban használt összes betűtípus elérhető.',
++  ribbonFontMapDeclared: 'Dokumentumban megadott betűtípus',
++  ribbonFontMapFilter: 'Betűtípusok szűrése…',
++  ribbonFontMapNote:
++    'Az alapértelmezett hozzárendelések csak ezen a számítógépen változtatják meg a megjelenítést, a fájlban megtartják az eredeti betűtípusneveket. A kézi választás felülírja az alapértelmezést és megjegyzi.',
+   ribbonBsPageBorder: 'Oldalszegély',
+   ribbonBsHorizontalLine: 'Vízszintes vonal…',
+   ribbonBsFill: 'Kitöltés',
+--- a/apps/docs/src/renderer/i18n/ribbon/id.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/id.ts
+@@ -1662,6 +1662,10 @@
+   ribbonFontSubConvert: 'Konversi Permanen',
+   ribbonFontSubNone:
+     'Tidak perlu substitusi font. Semua font yang digunakan dalam dokumen ini tersedia.',
++  ribbonFontMapDeclared: 'Font deklarasi',
++  ribbonFontMapFilter: 'Filter nama font…',
++  ribbonFontMapNote:
++    'Pemetaan default hanya mengubah tampilan di komputer ini dan mempertahankan nama font di file tersimpan. Pilihan manual menggantikan default dan diingat di komputer ini.',
+   ribbonBsPageBorder: 'Batas Halaman',
+   ribbonBsHorizontalLine: 'Garis Horizontal…',
+   ribbonBsFill: 'Isian',
+--- a/apps/docs/src/renderer/i18n/ribbon/it.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/it.ts
+@@ -1677,6 +1677,10 @@
+   ribbonFontSubConvert: 'Converti in modo permanente',
+   ribbonFontSubNone:
+     'Non è necessaria alcuna sostituzione. Tutti i tipi di carattere del documento sono disponibili.',
++  ribbonFontMapDeclared: 'Font dichiarato',
++  ribbonFontMapFilter: 'Filtra font…',
++  ribbonFontMapNote:
++    'Le mappature predefinite modificano solo la visualizzazione su questo computer e mantengono i nomi dei font nei file salvati. La scelta manuale sostituisce il valore predefinito su questo computer.',
+   ribbonBsPageBorder: 'Bordo pagina',
+   ribbonBsHorizontalLine: 'Linea orizzontale…',
+   ribbonBsFill: 'Riempimento',
+--- a/apps/docs/src/renderer/i18n/ribbon/ja.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/ja.ts
+@@ -1674,6 +1674,10 @@
+   ribbonFontSubConvert: '完全に変換',
+   ribbonFontSubNone:
+     'フォントの置換は必要ありません。この文書で使われているフォントはすべて使用できます。',
++  ribbonFontMapDeclared: '元のフォント（文書指定）',
++  ribbonFontMapFilter: 'フォント名で絞り込み…',
++  ribbonFontMapNote:
++    '既定の対応は本機の表示とメトリクスのみを変え、保存時のフォント名は保持します。選択したフォントは既定値を上書きして記録されます。',
+   ribbonBsPageBorder: 'ページ罫線',
+   ribbonBsHorizontalLine: '水平線…',
+   ribbonBsFill: '塗りつぶし',
+--- a/apps/docs/src/renderer/i18n/ribbon/ko.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/ko.ts
+@@ -1671,6 +1671,10 @@
+   ribbonFontSubConvert: '영구적으로 변환',
+   ribbonFontSubNone:
+     '글꼴을 대체할 필요가 없습니다. 이 문서에 사용된 글꼴을 모두 사용할 수 있습니다.',
++  ribbonFontMapDeclared: '원본 글꼴(문서 지정)',
++  ribbonFontMapFilter: '글꼴 이름 필터링…',
++  ribbonFontMapNote:
++    '기본 매핑은 이 컴퓨터의 표시와 메트릭만 바꾸며 저장 시 글꼴 이름은 유지합니다. 선택한 글꼴은 기본값을 덮어쓰고 이 컴퓨터에 저장됩니다.',
+   ribbonBsPageBorder: '페이지 테두리',
+   ribbonBsHorizontalLine: '가로줄…',
+   ribbonBsFill: '채우기',
+--- a/apps/docs/src/renderer/i18n/ribbon/ms.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/ms.ts
+@@ -1665,6 +1665,10 @@
+   ribbonFontSubConvert: 'Tukar Secara Kekal',
+   ribbonFontSubNone:
+     'Tiada penggantian fon diperlukan. Semua fon yang digunakan dalam dokumen ini tersedia.',
++  ribbonFontMapDeclared: 'Fon diisytiharkan',
++  ribbonFontMapFilter: 'Tapis nama fon…',
++  ribbonFontMapNote:
++    'Pemetaan lalai hanya mengubah paparan pada komputer ini dan mengekalkan nama fon dalam fail disimpan. Pilihan manual menggantikan lalai dan diingati pada komputer ini.',
+   ribbonBsPageBorder: 'Sempadan Halaman',
+   ribbonBsHorizontalLine: 'Garis Mendatar…',
+   ribbonBsFill: 'Isian',
+--- a/apps/docs/src/renderer/i18n/ribbon/nl.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/nl.ts
+@@ -1674,6 +1674,10 @@
+   ribbonFontSubConvert: 'Permanent converteren',
+   ribbonFontSubNone:
+     'Er hoeven geen lettertypen te worden vervangen. Alle lettertypen in dit document zijn beschikbaar.',
++  ribbonFontMapDeclared: 'Opgegeven lettertype',
++  ribbonFontMapFilter: 'Lettertypen filteren…',
++  ribbonFontMapNote:
++    'Standaardtoewijzingen wijzigen alleen de weergave op deze computer en behouden lettertypenamen in opgeslagen bestanden. Een keuze overschrijft de standaard hier en wordt onthouden.',
+   ribbonBsPageBorder: 'Paginarand',
+   ribbonBsHorizontalLine: 'Horizontale lijn…',
+   ribbonBsFill: 'Opvulling',
+--- a/apps/docs/src/renderer/i18n/ribbon/pl.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/pl.ts
+@@ -1666,6 +1666,10 @@
+   ribbonFontSubConvert: 'Konwertuj trwale',
+   ribbonFontSubNone:
+     'Zastępowanie czcionek nie jest konieczne. Wszystkie czcionki użyte w dokumencie są dostępne.',
++  ribbonFontMapDeclared: 'Zadeklarowana czcionka',
++  ribbonFontMapFilter: 'Filtruj czcionki…',
++  ribbonFontMapNote:
++    'Mapowania domyślne zmieniają tylko wygląd na tym komputerze i zachowują nazwy czcionek w zapisanych plikach. Wybór ręczny nadpisuje domyślne mapowanie i jest zapamiętywany na tym komputerze.',
+   ribbonBsPageBorder: 'Obramowanie strony',
+   ribbonBsHorizontalLine: 'Linia pozioma…',
+   ribbonBsFill: 'Wypełnienie',
+--- a/apps/docs/src/renderer/i18n/ribbon/pt.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/pt.ts
+@@ -1667,6 +1667,10 @@
+   ribbonFontSubConvert: 'Converter permanentemente',
+   ribbonFontSubNone:
+     'Não é necessário substituir fontes. Todas as fontes deste documento estão disponíveis.',
++  ribbonFontMapDeclared: 'Fonte declarada',
++  ribbonFontMapFilter: 'Filtrar fontes…',
++  ribbonFontMapNote:
++    'Os mapeamentos padrão alteram apenas a exibição neste computador e mantêm os nomes das fontes nos arquivos salvos. A escolha manual substitui o padrão e fica salva neste computador.',
+   ribbonBsPageBorder: 'Borda da Página',
+   ribbonBsHorizontalLine: 'Linha horizontal…',
+   ribbonBsFill: 'Preenchimento',
+--- a/apps/docs/src/renderer/i18n/ribbon/ru.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/ru.ts
+@@ -1663,6 +1663,10 @@
+   ribbonFontSubDefault: 'Шрифт по умолчанию',
+   ribbonFontSubConvert: 'Преобразовать окончательно',
+   ribbonFontSubNone: 'Подстановка шрифтов не требуется. Все шрифты документа доступны.',
++  ribbonFontMapDeclared: 'Объявленный шрифт',
++  ribbonFontMapFilter: 'Фильтр шрифтов…',
++  ribbonFontMapNote:
++    'Сопоставления по умолчанию влияют только на отображение на этом компьютере и не меняют имена шрифтов в сохранённых файлах. Ручной выбор переопределяет значение по умолчанию и запоминается на этом компьютере.',
+   ribbonBsPageBorder: 'Граница страницы',
+   ribbonBsHorizontalLine: 'Горизонтальная линия…',
+   ribbonBsFill: 'Заливка',
+--- a/apps/docs/src/renderer/i18n/ribbon/th.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/th.ts
+@@ -1645,6 +1645,10 @@
+   ribbonFontSubDefault: 'ฟอนต์เริ่มต้น',
+   ribbonFontSubConvert: 'แปลงอย่างถาวร',
+   ribbonFontSubNone: 'ไม่จำเป็นต้องแทนที่ฟอนต์ ฟอนต์ทั้งหมดที่ใช้ในเอกสารนี้พร้อมใช้งาน',
++  ribbonFontMapDeclared: 'ฟอนต์ที่ประกาศ',
++  ribbonFontMapFilter: 'กรองชื่อฟอนต์…',
++  ribbonFontMapNote:
++    'การจับคู่เริ่มต้นเปลี่ยนเฉพาะการแสดงผลบนคอมพิวเตอร์เครื่องนี้ และยังคงชื่อฟอนต์เดิมในไฟล์ที่บันทึก การเลือกเองจะแทนค่าเริ่มต้นและจำไว้ในเครื่องนี้',
+   ribbonBsPageBorder: 'เส้นขอบหน้ากระดาษ',
+   ribbonBsHorizontalLine: 'เส้นแนวนอน…',
+   ribbonBsFill: 'เติมสี',
+--- a/apps/docs/src/renderer/i18n/ribbon/tr.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/tr.ts
+@@ -1667,6 +1667,10 @@
+   ribbonFontSubConvert: 'Kalıcı Olarak Dönüştür',
+   ribbonFontSubNone:
+     'Yazı tipi değiştirmeye gerek yok. Bu belgede kullanılan tüm yazı tipleri kullanılabilir.',
++  ribbonFontMapDeclared: 'Belirtilen yazı tipi',
++  ribbonFontMapFilter: 'Yazı tiplerini filtrele…',
++  ribbonFontMapNote:
++    'Varsayılan eşlemeler yalnızca bu bilgisayardaki görünümü değiştirir ve kaydedilen dosyalarda yazı tipi adlarını korur. Elle seçim varsayılanın yerini alır ve bu bilgisayarda hatırlanır.',
+   ribbonBsPageBorder: 'Sayfa Kenarlığı',
+   ribbonBsHorizontalLine: 'Yatay Çizgi…',
+   ribbonBsFill: 'Dolgu',
+--- a/apps/docs/src/renderer/i18n/ribbon/vi.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/vi.ts
+@@ -1657,6 +1657,10 @@
+   ribbonFontSubConvert: 'Chuyển đổi vĩnh viễn',
+   ribbonFontSubNone:
+     'Không cần thay thế phông chữ. Mọi phông chữ dùng trong tài liệu này đều có sẵn.',
++  ribbonFontMapDeclared: 'Phông chữ khai báo',
++  ribbonFontMapFilter: 'Lọc tên phông…',
++  ribbonFontMapNote:
++    'Ánh xạ mặc định chỉ thay đổi hiển thị trên máy tính này và giữ nguyên tên phông trong tệp đã lưu. Lựa chọn thủ công sẽ ghi đè mặc định và được ghi nhớ trên máy này.',
+   ribbonBsPageBorder: 'Viền trang',
+   ribbonBsHorizontalLine: 'Đường ngang…',
+   ribbonBsFill: 'Tô nền',
+--- a/apps/docs/src/renderer/i18n/ribbon/zh-TW.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/zh-TW.ts
+@@ -1628,6 +1628,10 @@
+   ribbonFontSubDefault: '預設字型',
+   ribbonFontSubConvert: '永久轉換',
+   ribbonFontSubNone: '不需要替換字型。本文件使用的字型皆可使用。',
++  ribbonFontMapDeclared: '原字型（文件宣告）',
++  ribbonFontMapFilter: '篩選原字型或對應目標…',
++  ribbonFontMapNote:
++    '預設對應僅改變本機顯示與度量，儲存文件時仍保留原字型名；手動選擇會覆寫預設對應並記住於本機。',
+   ribbonBsPageBorder: '頁面框線',
+   ribbonBsHorizontalLine: '水平線…',
+   ribbonBsFill: '填滿',
+--- a/apps/docs/src/renderer/i18n/ribbon/zh.ts
++++ b/apps/docs/src/renderer/i18n/ribbon/zh.ts
+@@ -1649,6 +1649,10 @@
+   ribbonFontSubDefault: '默认字体',
+   ribbonFontSubConvert: '永久转换',
+   ribbonFontSubNone: '无需替换字体。本文档使用的字体均可用。',
++  ribbonFontMapDeclared: '原字体（文档声明）',
++  ribbonFontMapFilter: '筛选原字体或映射目标…',
++  ribbonFontMapNote:
++    '默认映射仅改变本机显示与度量，保存文档时仍保留原字体名；手动选择会覆盖默认映射并记住在本机。',
+   ribbonBsPageBorder: '页面边框',
+   ribbonBsHorizontalLine: '横线…',
+   ribbonBsFill: '填充',
+--- a/apps/docs/src/shared/ipc.ts
++++ b/apps/docs/src/shared/ipc.ts
+@@ -695,6 +695,8 @@
+    *  (CJK) family name yields the English spelling the browser resolves.
+    *  Only the names that have an alias are answered (genoffice#2449). */
+   fontAliases(names: readonly string[]): Promise<Record<string, readonly string[]>>
++  /** Every installed family spelling from the main-process font index. */
++  installedFontFamilies(): Promise<readonly string[]>
+   getAiSettings(): Promise<AiSettings>
+   setAiSettings(settings: AiSettings): Promise<void>
+   /** ai-settings.json was rewritten by any renderer; re-read it */

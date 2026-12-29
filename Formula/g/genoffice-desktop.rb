@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -425,6 +425,8 @@ class GenofficeDesktop < Formula
     js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
     assert_match(/FZFangS-SC/, js_bundles)
     assert_match(/FZXiaoBS-SC/, js_bundles)
+    assert_includes js_bundles, "ribbonFontMapDeclared"
+    assert_includes shell_output("unzip -p #{hap} #{docs_main}"), "docs:installed-font-families"
     sheets_assets = "resources/resfile/resources/modules/sheets/renderer/assets/"
     sheets_js = entries.select { |entry| entry.start_with?(sheets_assets) && entry.end_with?(".js") }
     refute_empty sheets_js
