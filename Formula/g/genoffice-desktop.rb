@@ -7,14 +7,16 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
+  revision 1
+
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9ab3fd2f8ce6bb049cffa6ef6ed46ff0561b6b105622d05b584c9a4313f7813f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "6a6afdbdcf5e998558621f905816b3ab48515186efefccf714ad0775ac16bbf4"
   end
 
   depends_on "genoffice" => :build
@@ -247,7 +249,9 @@ class GenofficeDesktop < Formula
     # cannot use debug-profile READ_WRITE_USER_FILE ACLs. Debug ACL installs
     # get the restricted ACL permissions through the module overlay below.
     # FILE_ACCESS_PERSIST is system-granted and still required by the
-    # save-dialog adapter.
+    # save-dialog adapter. READ_PASTEBOARD is user_grant with Developer ID
+    # sideload ACL bypass, so declaring it in the base HAP lets sideload installs
+    # prompt for clipboard access and appear in Settings > Clipboard.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
@@ -256,7 +260,8 @@ class GenofficeDesktop < Formula
                       { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
                       { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
                       { "name": "ohos.permission.CUSTOM_SANDBOX" },
-                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
+                      { "name": "ohos.permission.READ_PASTEBOARD", "reason": "$string:access_pasteboard", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -303,8 +308,8 @@ class GenofficeDesktop < Formula
            built_hap, embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap
 
-    # The ACL variant also requests the ACL-gated permissions (user files,
-    # pasteboard) and the two kernel ACLs (WebAssembly for pdfium/rhwp).
+    # The ACL variant also requests the ACL-gated permissions (user files)
+    # and the two kernel ACLs (WebAssembly for pdfium/rhwp).
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"genoffice-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
@@ -386,7 +391,8 @@ class GenofficeDesktop < Formula
     refute package_spec.key?("module_overlay")
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.FILE_ACCESS_PERSIST ohos.permission.GET_NETWORK_INFO
-                    ohos.permission.INTERNET ohos.permission.MICROPHONE],
+                    ohos.permission.INTERNET ohos.permission.MICROPHONE
+                    ohos.permission.READ_PASTEBOARD],
                  package_spec.fetch("sideload_permissions").sort
 
     hap = libexec/"genoffice-desktop-unsigned.hap"
@@ -421,11 +427,15 @@ class GenofficeDesktop < Formula
     permissions = module_json.dig("module", "requestPermissions")
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.FILE_ACCESS_PERSIST ohos.permission.GET_NETWORK_INFO
-                    ohos.permission.INTERNET ohos.permission.MICROPHONE],
+                    ohos.permission.INTERNET ohos.permission.MICROPHONE
+                    ohos.permission.READ_PASTEBOARD],
                  permissions.map { |permission| permission.fetch("name") }.sort
     full_disk = permissions.find { |permission| permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK" }
     assert_equal "$string:reason_full_disk", full_disk["reason"]
     assert_equal ["EntryAbility"], full_disk.dig("usedScene", "abilities")
+    pasteboard = permissions.find { |permission| permission["name"] == "ohos.permission.READ_PASTEBOARD" }
+    assert_equal "$string:access_pasteboard", pasteboard["reason"]
+    assert_equal ["EntryAbility"], pasteboard.dig("usedScene", "abilities")
 
     acl_module = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission["name"] }
