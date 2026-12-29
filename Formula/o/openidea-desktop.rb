@@ -4,7 +4,7 @@ class OpenideaDesktop < Formula
   url "https://github.com/l0ng-ai/openidea/archive/refs/tags/v0.1.63.tar.gz"
   sha256 "d879399e74cff9d3f451c3f645f83da98d9adcb328f0297b6a894140a274c9b8"
   license "Apache-2.0"
-  revision 4
+  revision 5
 
   livecheck do
     url :stable

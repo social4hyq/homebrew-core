@@ -1,0 +1,90 @@
+--- a/crates/ide-agent/src/provider.rs
++++ b/crates/ide-agent/src/provider.rs
+@@ -249,7 +249,10 @@
+     }
+ 
+     fn resolve_for_launch_base(self, cwd: &Path, strip_ambient_tokens: bool) -> Self {
+-        self.resolve_launch(cwd, strip_ambient_tokens, true)
++        let mut resolved = self.resolve_launch(cwd, strip_ambient_tokens, true);
++        #[cfg(target_env = "ohos")]
++        apply_ohos_agent_xdg(&mut resolved.env);
++        resolved
+     }
+ 
+     /// Without `pick_newest`, a bare command is looked up on `PATH` without comparing the
+@@ -307,7 +310,10 @@
+         })?;
+         let mut env = launch.env.into_iter().collect();
+         crate::node_runtime::prepare(&self.name, &mut launch.program, &mut launch.args, &mut env, cwd)?;
+-        launch.env = env.into_iter().collect();
++        let mut pairs: Vec<(String, String)> = env;
++        #[cfg(target_env = "ohos")]
++        apply_ohos_agent_xdg(&mut pairs);
++        launch.env = pairs.into_iter().collect();
+         Ok(launch)
+     }
+ 
+@@ -445,6 +451,23 @@
+     }
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn apply_ohos_agent_xdg(env: &mut Vec<(String, String)>) {
++    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
++    if !home.is_absolute() || home.starts_with("/data/storage/el2") {
++        return;
++    }
++    for (key, rel) in [("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share")] {
++        if env.iter().any(|(k, _)| k == key) {
++            continue;
++        }
++        let dir = home.join(rel);
++        if dir.is_dir() {
++            env.push((key.to_owned(), dir.to_string_lossy().into_owned()));
++        }
++    }
++}
++
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub struct LoginLaunch {
+     pub program: PathBuf,
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -139,6 +139,8 @@
+     ide_core::process::raise_open_file_limit();
+     #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     linux_webkit::configure();
++    #[cfg(target_env = "ohos")]
++    ohos_bridge::init_process_env();
+ 
+     let refresh_shell_path = ide_host::shell_env::inherit_login_shell_path(&context.config().identifier);
+     // A custom directory from Settings › System Settings › Caches applies here too
+--- a/src-tauri/src/ohos_bridge.rs
++++ b/src-tauri/src/ohos_bridge.rs
+@@ -56,6 +56,26 @@
+     Ok(PathBuf::from(decoded.as_ref()))
+ }
+ 
++pub fn init_process_env() {
++    let home_is_sandbox =
++        std::env::var_os("HOME").map(|h| PathBuf::from(h).starts_with("/data/storage/el2")).unwrap_or(true);
++    if home_is_sandbox {
++        let candidate = std::env::var_os("OHOS_USER_HOME")
++            .map(PathBuf::from)
++            .filter(|p| p.is_absolute() && p.is_dir())
++            .unwrap_or_else(|| PathBuf::from("/storage/Users/currentUser"));
++        if candidate.is_absolute() && candidate.is_dir() {
++            // SAFETY: called at startup before background threads and shell env caching run.
++            unsafe { std::env::set_var("HOME", &candidate) };
++        }
++    }
++    let shell_is_sh = std::env::var_os("SHELL").map(|s| s.is_empty() || s == "/bin/sh").unwrap_or(true);
++    if shell_is_sh && std::path::Path::new("/usr/bin/zsh").is_file() {
++        // SAFETY: called at startup before background threads and shell env caching run.
++        unsafe { std::env::set_var("SHELL", "/usr/bin/zsh") };
++    }
++}
++
+ pub fn init_early(app: &AppHandle) {
+     let _ = OHOS_APP.set(app.clone());
+     let _ = MAIN_THREAD.set(std::thread::current().id());
