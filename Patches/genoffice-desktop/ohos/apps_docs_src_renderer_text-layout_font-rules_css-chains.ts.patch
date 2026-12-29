@@ -1,0 +1,51 @@
+OHOS: Resolve missing Windows CJK font names to installed HarmonyOS families.
+--- a/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts	2026-12-26 21:59:53.000000000 +0800
++++ b/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts	2026-12-29 13:57:42.865867813 +0800
+@@ -201,7 +201,47 @@
+   fontAliasLookup = fn
+ }
+ 
++// OHOS ships exact-named HarmonyOS families (FangS-SC / KaiT-SC / ShuS-SC etc.)
++// instead of the Windows faces, and its font manager matches exact family
++// names only. Lead with the installed HarmonyOS face directly: routing its
++// localized name through Word substitution rules would replace it again.
++const OHOS_CJK_CANDIDATES: ReadonlyArray<readonly [RegExp, readonly string[], Generic]> = [
++  [/(?:\u4eff\u5b8b|fangsong|stfangsong)/, ['\u4eff\u5b8b-\u7b80', 'FangS-SC', '\u65b9\u6b63\u4eff\u5b8b-\u7b80', 'FZFangS-SC'], 'serif'],
++  [/^(?:\u5b8b\u4f53|\u65b0\u5b8b\u4f53|simsun|nsimsun|stsong)$/, ['Noto Serif CJK SC', '\u4e66\u5b8b-\u7b80', 'ShuS-SC'], 'serif'],
++  [/(?:\u6977\u4f53|kaiti|stkaiti)/, ['\u6977\u4f53-\u7b80', 'KaiT-SC', '\u65b9\u6b63\u6977\u4f53-\u7b80', 'FZKaiT-SC'], 'serif'],
++  [/^(?:\u9ed1\u4f53|simhei|stheiti|heiti sc)$/, ['\u9ed1\u4f53-\u7b80', 'HeiT-SC', 'HarmonyOS Sans SC'], 'sans-serif'],
++  [/(?:\u5fae\u8f6f\u96c5\u9ed1|microsoft yahei)/, ['HarmonyOS Sans SC', '\u9ed1\u4f53-\u7b80', 'HeiT-SC'], 'sans-serif'],
++  [/^(?:\u7b49\u7ebf|dengxian)$/, ['FZDengX-SC', '\u65b9\u6b63\u7b49\u7ebf-\u7b80', 'HarmonyOS Sans SC'], 'sans-serif'],
++]
++
++const OHOS_CANDIDATE_GENERIC = new Map<string, Generic>()
++for (const [, candidates, generic] of OHOS_CJK_CANDIDATES) {
++  for (const c of candidates) {
++    if (!OHOS_CANDIDATE_GENERIC.has(c.toLowerCase())) OHOS_CANDIDATE_GENERIC.set(c.toLowerCase(), generic)
++  }
++}
++
++function ohosCjkFontChain(declared: string): string | null {
++  if (typeof navigator === 'undefined' || !/^(?:ohos|openharmony)/i.test(navigator.platform || ''))
++    return null
++  const lower = declared.normalize('NFKC').toLowerCase()
++  const known = OHOS_CANDIDATE_GENERIC.get(lower)
++  if (known && isFontAvailable(declared)) {
++    const tail = known === 'serif' ? CJK_SERIF : CJK_SANS
++    return `${cssChain(declared, tail)},${known}`
++  }
++  if (isFontAvailable(declared)) return null
++  for (const [pattern, candidates, generic] of OHOS_CJK_CANDIDATES) {
++    if (!pattern.test(lower)) continue
++    const local = candidates.find((name) => isFontAvailable(name))
++    if (local) return `${cssChain(local, generic === 'serif' ? CJK_SERIF : CJK_SANS)},${generic}`
++  }
++  return null
++}
++
+ export function cssFontFamily(font: string): string {
++  const platformChain = ohosCjkFontChain(font)
++  if (platformChain) return platformChain
+   // a localized name the browser cannot match takes the face's first spelling
+   // it can; a name that resolves itself keeps its own weight ("PingFang SC
+   // Semibold" must not collapse to the family)

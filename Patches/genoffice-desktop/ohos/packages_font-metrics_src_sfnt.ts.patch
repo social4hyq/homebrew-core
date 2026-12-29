@@ -1,0 +1,12 @@
+OHOS: Include HarmonyOS /system/fonts in the system font directory scan.
+--- a/packages/font-metrics/src/sfnt.ts	2026-12-26 21:59:53.000000000 +0800
++++ b/packages/font-metrics/src/sfnt.ts	2026-12-29 13:57:42.865867813 +0800
+@@ -65,6 +65,8 @@
+       ]
+     case 'win32':
+       return ['C:\\Windows\\Fonts', join(homedir(), 'AppData/Local/Microsoft/Windows/Fonts')]
++    case 'openharmony':
++      return ['/system/fonts', xdgUserFontDir(), join(homedir(), '.fonts')]
+     default:
+       return [
+         '/usr/share/fonts',

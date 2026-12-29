@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6fa94ccf4a00d2eaf3fec403d8a342cd850f894457a696443d37308bbdd287c3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a5d4e34c5aa3491976b4c90b333dfeedbaa8112fef2f22ad6da0df56b7319e6e"
   end
 
   depends_on "genoffice" => :build
@@ -409,6 +409,21 @@ class GenofficeDesktop < Formula
     assert_includes listing, main_bundle
     assert_includes shell_output("unzip -p #{hap} #{main_bundle}"), "/api/tool_cli/me"
     assert_equal version.to_s, package["version"]
+
+    # OHOS system-font scan, CJK font fallback and the File tab label colour
+    # override must reach the built docs bundles (filenames carry hashes).
+    docs_main = "resources/resfile/resources/modules/docs/main/index.js"
+    assert_includes shell_output("unzip -p #{hap} #{docs_main}"), "/system/fonts"
+    assets_prefix = "resources/resfile/resources/modules/docs/renderer/assets/index-"
+    entries = shell_output("unzip -Z1 #{hap}").lines.map(&:strip)
+    docs_css = entries.select { |entry| entry.start_with?(assets_prefix) && entry.end_with?(".css") }
+    refute_empty docs_css
+    css_bundles = docs_css.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
+    assert_match(/\.ribbon-tab\.ribbon-tab-file/, css_bundles)
+    docs_js = entries.select { |entry| entry.start_with?(assets_prefix) && entry.end_with?(".js") }
+    refute_empty docs_js
+    js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
+    assert_match(/FZFangS-SC/, js_bundles)
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
     # code signature. It must sit in libs/arm64-v8a, not resfile (EPERM on spawn).
