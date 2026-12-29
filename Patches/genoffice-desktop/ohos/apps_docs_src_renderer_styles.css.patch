@@ -1,0 +1,24 @@
+OHOS: Keep the File ribbon button label on-accent colored over the later tab label rule.
+--- a/apps/docs/src/renderer/styles.css	2026-12-26 21:59:53.000000000 +0800
++++ b/apps/docs/src/renderer/styles.css	2026-12-29 13:57:42.865867813 +0800
+@@ -584,7 +584,7 @@
+   background: var(--word-blue);
+ }
+ 
+-.ribbon-tab-file {
++.ribbon-tab.ribbon-tab-file {
+   color: var(--docs-on-accent);
+   background: var(--word-blue);
+   border-radius: 4px;
+@@ -592,8 +592,9 @@
+   margin-right: 6px;
+ }
+ 
+-.ribbon-tab-file:hover,
+-.ribbon-tab-file.open {
++.ribbon-tab.ribbon-tab-file:hover,
++.ribbon-tab.ribbon-tab-file.open {
++  color: var(--docs-on-accent);
+   background: var(--word-blue-dark);
+ }
+ 
