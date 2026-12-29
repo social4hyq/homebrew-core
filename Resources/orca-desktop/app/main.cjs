@@ -1,6 +1,6 @@
 'use strict';
 // Host and embedded Orca shells share readiness, pairing and window lifecycle.
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -425,6 +425,166 @@ const quit = require('./quit-confirmation.cjs').createQuitConfirmation({
   quit: () => { stopServer(); app.exit(0); },
 });
 
+const ORCA_RELEASE_VERSION = '';
+const CHROME_IPC = 'orca-shell:window-chrome';
+const ZOOM_BASE = 1.2;
+const ZOOM_STEP = 0.5;
+
+function clampZoomLevel(level) {
+  return Math.min(5, Math.max(-3, level));
+}
+
+function syncRendererZoomLevel(webContents, level) {
+  const factor = Math.pow(ZOOM_BASE, level);
+  const script = [
+    `window.api && window.api.ui && window.api.ui.setZoomLevel && window.api.ui.setZoomLevel(${level});`,
+    `document.documentElement.style.setProperty('--ui-zoom-factor', ${JSON.stringify(String(factor))});`,
+    'true',
+  ].join(' ');
+  return webContents.executeJavaScript(script).catch(() => {});
+}
+
+const EDIT_METHODS = {
+  undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', paste: 'paste', 'select-all': 'selectAll',
+};
+// Default-on flags follow upstream getAppearanceState; mobile defaults off.
+const TOGGLEABLE_SETTINGS = {
+  showTasksButton: true,
+  showAutomationsButton: true,
+  showMobileButton: false,
+  showTitlebarAppName: true,
+};
+
+const APPEARANCE_STATE_SCRIPT = [
+  '(() => {',
+  'const api = window.api && window.api.settings;',
+  'const s = api && api.getSync ? api.getSync() : {};',
+  'let st = {}; try { st = JSON.parse(localStorage.getItem("orca.web.ui.v1") || "{}"); } catch (e) {}',
+  'return {',
+  'showTasksButton: s.showTasksButton !== false,',
+  'showAutomationsButton: s.showAutomationsButton !== false,',
+  'showMobileButton: s.showMobileButton === true,',
+  'showTitlebarAppName: s.showTitlebarAppName !== false,',
+  'statusBarVisible: st.statusBarVisible !== false,',
+  '};',
+  '})()',
+].join(' ');
+
+async function handleWindowChromeIpc(event, req) {
+  if (!shellWindow || event.sender !== shellWindow.webContents) return null;
+  if (!req || typeof req !== 'object' || typeof req.type !== 'string') return null;
+  const wc = shellWindow.webContents;
+  switch (req.type) {
+    case 'state': {
+      let appearance;
+      try {
+        const res = await wc.executeJavaScript(APPEARANCE_STATE_SCRIPT);
+        if (res && typeof res === 'object') appearance = res;
+      } catch {}
+      return {
+        maximized: typeof shellWindow.isMaximized === 'function' && shellWindow.isMaximized(),
+        zoomLevel: typeof wc.getZoomLevel === 'function' ? wc.getZoomLevel() : 0,
+        appearance,
+      };
+    }
+    case 'trusted-click': {
+      const x = Math.round(Number(req.x));
+      const y = Math.round(Number(req.y));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      const bounds = typeof shellWindow.getContentBounds === 'function' ? shellWindow.getContentBounds() : { width: 1280, height: 800 };
+      if (x < 0 || y < 0 || x > bounds.width || y > bounds.height) return null;
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      return { ok: true };
+    }
+    case 'key-press': {
+      const key = typeof req.key === 'string' ? req.key : '';
+      if (!/^[A-Za-z0-9=+-.,`\[\]]{1}$/.test(key) && !/^F([1-9]|1[0-2])$/.test(key)) return null;
+      const mods = Array.isArray(req.modifiers)
+        ? req.modifiers.filter((m) => ['control', 'shift', 'alt'].includes(m)) : [];
+      wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: mods });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: mods });
+      return { ok: true };
+    }
+    case 'edit': {
+      const method = EDIT_METHODS[req.command];
+      if (!method) return null;
+      if (typeof wc[method] === 'function') {
+        wc[method]();
+      } else if (typeof wc.executeJavaScript === 'function') {
+        const execCmd = req.command === 'select-all' ? 'selectAll' : req.command;
+        await wc.executeJavaScript(`document.execCommand(${JSON.stringify(execCmd)}); true`).catch(() => {});
+      }
+      return { ok: true };
+    }
+    case 'window': {
+      switch (req.command) {
+        case 'reload':
+          wc.reload();
+          return { ok: true };
+        case 'force-reload':
+          if (typeof wc.reloadIgnoringCache === 'function') wc.reloadIgnoringCache();
+          else wc.reload();
+          return { ok: true };
+        case 'toggle-devtools':
+          wc.toggleDevTools();
+          return { ok: true };
+        case 'minimize':
+          shellWindow.minimize();
+          return { ok: true };
+        case 'toggle-maximize':
+          if (shellWindow.isMaximized()) shellWindow.unmaximize();
+          else shellWindow.maximize();
+          return { ok: true };
+        case 'toggle-fullscreen':
+          if (typeof shellWindow.setFullScreen === 'function') {
+            shellWindow.setFullScreen(typeof shellWindow.isFullScreen !== 'function' || !shellWindow.isFullScreen());
+          }
+          return { ok: true };
+        case 'quit':
+          await quit.confirmQuit();
+          return { ok: true };
+        case 'about': {
+          const zh = typeof app.getLocale === 'function' && app.getLocale().startsWith('zh');
+          const version = ORCA_RELEASE_VERSION || (typeof app.getVersion === 'function' ? app.getVersion() : '');
+          await dialog.showMessageBox(shellWindow, {
+            type: 'info',
+            title: zh ? '关于 Orca' : 'About Orca',
+            message: version ? `Orca ${version}` : 'Orca',
+            detail: `Electron ${String(process.versions.electron).replace(/-release$/, '')} · Chromium ${process.versions.chrome}`,
+            buttons: ['OK'],
+          });
+          return { ok: true };
+        }
+        default:
+          return null;
+      }
+    }
+    case 'zoom': {
+      const direction = req.direction;
+      if (!['in', 'out', 'reset'].includes(direction)) return null;
+      const current = typeof wc.getZoomLevel === 'function' ? wc.getZoomLevel() : 0;
+      const level = direction === 'reset' ? 0
+        : clampZoomLevel(current + (direction === 'in' ? ZOOM_STEP : -ZOOM_STEP));
+      wc.setZoomLevel(level);
+      await syncRendererZoomLevel(wc, level);
+      return { ok: true, level, zoomFactor: Math.pow(ZOOM_BASE, level) };
+    }
+    case 'toggle-setting': {
+      const key = req.key;
+      if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(TOGGLEABLE_SETTINGS, key)) return null;
+      const defaultOn = TOGGLEABLE_SETTINGS[key];
+      const keyJson = JSON.stringify(key);
+      const script = `(() => { const api = window.api && window.api.settings; if (!api || !api.set) return null; const cur = api.getSync()[${keyJson}]; const next = ${defaultOn} ? cur === false : cur !== true; return api.set({ [${keyJson}]: next }).then(() => next); })()`;
+      const value = await wc.executeJavaScript(script).catch(() => null);
+      return { ok: true, value };
+    }
+    default:
+      return null;
+  }
+}
+
 app.whenReady().then(() => {
   // electron-ohos requires the status bar item before the first BrowserWindow.
   if (useTray) {
@@ -466,6 +626,7 @@ app.whenReady().then(() => {
   shellWindow.webContents.on('render-process-gone', (_event, details) => {
     console.error('ORCA_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });
+  ipcMain.handle(CHROME_IPC, handleWindowChromeIpc);
   if (trayReady) tray.attach(shellWindow);
   else shellWindow.on('close', quit.guard);
   drive(shellWindow).catch((error) => console.error('ORCA_DESKTOP drive failed: ' + String(error)));

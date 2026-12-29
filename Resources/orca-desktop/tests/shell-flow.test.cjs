@@ -306,3 +306,65 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   assert.equal(run.events.find(event => event.type === 'dialog').options.message, '有 2 个任务正在运行');
   await assert.rejects(fetch(new URL('/web-index.html', event.url)));
 });
+
+test('window chrome IPC serves only the shell window and drives edit, view, window, zoom, settings and quit', async (t) => {
+  const ctx = await setup(t);
+  const run = ctx.start({ DIALOG_RESPONSE: '0', FAKE_AGENTS: JSON.stringify([{ state: 'working' }]) });
+  await until(() => run.events.some(isLink), 'the pairing link');
+
+  run.send('ipc-foreign:' + JSON.stringify({ type: 'window', command: 'minimize' }));
+  const foreign = await until(() => run.events.find((event) => event.type === 'ipc-result'), 'foreign reply');
+  assert.equal(foreign.result, null);
+  assert.equal(run.events.some((event) => event.type === 'win-minimize'), false);
+
+  const sendReq = (req) => run.send('ipc:' + JSON.stringify(req));
+  for (const command of ['undo', 'redo', 'cut', 'copy', 'paste', 'select-all', 'bad-cmd']) {
+    sendReq({ type: 'edit', command });
+  }
+  for (const command of ['reload', 'force-reload', 'toggle-devtools', 'minimize', 'toggle-maximize', 'toggle-maximize',
+                         'toggle-fullscreen', 'toggle-fullscreen', 'about']) {
+    sendReq({ type: 'window', command });
+  }
+  sendReq({ type: 'zoom', direction: 'in' });
+  sendReq({ type: 'zoom', direction: 'out' });
+  sendReq({ type: 'zoom', direction: 'out' });
+  sendReq({ type: 'zoom', direction: 'reset' });
+  for (const key of ['showTasksButton', 'showMobileButton', 'uiLanguage']) {
+    sendReq({ type: 'toggle-setting', key });
+  }
+  sendReq({ type: 'key-press', key: 'k', modifiers: ['control', 'meta'] });
+  sendReq({ type: 'key-press', key: 'bad-key', modifiers: ['control'] });
+  sendReq({ type: 'trusted-click', x: 40, y: 18 });
+  sendReq({ type: 'trusted-click', x: -5, y: 18 });
+  sendReq({ type: 'state' });
+
+  await until(() => run.events.some((e) => e.type === 'ipc-result' && e.tag === '{"type":"state"}'), 'state reply');
+  const stateEvent = run.events.find((e) => e.type === 'ipc-result' && e.tag === '{"type":"state"}');
+  assert.deepEqual(stateEvent.result, { maximized: false, zoomLevel: 0 });
+
+  assert.deepEqual(run.events.filter((e) => e.type === 'wc-input').map((e) => e.input.type),
+                   ['keyDown', 'keyUp', 'mouseMove', 'mouseDown', 'mouseUp']);
+  assert.deepEqual(run.events.find((e) => e.type === 'wc-input').input.modifiers, ['control']);
+  assert.deepEqual(run.events.filter((e) => e.type === 'wc-edit').map((e) => e.method),
+                   ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']);
+  assert.ok(run.events.some((e) => e.type === 'wc-reload'));
+  assert.ok(run.events.some((e) => e.type === 'wc-reload-ignore'));
+  assert.ok(run.events.some((e) => e.type === 'wc-devtools'));
+  assert.ok(run.events.some((e) => e.type === 'win-minimize'));
+  assert.ok(run.events.some((e) => e.type === 'win-maximize'));
+  assert.ok(run.events.some((e) => e.type === 'win-unmaximize'));
+  assert.deepEqual(run.events.filter((e) => e.type === 'win-fullscreen').map((e) => e.value), [true, false]);
+  assert.ok(run.events.some((e) => e.type === 'dialog' && e.options.title === '关于 Orca'));
+  assert.deepEqual(run.events.filter((e) => e.type === 'wc-zoom').map((e) => e.level), [0.5, 0, -0.5, 0]);
+
+  const settingScripts = run.events.filter((e) => e.type === 'js' && e.code.includes('.set({')).map((e) => e.code);
+  assert.equal(settingScripts.length, 2);
+  assert.ok(settingScripts[0].includes('"showTasksButton"'));
+  assert.ok(settingScripts[1].includes('"showMobileButton"'));
+  assert.ok(!settingScripts.some((code) => code.includes('uiLanguage')));
+
+  sendReq({ type: 'window', command: 'quit' });
+  await until(() => run.events.some((event) => event.type === 'dialog' && event.options.title === '退出 Orca'), 'quit dialog');
+  run.send('end');
+  await run.exited;
+});

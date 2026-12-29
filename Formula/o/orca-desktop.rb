@@ -9,7 +9,7 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -17,8 +17,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.323-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "673bf348a4a2a23197b348a2f978198c034b8c261a62914842b8d7c0351b9250"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.323-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f6fb7ea191c8613d3c4362f4c0619272da3c4f3e221831f55dbdbb923c837815"
   end
 
   depends_on "gnu-tar" => :build
@@ -86,6 +86,9 @@ class OrcaDesktop < Formula
     %w[main.cjs attach.cjs ready.cjs package.json config.json window-chrome.cjs].each do |name|
       cp res/"app"/name, app/name
     end
+    inreplace app/"main.cjs", "const ORCA_RELEASE_VERSION = '';",
+              "const ORCA_RELEASE_VERSION = '#{version}';"
+
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
            tap_root/"Resources/_shared/waiting-page/waiting.html.in",
            res/"app/waiting.json", app/"waiting.html"
@@ -330,6 +333,11 @@ class OrcaDesktop < Formula
     main_cjs = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/main.cjs")
     assert_match "titleBarStyle: 'hidden'", main_cjs
     assert_match "window-chrome.cjs", main_cjs
+    assert_match "orca-shell:window-chrome", main_cjs
+    assert_match "const ORCA_RELEASE_VERSION = '#{version}';", main_cjs
+    menu_js = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/window-chrome.cjs")
+    assert_match "orca-shell:window-chrome", menu_js
+    assert_match "orca-ohos-app-menu-button", menu_js
 
     placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
     assert_equal 0, placeholder.fetch("port")
