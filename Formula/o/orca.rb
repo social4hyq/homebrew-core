@@ -5,7 +5,7 @@ class Orca < Formula
   sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   license "MIT"
 
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class Orca < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.326-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "55194a8ddf7f6146cee25fcff9d7b1cd5fc6cb48dca82040196af19cf68014b3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-v1.4.326-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "618859de5030e1053856e21301e8af6e1e6320c55798e69eae8bfe60d64f53e6"
   end
 
   depends_on "bun" => :build
@@ -181,6 +181,10 @@ class Orca < Formula
     assert_path_exists file
     assert_match "openharmony", file.read
     assert_path_exists libexec/"orcad/orcad-server.js"
+    # The provider supervisor strips NODE_OPTIONS from its own environment, so
+    # inside the app sandbox it needs --jitless on argv to start its node runtime.
+    assert_includes (libexec/"orcad/orcad-server.js").read,
+                    'process.platform==="openharmony"?["--jitless"]'
     assert_path_exists libexec/"orcad/web/web-index.html"
     assert_path_exists libexec/"orcad/out/cli/index.js"
 

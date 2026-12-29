@@ -1,0 +1,14 @@
+diff --git a/src/main/provider-process/provider-process-supervisor.ts b/src/main/provider-process/provider-process-supervisor.ts
+index 90a18cc..603bac8 100644
+--- a/src/main/provider-process/provider-process-supervisor.ts
++++ b/src/main/provider-process/provider-process-supervisor.ts
+@@ -279,6 +279,9 @@ export function supervisedPosixLaunch(
+   return {
+     command: process.execPath,
+     args: [
++      // OpenHarmony rejects anonymous executable mappings without MAP_JIT; the
++      // supervisor's NODE_OPTIONS is stripped below, so pass --jitless on argv.
++      ...((process.platform as string) === 'openharmony' ? ['--jitless'] : []),
+       ...(isBunAotExecutable()
+         ? [PROVIDER_SUPERVISOR_ENTRY]
+         : [
