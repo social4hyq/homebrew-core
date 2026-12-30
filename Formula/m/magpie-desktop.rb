@@ -6,7 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -21,6 +21,7 @@ class MagpieDesktop < Formula
   depends_on "gnu-tar" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
+  depends_on "python@3.15" => :build
   depends_on "social4hyq/core/magpie" => :build
   depends_on "unzip" => [:build, :test]
 
@@ -37,6 +38,7 @@ class MagpieDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/electron-tray-close.test.cjs
@@ -156,8 +158,20 @@ class MagpieDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
-                    "magpie-desktop-unsigned.hap"
+    embed_spec = buildpath/"magpie-embed.json"
+    embed_spec.write JSON.generate("files" => [
+      { "source" => (formula_opt_prefix("social4hyq/core/magpie")/"libexec/bin/magpie").to_s,
+        "target" => "libs/arm64-v8a/magpie.bin", "mode" => 0755,
+        "stored" => true, "executable" => true },
+      { "source" => (res/"embedded/config.json").to_s,
+        "target" => "resources/resfile/resources/app/config.json", "mode" => 0644 },
+    ])
+    embedded_hap = buildpath/"magpie-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           tap_root/"Resources/_shared/embed-hap-files.py",
+           shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
+           embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap => "magpie-desktop-unsigned.hap"
 
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"magpie-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
@@ -238,7 +252,11 @@ class MagpieDesktop < Formula
     system "unzip", "-tq", hap
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
+    assert_match "libs/arm64-v8a/magpie.bin", listing
     entry = "resources/resfile/resources/app"
+    config = JSON.parse(shell_output("unzip -p #{hap} #{entry}/config.json"))
+    assert_equal true, config.fetch("embedded")
+    refute config.key?("backend")
     assert_match "#{entry}/connect.html", listing
     assert_match "#{entry}/shared-web.cjs", listing
     assert_match "#{entry}/tray.cjs", listing
@@ -260,6 +278,9 @@ class MagpieDesktop < Formula
                  permissions
     refute_includes permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     refute_includes permissions, "ohos.permission.CUSTOM_SANDBOX"
+    assert module_json.fetch("module").fetch("extractNativeLibs")
+    assert_includes module_json.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/magpie.bin"
 
     acl_module = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = acl_module.dig("module", "requestPermissions").map { |permission| permission["name"] }
@@ -270,6 +291,8 @@ class MagpieDesktop < Formula
       assert_includes acl_permissions, permission
     end
     refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    assert_equal module_json.fetch("module").except("requestPermissions"),
+                 acl_module.fetch("module").except("requestPermissions")
 
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
     refute_includes bytecode, "ACCESS_USER_FULL_DISK"

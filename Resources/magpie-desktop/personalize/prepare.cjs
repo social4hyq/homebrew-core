@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
-// The Magpie shell starts the host `magpie` binary and passes it the user's
-// environment. Both are device-specific, so they are written at install time.
+// The HAP already bundles `magpie.bin`, so the ACL variant runs it embedded and
+// never depends on a host Homebrew `magpie`. The basic variant asks the user
+// for a key from an existing `magpie web` instead.
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -24,7 +25,5 @@ for (const [key, value] of [
   if (value) host[key] = value;
 }
 
-// The basic variant has no weak-sandbox ACL, so it cannot spawn the host CLI.
-// It asks the user for a key from an existing `magpie web` instead.
-const backend = request.variant === "basic" ? false : path.join(request.host.prefix, "bin", "magpie");
-fs.writeFileSync(path.join(appDir, "config.json"), JSON.stringify({ backend, host }) + "\n");
+const config = request.variant === "basic" ? { backend: false, host } : { embedded: true };
+fs.writeFileSync(path.join(appDir, "config.json"), JSON.stringify(config) + "\n");

@@ -47,4 +47,5 @@ function render(variant) {
 const basic = render('basic');
 assert.equal(basic.backend, false, 'basic must not inject a host backend');
 const acl = render('acl');
-assert.equal(acl.backend, path.join(prefix, 'bin', 'magpie'));
+assert.equal(acl.embedded, true, 'acl must run the bundled magpie.bin');
+assert.equal(acl.backend, undefined, 'acl must not inject a host backend path');
