@@ -11,6 +11,11 @@ class Opencode < Formula
     throttle days: 1
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-v2.7.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0d34678ed7a1dfd2a1457e30ff792541b8ccfe4338f989b5cacc7037a78d2640"
+  end
+
   depends_on "bun" => :build
   depends_on "rust" => :build
   depends_on "zig@0.16" => :build
