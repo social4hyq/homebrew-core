@@ -6,6 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
+  revision 1
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -24,6 +25,7 @@ class DeepseekHarnessDesktop < Formula
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
   depends_on "pcre2" => :build
+  depends_on "python@3.15" => :build
   depends_on "readline" => :build
   depends_on "ripgrep" => :build
   depends_on "unzip" => [:build, :test]
@@ -41,6 +43,7 @@ class DeepseekHarnessDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/hap-app/quit-confirmation.cjs
@@ -201,8 +204,51 @@ class DeepseekHarnessDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
-                    "deepseek-harness-desktop-unsigned.hap"
+    embed_spec = buildpath/"dsh-embed.json"
+    embed_spec.write JSON.generate(
+      "files" => [
+        { "source" => (formula_opt_bin("node")/"node").to_s,
+          "target" => "libs/arm64-v8a/node.bin", "mode" => 0755,
+          "stored" => true, "executable" => true },
+        { "source" => (formula_opt_bin("bash")/"bash").to_s,
+          "target" => "libs/arm64-v8a/bash.bin", "mode" => 0755,
+          "stored" => true, "executable" => true },
+        { "source" => (formula_opt_bin("ripgrep")/"rg").to_s,
+          "target" => "libs/arm64-v8a/rg.bin", "mode" => 0755,
+          "stored" => true, "executable" => true },
+        { "source" => (formula_opt_prefix("readline")/"lib/libreadline.so.8.3").to_s,
+          "target" => "libs/arm64-v8a/libreadline.so.8", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("readline")/"lib/libhistory.so.8.3").to_s,
+          "target" => "libs/arm64-v8a/libhistory.so.8", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("ncurses")/"lib/libncursesw.so.6.6").to_s,
+          "target" => "libs/arm64-v8a/libncursesw.so.6", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0.17.0").to_s,
+          "target" => "libs/arm64-v8a/libpcre2-8.so.0", "mode" => 0644 },
+        { "source" => (res/"embedded/config.json").to_s,
+          "target" => "resources/resfile/resources/app/config.json", "mode" => 0644 },
+      ],
+      "trees" => [
+        { "source" => (formula_opt_prefix("deepseek-harness")/"libexec").to_s,
+          "target" => "resources/resfile/resources/app/dsh", "mode" => 0644,
+          "exclude" => [
+            "node_modules/node-pty/prebuilds/*",
+            "node_modules/koffi/build/koffi/openharmony_arm64/v26.13.1_native/Release/CMakeFiles/*",
+            "node_modules/@deepseek-ai/*/src/*",
+            "node_modules/@deepseek-ai/*/tests/*",
+            "node_modules/@deepseek-ai/*/docs/*",
+            "*.d.ts",
+            "*.d.mts",
+            "*.d.cts",
+            "*.map",
+          ] },
+      ],
+    )
+    embedded_hap = buildpath/"deepseek-harness-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           tap_root/"Resources/_shared/embed-hap-files.py",
+           shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
+           embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap => "deepseek-harness-desktop-unsigned.hap"
 
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"deepseek-harness-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
@@ -289,7 +335,18 @@ class DeepseekHarnessDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     system "node", "--check", tap_root/"Resources/deepseek-harness-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/deepseek-harness-desktop/app/active-tasks.cjs"
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/active-tasks.cjs"
+    listing = shell_output("unzip -Z1 #{hap}")
+    %w[
+      libs/arm64-v8a/node.bin
+      libs/arm64-v8a/bash.bin
+      libs/arm64-v8a/rg.bin
+      libs/arm64-v8a/libreadline.so.8
+      libs/arm64-v8a/libhistory.so.8
+      libs/arm64-v8a/libncursesw.so.6
+      libs/arm64-v8a/libpcre2-8.so.0
+      resources/resfile/resources/app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js
+    ].each { |entry| assert_includes listing, entry }
+    assert_includes listing, "resources/resfile/resources/app/active-tasks.cjs"
     package_spec = JSON.parse((tap_root/"Resources/deepseek-harness-desktop/app-package.json").read)
     assert_equal "libexec/deepseek-harness-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_equal %w[node.bin bash.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
@@ -309,8 +366,9 @@ class DeepseekHarnessDesktop < Formula
                  shell_output("unzip -p #{hap} resources/resfile/resources/app/quit-confirmation.cjs")
     assert_match "ohos-app install deepseek-harness-desktop", waiting_source
     refute_match "{{", waiting_source
-    placeholder = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
-    assert_equal 0, placeholder.fetch("port")
+    embedded_config = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/config.json"))
+    assert_equal true, embedded_config.fetch("embedded")
+    refute embedded_config.key?("dsh")
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal version.to_s, package.fetch("version")
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
@@ -334,6 +392,24 @@ class DeepseekHarnessDesktop < Formula
     assert_includes acl_permissions, "ohos.permission.CUSTOM_SANDBOX"
     assert_includes acl_permissions, "ohos.permission.READ_WRITE_USER_FILE"
     refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    assert profile.fetch("module").fetch("extractNativeLibs")
+    expected_exec = %w[node.bin bash.bin rg.bin].map { |name| "libs/arm64-v8a/#{name}" }
+    profile_exec = profile.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
+    acl_exec = acl_module.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
+    expected_exec.each do |target|
+      assert_includes profile_exec, target
+      assert_includes acl_exec, target
+    end
+
+    req_file = testpath/"personalize-req.json"
+    out_dir = testpath/"personalize-out"
+    req_file.write JSON.generate("protocol_version" => 1, "variant" => "acl", "output_tree" => out_dir.to_s,
+                                 "host" => { "prefix" => (testpath/"no-brew").to_s, "home" => testpath.to_s })
+    system formula_opt_bin("node")/"node",
+           tap_root/"Resources/deepseek-harness-desktop/personalize/prepare.cjs", "--request", req_file.to_s
+    rendered = JSON.parse((out_dir/"resources/resfile/resources/app/config.json").read)
+    assert_equal true, rendered.fetch("embedded")
+    refute rendered.key?("dsh")
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"
