@@ -1,8 +1,8 @@
 diff --git a/packages/desktop/crates/hex-client/src/installed.rs b/packages/desktop/crates/hex-client/src/installed.rs
-index 2a064f2..7292d0a 100644
+index 7104acf..52cedfb 100644
 --- a/packages/desktop/crates/hex-client/src/installed.rs
 +++ b/packages/desktop/crates/hex-client/src/installed.rs
-@@ -72,7 +72,26 @@ pub fn installed() -> bool {
+@@ -81,7 +81,26 @@ pub fn installed() -> bool {
          })
  }
  
@@ -30,7 +30,7 @@ index 2a064f2..7292d0a 100644
  pub fn installed() -> bool {
      use std::os::unix::fs::FileTypeExt;
      let home = env::home_dir().unwrap_or_default();
-@@ -91,7 +110,7 @@ pub fn installed() -> bool {
+@@ -100,7 +119,7 @@ pub fn installed() -> bool {
          || on_path()
  }
  

@@ -1,5 +1,5 @@
 diff --git a/packages/desktop/Cargo.toml b/packages/desktop/Cargo.toml
-index a96cb58..d202ce6 100644
+index fd9a11f..2448834 100644
 --- a/packages/desktop/Cargo.toml
 +++ b/packages/desktop/Cargo.toml
 @@ -2,6 +2,7 @@

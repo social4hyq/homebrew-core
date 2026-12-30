@@ -1,8 +1,8 @@
 diff --git a/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs b/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
-index 21949df3e..12b3d6900 100644
+index 1a64388..a090f6c 100644
 --- a/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
 +++ b/crates/rune-text-fonts/src/fonts/system_fonts/fontconfig.rs
-@@ -327,11 +327,44 @@ pub fn emoji() -> Option<(String, Vec<PathBuf>)> {
+@@ -338,11 +338,44 @@ pub fn emoji() -> Option<(String, Vec<PathBuf>)> {
          .clone()
  }
  
@@ -48,7 +48,7 @@ index 21949df3e..12b3d6900 100644
      if scripts.is_empty() {
          return Some(Vec::new());
      }
-@@ -346,7 +379,7 @@ pub fn try_cached_fallback_family_files(
+@@ -357,7 +390,7 @@ pub fn try_cached_fallback_family_files(
  }
  
  pub fn fallback_family_files(chars: &[char], locale: Option<&str>) -> Vec<PathBuf> {
@@ -57,7 +57,7 @@ index 21949df3e..12b3d6900 100644
      if scripts.is_empty() {
          return Vec::new();
      }
-@@ -363,9 +396,18 @@ pub fn fallback_family_files(chars: &[char], locale: Option<&str>) -> Vec<PathBu
+@@ -374,9 +407,18 @@ pub fn fallback_family_files(chars: &[char], locale: Option<&str>) -> Vec<PathBu
          let paths = match cached {
              Some(paths) => paths,
              None => {
