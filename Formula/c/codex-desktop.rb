@@ -6,14 +6,15 @@ class CodexDesktop < Formula
   sha256 "d4ff99652f15abe1568dbf296e83f65ed5098fdb70950005725a44de2df73965"
   license :cannot_represent # OpenAI service and software terms
 
+  revision 1
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1218.102019-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f644582eb7ea1ea185c7dd3317102bc5fc390a4713daafd8c721fc323cbcc25c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1218.102019-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "db5df198a0192ba189f1c670cf7e3e96167393229c511259db68ecdd12679769"
   end
 
   depends_on "bzip2" => :build
@@ -172,6 +173,8 @@ class CodexDesktop < Formula
     system "tar", "-xzf", buildpath/"libelectron_144.tar.gz", "-C", buildpath
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/system-theme/electron-system-theme.patch"
+    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
+           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
     # Apply the OHOS system proxy to WebEngine and expose it to the Codex CLI.
     proxy_ets = <<~ETS
       import connection from '@ohos.net.connection';
@@ -257,6 +260,10 @@ class CodexDesktop < Formula
            source/"dist/codex-desktop-unsigned.hap", embedded_hap, "--spec", embed_spec
 
     libexec.install embedded_hap => "codex-desktop-unsigned.hap"
+    system (formula_opt_bin("python@3.15")/"python3").to_s,
+           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (libexec/"codex-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
+           "--formula", "codex-desktop"
     hap = libexec/"codex-desktop-unsigned.hap"
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap, "module.json"))
     manifest = module_json.fetch("app")
@@ -324,6 +331,13 @@ class CodexDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     hap = libexec/"codex-desktop-unsigned.hap"
+    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
+           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal 1, descriptor.fetch("schema_version")
     assert_equal "social4hyq/core/codex-desktop", descriptor.fetch("id")
     assert_equal "hybrora-gpt", descriptor.fetch("signing_profile")
