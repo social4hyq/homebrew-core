@@ -1,0 +1,101 @@
+OHOS: hide native shell decorations and caption buttons on all windows.
+
+--- a/web_engine/src/main/ets/ability/WebAbility.ets
++++ b/web_engine/src/main/ets/ability/WebAbility.ets
+@@ -310,7 +310,7 @@
+ 
+       let window: window.Window = windowStage.getMainWindowSync();
+       // hide title bar
+-      window.setWindowDecorVisible(!this.hideTitleBar);
++      window.setWindowDecorVisible(false);
+       if (this.useDarkMode) {
+         this.setDarkModeButton(window);
+       }
+@@ -330,9 +330,9 @@
+       }
+ 
+       if (this.contextAdapter?.isPadNormalModel() === false) {
+-        window.setWindowTitleButtonVisible(this.maximizable, this.minimizable, this.closable);
++        window.setWindowTitleButtonVisible(false, false, false);
+         try {
+-          window.setWindowTitleMoveEnabled(!this.hideTitleBar);
++          window.setWindowTitleMoveEnabled(false);
+           windowStage.setWindowModal(this.isModal);
+           if (this.isPanel)
+             window.setTitleAndDockHoverShown(false, false);
+@@ -352,9 +352,7 @@
+             width: vp2px(titleButtonRect.width),
+             height: vp2px(titleButtonRect.height)
+           };
+-          if ((!this.maximizable && !this.minimizable && !this.closable) || !this.hideTitleBar) {
+-            rect = { right: 0, top: 0, width: 0, height: 0 };
+-          }
++          rect = { right: 0, top: 0, width: 0, height: 0 };
+           this.nativeContext.OnCaptionButtonRectChange(this.xcomponentId, rect);
+         });
+       } catch (exception) {
+--- a/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
++++ b/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
+@@ -350,7 +350,7 @@
+ 
+   @LogMethod
+   setWindowButtonVisibility(id: number, visible: boolean) {
+-    this.windowButtonVisibility.set(id, visible);
++    this.windowButtonVisibility.set(id, false);
+     let windowClass = this.getWindow(id);
+     if (!windowClass) {
+       LogUtil.warn(TAG, `Window is not ready when setting title button visibility, id: ${id}.`);
+@@ -361,7 +361,7 @@
+       return;
+     }
+     try {
+-      windowClass.setWindowTitleButtonVisible(visible, visible, visible);
++      windowClass.setWindowTitleButtonVisible(false, false, false);
+     } catch (exception) {
+       LogUtil.error(TAG, 'Failed to set window title button visibility. Cause: ' + JSON.stringify(exception));
+     }
+@@ -481,10 +481,10 @@
+   setUseNativeFrame(id: number, useNativeFrame: boolean) {
+     let windowClass = this.getWindow(id);
+     try {
+-      windowClass?.setWindowDecorVisible(useNativeFrame);
++      windowClass?.setWindowDecorVisible(false);
+       if (!this.ctxAdapter.isPadNormalModel()) {
+-        windowClass?.setWindowTitleButtonVisible(useNativeFrame, useNativeFrame, useNativeFrame);
+-        windowClass?.setWindowTitleMoveEnabled(useNativeFrame);
++        windowClass?.setWindowTitleButtonVisible(false, false, false);
++        windowClass?.setWindowTitleMoveEnabled(false);
+       } else {
+         LogUtil.info(TAG, 'tablet free multi-window model is disabled');
+       }
+--- a/web_engine/src/main/ets/adapter/SubWindowAdapter.ets
++++ b/web_engine/src/main/ets/adapter/SubWindowAdapter.ets
+@@ -114,7 +114,7 @@
+         const touchableReset = reusableWindow.subWindow.setWindowTouchable(true).catch((err: BusinessError) => {
+           LogUtil.error(TAG, 'Failed to reset reused SubWindow touchable: ' + JSON.stringify(err));
+         });
+-        reusableWindow.subWindow.setWindowDecorVisible(!param.hide_title_bar);
++        reusableWindow.subWindow.setWindowDecorVisible(false);
+         reusableWindow.localStorage.setOrCreate('windowOpacity', 1);
+         let paramsLink: SubscribedAbstractProperty<IParams> =
+           reusableWindow.localStorage.link('subWindowParams');
+@@ -377,7 +377,7 @@
+             this.showWindowWithFocus(windowClass, focusOnShow)
+               .then(() => {
+                 try {
+-                  windowClass.setWindowDecorVisible(!hideTitleBar);
++                  windowClass.setWindowDecorVisible(false);
+                   this.resizeSubWindow(windowClass, bounds.width, bounds.height);
+                   this.moveSubWindow(windowClass, bounds.left, bounds.top, parentId);
+                 } catch (exception) {
+--- a/web_engine/src/main/ets/adapter/SystemFloatingWindowAdapter.ets
++++ b/web_engine/src/main/ets/adapter/SystemFloatingWindowAdapter.ets
+@@ -151,7 +151,7 @@
+           return;
+         }
+         try {
+-          windowClass.setWindowDecorVisible(!param.hide_title_bar);
++          windowClass.setWindowDecorVisible(false);
+         } catch (exception) {
+           LogUtil.error(TAG, 'Failed to update floating window decor. Cause:' + JSON.stringify(exception));
+         }
