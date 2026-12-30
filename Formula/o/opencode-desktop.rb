@@ -4,6 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.7.0.tar.gz"
   sha256 "80e40681572056ebcd9e2edd1b28723935b49781c58af0b6734e77730503e344"
   license "MIT"
+  revision 1
 
   livecheck do
     url :stable
@@ -20,11 +21,11 @@ class OpencodeDesktop < Formula
   depends_on "ninja" => :build
   depends_on "node" => :build
   depends_on "ohos-sdk" => :build
-  depends_on "opencode" => :build
   depends_on "python@3.15" => :build
   depends_on "rust" => :build
   depends_on "social4hyq/core/libghostty-vt" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
+  depends_on "social4hyq/core/opencode" => :build
   depends_on "unzip" => [:build, :test]
 
   patch_root = Pathname(__dir__).parent.parent
