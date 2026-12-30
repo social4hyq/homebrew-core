@@ -7,7 +7,7 @@ class ObsidianDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 1
+  revision 2
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.16.2-r2"
     sha256 cellar: :any_skip_relocation, arm64_ohos: "d85198a3a1593894f5af3ab6745b230cd222fac7e8e733cbff2f64427d3b2eec"
@@ -274,7 +274,7 @@ class ObsidianDesktop < Formula
     libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
                     "obsidian-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v2/embed-unified-chrome.py").to_s,
            (libexec/"obsidian-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "obsidian-desktop"
 
@@ -425,7 +425,7 @@ class ObsidianDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v2"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
