@@ -2,14 +2,14 @@ class OrcaDesktop < Formula
   desc "Desktop shell for the Orca agent runtime (Electron window on its web client)"
   homepage "https://github.com/stablyai/orca"
   # Version follows the Orca release; shell sources live in Resources/orca-desktop
-  # and the host runtime comes from the `orca` formula (same upstream tag).
+  # and the embedded runtime is staged from the `orca` formula (same upstream tag).
   url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.326.tar.gz"
   sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -17,8 +17,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.326-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "dd8c03762c948e81bd2a25f1efcec841ce53193977712e8797588c1afbed073a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.326-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "57c095c65cd4059951fadf126f19029bd39d535b28dc9fd4a5e015d7990a6a72"
   end
 
   depends_on "gnu-tar" => :build
@@ -27,10 +27,13 @@ class OrcaDesktop < Formula
   depends_on "openjdk" => :build
   depends_on "orca" => :build
   depends_on "pcre2" => :build
+  depends_on "python@3.15" => :build
+  depends_on "ripgrep" => :build
   depends_on "unzip" => [:build, :test]
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/hap-app/quit-confirmation.cjs
@@ -220,12 +223,39 @@ class OrcaDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
-                    "orca-desktop-unsigned.hap"
+    orca_libexec = formula_opt_prefix("orca")/"libexec/orcad"
+    embed_spec = buildpath/"orca-embed.json"
+    embed_spec.write JSON.generate(
+      "files" => [
+        { "source" => (formula_opt_bin("node")/"node").to_s,
+          "target" => "libs/arm64-v8a/node.bin", "mode" => 0755,
+          "stored" => true, "executable" => true },
+        { "source" => (formula_opt_bin("ripgrep")/"rg").to_s,
+          "target" => "libs/arm64-v8a/rg.bin", "mode" => 0755,
+          "stored" => true, "executable" => true },
+        { "source" => (orca_libexec/"node_modules/node-pty/build/orca-napi-openharmony-arm64/pty.node").to_s,
+          "target" => "libs/arm64-v8a/pty.node", "mode" => 0644 },
+        { "source" => (orca_libexec/"node_modules/@parcel/watcher/build/Release/watcher.node").to_s,
+          "target" => "libs/arm64-v8a/watcher.node", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0.17.0").to_s,
+          "target" => "libs/arm64-v8a/libpcre2-8.so.0", "mode" => 0644 },
+        { "source" => (res/"embedded/native-preload.cjs").to_s,
+          "target" => "resources/resfile/resources/app/native-preload.cjs", "mode" => 0644 },
+      ],
+      "trees" => [
+        { "source" => orca_libexec.to_s,
+          "target" => "resources/resfile/resources/app/orca", "mode" => 0644 },
+      ],
+    )
+    embedded_hap = buildpath/"orca-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           tap_root/"Resources/_shared/embed-hap-files.py",
+           shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
+           embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap => "orca-desktop-unsigned.hap"
 
-    # ACL variant: CUSTOM_SANDBOX and READ_WRITE_USER_FILE let the shell spawn
-    # `orca` and read the host profile; the kernel ACLs keep WebAssembly and
-    # READ_PASTEBOARD makes paste work. Drop the manual full-disk permission
+    # ACL variant runs the bundled Orca runtime; the kernel ACLs keep WebAssembly
+    # working and READ_PASTEBOARD makes paste work. Drop the manual full-disk permission
     # reserved for Developer ID sideload installs, which the debug signing
     # profile does not cover.
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"orca-desktop-unsigned.hap", "module.json")
@@ -336,6 +366,16 @@ class OrcaDesktop < Formula
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing
+    %w[
+      libs/arm64-v8a/node.bin
+      libs/arm64-v8a/rg.bin
+      libs/arm64-v8a/pty.node
+      libs/arm64-v8a/watcher.node
+      libs/arm64-v8a/libpcre2-8.so.0
+      resources/resfile/resources/app/native-preload.cjs
+      resources/resfile/resources/app/orca/orcad-server.js
+      resources/resfile/resources/app/orca/web/web-index.html
+    ].each { |entry| assert_includes listing, entry }
     assert_match "resources/resfile/resources/app/attach.cjs", listing
     assert_match "resources/resfile/resources/app/ready.cjs", listing
     assert_match "resources/resfile/resources/app/tray.cjs", listing
@@ -395,6 +435,27 @@ class OrcaDesktop < Formula
                     ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
                  acl_requested.sort
     refute_includes acl_requested, "ohos.permission.ACCESS_USER_FULL_DISK"
+    assert module_json.fetch("module").fetch("extractNativeLibs")
+    assert_equal module_json.fetch("module").except("requestPermissions"),
+                 acl.fetch("module").except("requestPermissions")
+    exec_paths = %w[node.bin rg.bin].map { |name| "libs/arm64-v8a/#{name}" }
+    module_exec = module_json.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
+    acl_exec = acl.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") }
+    exec_paths.each do |target|
+      assert_includes module_exec, target
+      assert_includes acl_exec, target
+    end
+
+    req_file = testpath/"personalize-req.json"
+    out_dir = testpath/"personalize-out"
+    req_file.write JSON.generate("protocol_version" => 1, "variant" => "acl", "output_tree" => out_dir.to_s,
+                                 "host" => { "prefix" => (testpath/"no-brew").to_s, "home" => testpath.to_s,
+                                             "path" => "" })
+    system formula_opt_bin("node")/"node",
+           tap_root/"Resources/orca-desktop/personalize/prepare.cjs", "--request", req_file.to_s
+    rendered = JSON.parse((out_dir/"resources/resfile/resources/app/config.json").read)
+    assert_equal true, rendered.fetch("embedded")
+    refute rendered.key?("orca")
     system "unzip", "-tq", hap
 
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
