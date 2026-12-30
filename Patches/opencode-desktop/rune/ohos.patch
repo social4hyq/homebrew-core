@@ -450,10 +450,10 @@ index a256693..6753c3d 100644
  #[cfg(all(target_os = "windows", feature = "windows"))]
 diff --git a/crates/rune-window/src/ohos.rs b/crates/rune-window/src/ohos.rs
 new file mode 100644
-index 0000000..a5d413e
+index 0000000..051fd35
 --- /dev/null
 +++ b/crates/rune-window/src/ohos.rs
-@@ -0,0 +1,1561 @@
+@@ -0,0 +1,1598 @@
 +//! OpenHarmony windowing backend (OHOS NAPI + XComponent via `openharmony-ability`).
 +//!
 +//! The ArkTS UI thread owns the native XComponent surface. `openharmony-ability` delivers
@@ -1530,33 +1530,70 @@ index 0000000..a5d413e
 +    }));
 +}
 +
-+fn handle_axis(axis: AxisEventData, out: &mut Vec<WindowEvent>) {
-+    out.push(WindowEvent::CursorMoved {
-+        device_id: DeviceId::dummy(),
-+        position: PhysicalPosition::new(f64::from(axis.pointer.x), f64::from(axis.pointer.y)),
-+        time: None,
-+    });
-+    let (dx, dy) = if axis.scroll_step != 0 {
-+        let step = f32::from(axis.scroll_step as i16);
-+        if axis.delta_x.abs() > axis.delta_y.abs() {
-+            (step * axis.delta_x.signum() as f32, 0.0)
-+        } else {
-+            (0.0, step * axis.delta_y.signum() as f32)
++use openharmony_ability::arkui::arkui_input_binding::{UIInputAction, UIInputToolType};
++
++fn axis_wheel_delta(
++    is_mouse: bool,
++    action: UIInputAction,
++    delta_x: f64,
++    delta_y: f64,
++    scroll_step: i32,
++) -> Option<(MouseScrollDelta, TouchPhase, MouseScrollSource)> {
++    if !delta_x.is_finite() || !delta_y.is_finite() {
++        return None;
++    }
++    if is_mouse {
++        // OHOS wheel axis values are in degrees including the user's scroll-row
++        // multiplier, with positive values scrolling toward the content end. Rune
++        // expects negative dy for that direction and one line unit per notch.
++        let denom = 15.0 * f64::from(scroll_step.max(1));
++        let dx = (-delta_x / denom) as f32;
++        let dy = (-delta_y / denom) as f32;
++        if dx == 0.0 && dy == 0.0 {
++            return None;
 +        }
-+    } else {
-+        (axis.delta_x as f32, axis.delta_y as f32)
++        return Some((
++            MouseScrollDelta::LineDelta(dx, dy),
++            TouchPhase::Moved,
++            MouseScrollSource::Wheel,
++        ));
++    }
++
++    // Touchpad axis values are incremental pixels (tool_type, not scroll_step,
++    // distinguishes touchpad from wheel since MMI sets scroll rows for both).
++    let phase = match action {
++        UIInputAction::Down => TouchPhase::Started,
++        UIInputAction::Move => TouchPhase::Moved,
++        UIInputAction::Up => TouchPhase::Ended,
++        UIInputAction::Cancel => TouchPhase::Cancelled,
 +    };
-+    out.push(WindowEvent::MouseWheel {
-+        device_id: DeviceId::dummy(),
-+        delta: MouseScrollDelta::LineDelta(dx, dy),
-+        phase: TouchPhase::Moved,
-+        source: MouseScrollSource::Unknown,
-+        inverted: None,
-+        momentum: None,
-+        may_begin: None,
-+        momentum_follows: None,
-+        time: None,
-+    });
++    if !matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) && delta_x == 0.0 && delta_y == 0.0 {
++        return None;
++    }
++    Some((
++        MouseScrollDelta::PixelDelta(PhysicalPosition::new(-delta_x, -delta_y)),
++        phase,
++        MouseScrollSource::Touchpad,
++    ))
++}
++
++fn handle_axis(axis: AxisEventData, out: &mut Vec<WindowEvent>) {
++    let is_mouse = axis.pointer.tool_type == UIInputToolType::Mouse;
++    if let Some((delta, phase, source)) =
++        axis_wheel_delta(is_mouse, axis.pointer.action, axis.delta_x, axis.delta_y, axis.scroll_step)
++    {
++        out.push(WindowEvent::MouseWheel {
++            device_id: DeviceId::dummy(),
++            delta,
++            phase,
++            source,
++            inverted: None,
++            momentum: None,
++            may_begin: None,
++            momentum_follows: None,
++            time: None,
++        });
++    }
 +}
 +
 +fn emit_ime_key(code: OhosKeyCode, mods: ModifiersState, out: &mut Vec<WindowEvent>) {
