@@ -234,3 +234,105 @@ test('menuButtonPosition always keeps the 28px menu button left of the toggle wi
     assert.ok(rect.left - btnRight >= 4, `expected >=4 CSS px gap, got ${rect.left - btnRight}`);
   }
 });
+
+test('computeCaptionAvoidance leaves popups outside the top-right caption zone untouched', () => {
+  assert.deepEqual(chrome.computeCaptionAvoidance({ left: 8, top: 4, right: 240, bottom: 30 }, 1101, 735), { dx: 0, dy: 0 });
+  assert.deepEqual(chrome.computeCaptionAvoidance({ left: 950, top: 44, right: 1092, bottom: 400 }, 1101, 735), { dx: 0, dy: 0 });
+});
+
+test('computeCaptionAvoidance pushes a top-right picker clear of native caption buttons', () => {
+  const rect = { left: 549, top: 8.9, right: 1092.4, bottom: 432.9 };
+  const adj = chrome.computeCaptionAvoidance(rect, 1101, 735);
+  assert.equal(adj.dx, 0);
+  assert.ok(rect.top + adj.dy >= chrome.CAPTION_CONTROLS_HEIGHT_PX, `clears caption strip: ${adj.dy}`);
+  assert.ok(rect.bottom + adj.dy <= 735 - 8, 'keeps popup bottom inside viewport');
+});
+
+test('computeCaptionAvoidance shifts tall popups left of the caption zone when below-space is tight', () => {
+  const rect = { left: 860, top: 2, right: 1092, bottom: 725 };
+  const adj = chrome.computeCaptionAvoidance(rect, 1101, 735);
+  assert.equal(adj.dy, 0);
+  assert.ok(adj.dx < 0);
+  assert.ok(rect.right + adj.dx <= 1101 - chrome.CAPTION_CONTROLS_WIDTH_PX);
+  assert.ok(rect.left + adj.dx >= 8);
+});
+
+function fakePopperDocAndWin(initialRects) {
+  const els = initialRects.map((rect) => {
+    const el = {
+      writes: 0,
+      style: null,
+      getBoundingClientRect() {
+        const m = /(-?\d+(?:\.\d+)?)px (-?\d+(?:\.\d+)?)px/.exec(el.style.translate || '');
+        const dx = m ? Number(m[1]) : 0;
+        const dy = m ? Number(m[2]) : 0;
+        return {
+          left: rect.left + dx, top: rect.top + dy,
+          right: rect.right + dx, bottom: rect.bottom + dy,
+          width: rect.right - rect.left, height: rect.bottom - rect.top,
+        };
+      },
+    };
+    el.style = new Proxy({ translate: '' }, {
+      set(target, prop, value) {
+        target[prop] = value;
+        el.writes += 1;
+        return true;
+      },
+    });
+    return el;
+  });
+  const rafQueue = [];
+  const observers = [];
+  class FakeMO {
+    constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
+    observe() {}
+    disconnect() { this.disconnected = true; }
+  }
+  const body = {};
+  const doc = {
+    body,
+    documentElement: {},
+    querySelectorAll: (sel) => (sel === '[data-radix-popper-content-wrapper]' ? els : []),
+  };
+  const listeners = {};
+  const win = {
+    innerWidth: 1101,
+    innerHeight: 735,
+    MutationObserver: FakeMO,
+    requestAnimationFrame(cb) { rafQueue.push(cb); return rafQueue.length; },
+    getComputedStyle() { return { getPropertyValue: () => '1' }; },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    removeEventListener(type, fn) { listeners[type] = (listeners[type] || []).filter((f) => f !== fn); },
+  };
+  const flush = () => { while (rafQueue.length) rafQueue.shift()(); };
+  return { doc, win, els, observers, flush };
+}
+
+test('installCaptionAvoidance adjusts overlapping popper wrappers and converges without feedback loops', () => {
+  const base = { left: 549, top: 8.9, right: 1092.4, bottom: 432.9 };
+  const { doc, win, els, observers, flush } = fakePopperDocAndWin([base]);
+  const ctrl = chrome.installCaptionAvoidance(doc, win);
+  assert.ok(ctrl);
+  assert.equal(chrome.installCaptionAvoidance(doc, win), null);
+  assert.equal(els[0].writes, 1);
+  assert.equal(els[0].style.translate, '0px 39px');
+
+  const moved = els[0].getBoundingClientRect();
+  assert.ok(moved.top >= chrome.CAPTION_CONTROLS_HEIGHT_PX);
+  assert.ok(Math.abs(moved.left - base.left) < 1e-6);
+
+  observers[0].cb();
+  observers[0].cb();
+  flush();
+  assert.equal(els[0].writes, 1, 'idempotent pass writes style only once');
+
+  base.left = 40; base.right = 400; base.top = 200; base.bottom = 624;
+  observers[0].cb();
+  flush();
+  assert.equal(els[0].style.translate, '');
+  assert.equal(els[0].writes, 2);
+
+  ctrl.disconnect();
+  assert.equal(observers[0].disconnected, true);
+});

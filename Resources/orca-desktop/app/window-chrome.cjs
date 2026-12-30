@@ -15,6 +15,9 @@ const MENU_IPC_CHANNEL = 'orca-shell:window-chrome';
 const CLOUD_IPC_CHANNEL = 'orca-shell:cloud-auth';
 const CLOUD_EVENT_CHANNEL = 'orca-shell:cloud-auth-event';
 // The system caption button group occupies about 140 CSS px on OHOS PC.
+const CAPTION_CONTROLS_WIDTH_PX = 142;
+const CAPTION_CONTROLS_HEIGHT_PX = 40;
+const CAPTION_AVOID_MARGIN_PX = 8;
 const CONTROLS_INSET = 'calc(142px / var(--ui-zoom-factor, 1))';
 const MENU_TOGGLE_MARGIN = 36;
 const MENU_BUTTON_LEFT_OFFSET = 34;
@@ -743,6 +746,97 @@ function mountAppMenu(doc, win, ipc) {
   return { btn, layer, closeMenu, positionButton };
 }
 
+const captionAvoidanceInstalled = new WeakSet();
+
+function computeCaptionAvoidance(rect, viewportWidth, viewportHeight, controlsWidth = CAPTION_CONTROLS_WIDTH_PX, controlsHeight = CAPTION_CONTROLS_HEIGHT_PX) {
+  const vw = Math.max(0, Number(viewportWidth) || 0);
+  const vh = Math.max(0, Number(viewportHeight) || 0);
+  const zoneLeft = Math.max(0, vw - Math.max(0, controlsWidth));
+  const zoneBottom = Math.max(0, controlsHeight);
+  const overlaps = rect.right > zoneLeft && rect.left < vw && rect.top < zoneBottom && rect.bottom > 0;
+  if (!overlaps || !(rect.right > rect.left)) return { dx: 0, dy: 0 };
+
+  const downDelta = zoneBottom + CAPTION_AVOID_MARGIN_PX - rect.top;
+  if (rect.bottom + downDelta <= vh - CAPTION_AVOID_MARGIN_PX) {
+    return { dx: 0, dy: Math.round(downDelta) };
+  }
+
+  const leftDelta = zoneLeft - CAPTION_AVOID_MARGIN_PX - rect.right;
+  if (rect.left + leftDelta >= CAPTION_AVOID_MARGIN_PX) {
+    return { dx: Math.round(leftDelta), dy: 0 };
+  }
+
+  return { dx: 0, dy: Math.max(0, Math.round(downDelta)) };
+}
+
+function installCaptionAvoidance(doc, win) {
+  if (!doc || !win || captionAvoidanceInstalled.has(doc)) return null;
+  const root = doc.body || doc.documentElement;
+  if (!root) return null;
+  captionAvoidanceInstalled.add(doc);
+
+  const applied = new WeakMap();
+  let scheduled = false;
+  const raf = typeof win.requestAnimationFrame === 'function'
+    ? (cb) => win.requestAnimationFrame(cb)
+    : (cb) => setTimeout(cb, 16);
+
+  const update = () => {
+    scheduled = false;
+    let zoom = 1;
+    try {
+      const raw = win.getComputedStyle(doc.documentElement).getPropertyValue('--ui-zoom-factor');
+      const parsed = parseFloat(raw);
+      if (parsed > 0) zoom = parsed;
+    } catch {}
+    const cw = CAPTION_CONTROLS_WIDTH_PX / zoom;
+    const ch = CAPTION_CONTROLS_HEIGHT_PX / zoom;
+    const nodes = doc.querySelectorAll('[data-radix-popper-content-wrapper]');
+    for (const el of nodes) {
+      if (!el.style || typeof el.getBoundingClientRect !== 'function') continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      const prev = applied.get(el) || { dx: 0, dy: 0 };
+      const unadjusted = {
+        left: r.left - prev.dx,
+        top: r.top - prev.dy,
+        right: r.right - prev.dx,
+        bottom: r.bottom - prev.dy,
+      };
+      const next = computeCaptionAvoidance(unadjusted, win.innerWidth, win.innerHeight, cw, ch);
+      if (next.dx === prev.dx && next.dy === prev.dy) continue;
+      el.style.translate = next.dx || next.dy ? `${next.dx}px ${next.dy}px` : '';
+      applied.set(el, next);
+    }
+  };
+
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    raf(update);
+  };
+
+  const MO = (win && win.MutationObserver) || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
+  const observer = MO ? new MO(schedule) : null;
+  if (observer) {
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'data-side', 'data-state'],
+    });
+  }
+  if (typeof win.addEventListener === 'function') win.addEventListener('resize', schedule);
+  update();
+  return {
+    update,
+    disconnect() {
+      if (observer) observer.disconnect();
+      if (typeof win.removeEventListener === 'function') win.removeEventListener('resize', schedule);
+    },
+  };
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   try {
     const electron = require('electron');
@@ -781,8 +875,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     try { ipc = require('electron').ipcRenderer; } catch {}
     mountAppMenu(document, window, ipc);
   };
-  if (document.body) startMenu();
-  else window.addEventListener('DOMContentLoaded', startMenu);
+  if (document.body) {
+    startMenu();
+    installCaptionAvoidance(document, window);
+  } else {
+    window.addEventListener('DOMContentLoaded', () => {
+      startMenu();
+      installCaptionAvoidance(document, window);
+    });
+  }
 }
 
 module.exports = {
@@ -795,6 +896,10 @@ module.exports = {
   CLOUD_IPC_CHANNEL,
   CLOUD_EVENT_CHANNEL,
   CONTROLS_INSET,
+  CAPTION_CONTROLS_WIDTH_PX,
+  CAPTION_CONTROLS_HEIGHT_PX,
+  computeCaptionAvoidance,
+  installCaptionAvoidance,
   MENU_LABELS,
   baseCss,
   menuCss,
