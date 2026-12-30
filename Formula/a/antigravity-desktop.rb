@@ -6,6 +6,7 @@ class AntigravityDesktop < Formula
   sha256 "78a736776174209c47cc000b524e0adf69bf3eb577178630a58adcfc170bd311"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
 
+  revision 1
   livecheck do
     url :homepage
     regex(%r{antigravity-hub/(\d+(?:\.\d+)+)-\d+/linux-arm/}i)
@@ -225,6 +226,9 @@ class AntigravityDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
+           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
+
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -261,6 +265,10 @@ class AntigravityDesktop < Formula
 
     hap = libexec/"antigravity-desktop-unsigned.hap"
     libexec.install embedded_hap => "antigravity-desktop-unsigned.hap"
+    system (formula_opt_bin("python@3.15")/"python3").to_s,
+           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (libexec/"antigravity-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
+           "--formula", "antigravity-desktop"
 
     support = pkgshare/"ohos/support"
     support.mkpath
@@ -378,6 +386,13 @@ class AntigravityDesktop < Formula
     assert_equal "social4hyq/core/antigravity-desktop", descriptor["id"]
     assert_equal "hybrora-agy", descriptor["signing_profile"]
     hap = libexec/"antigravity-desktop-unsigned.hap"
+    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
+           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.agy", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
@@ -425,7 +440,7 @@ class AntigravityDesktop < Formula
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_equal "Hybrora AGY", package["productName"]
     assert_equal version.to_s, package["version"]
-    assert_equal "antigravity-bootstrap.cjs", package["main"]
+    assert_equal "unified-chrome-entry.cjs", package["main"]
     icon = testpath/"hybrora-a4-icon.png"
     icon.write Utils.safe_popen_read("unzip", "-p", hap, "resources/base/media/app_icon.png")
     assert_equal "d5ceeb368e3dd6aff39d690aa184a9aa05fdfffc8036fa018ebc9ac60c4361dc",
