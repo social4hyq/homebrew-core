@@ -1,17 +1,16 @@
 --- a/apps/docs/src/renderer/font-substitutes.ts
 +++ b/apps/docs/src/renderer/font-substitutes.ts
-@@ -162,3 +162,58 @@
+@@ -162,3 +162,60 @@
  }
  
  restore()
-+import { isOhosPlatform, mapTargetFor, mergedFontMap, nameKey } from '@genoffice/ui/ohos-font-map'
++import { isOhosPlatform, mapTargetFor, mergedFontMap, nameKey, setOhosMapFaceKeys } from '@genoffice/ui/ohos-font-map'
 +import { prefetchFaces, setFontMetricsProvider } from './font-resolve'
 +
 +let mapFaces: FontFace[] = []
-+let mapKeys = new Set<string>()
 +let applying = false
++let lastSig = ''
 +const mapBufs = new Map<string, ArrayBuffer>()
-+export const hasOhosMapFace = (name: string): boolean => mapKeys.has(nameKey(name.split(',')[0] ?? ''))
 +
 +export async function applyOhosFontMap(): Promise<void> {
 +  if (!isOhosPlatform() || typeof document === 'undefined' || !window.desktop?.ohosFontMap || applying) return
@@ -28,6 +27,9 @@
 +    const to = mapTargetFor(k, user, avail, avail)
 +    if (to && nameKey(to) !== k) want.set(k, to)
 +  }
++  const sig = JSON.stringify([...want].sort(), user)
++  if (sig === lastSig) return
++  lastSig = sig
 +  const nextFaces: FontFace[] = []
 +  const nextKeys = new Set<string>()
 +  for (const [from, to] of want) {
@@ -44,7 +46,7 @@
 +  }
 +  for (const f of mapFaces) document.fonts.delete(f)
 +  mapFaces = nextFaces
-+  mapKeys = nextKeys
++  setOhosMapFaceKeys(nextKeys)
 +  for (const f of nextFaces) document.fonts.add(f)
 +  setFontMetricsProvider(undefined)
 +  await prefetchFaces([...nextKeys])

@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 7
+  revision 8
 
   livecheck do
     url :stable

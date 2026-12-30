@@ -1,6 +1,6 @@
 --- a/packages/ui/src/ohos-font-map.ts
 +++ b/packages/ui/src/ohos-font-map.ts
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,54 @@
 +import defaults from './ohos-font-defaults.json'
 +
 +export const DEFAULT_FONT_MAP: Readonly<Record<string, string>> = defaults
@@ -47,4 +47,11 @@
 +  if (!head || declaredAvail(head)) return null
 +  const to = userTargetFor(user, head) ?? defaultTargetFor(head)
 +  return to && targetAvail(to) ? to : null
++}
++let ohosMapFaceKeys: ReadonlySet<string> = new Set()
++export function setOhosMapFaceKeys(keys: Iterable<string>): void {
++  ohosMapFaceKeys = new Set(keys)
++}
++export function hasOhosMapFace(name: string): boolean {
++  return ohosMapFaceKeys.has(nameKey(name.split(',')[0] ?? ''))
 +}
