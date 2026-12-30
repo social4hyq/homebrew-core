@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.7.tar.gz"
   sha256 "0f77d5d2b259c8149bc89bbb5ef4d18cc659f336c64bca553aa8f103f2ef1f1c"
   license "MIT"
-  revision 9
+  revision 10
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.7-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "6f42e26b602b816fc9694c3e9ca04af6d9accc46b18f69ee554696e78b0ec351"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.7-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "c3a2d0fd7849cdebf8a4876c6122198d8403a2e4ba5a84aa477188b629f9332b"
   end
 
   depends_on "cmake" => :build
@@ -22,6 +22,7 @@ class OpencodeDesktop < Formula
   depends_on "node" => :build
   depends_on "ohos-sdk" => :build
   depends_on "opencode" => :build
+  depends_on "python@3.15" => :build
   depends_on "rust" => :build
   depends_on "social4hyq/core/libghostty-vt" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
@@ -70,6 +71,7 @@ class OpencodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/embed-hap-files.py
     Resources/opencode-desktop/Cargo.lock
     Resources/opencode-desktop/app-package.json
     Resources/opencode-desktop/assets/icon.png
@@ -310,7 +312,17 @@ class OpencodeDesktop < Formula
 
     built_hap = hap/"entry/build/default/outputs/default/entry-default-unsigned.hap"
     odie "hvigor did not produce #{built_hap}" unless built_hap.file?
-    libexec.install built_hap => "opencode-desktop-unsigned.hap"
+    embed_spec = buildpath/"opencode-embed.json"
+    embed_spec.write JSON.generate("files" => [
+      { "source" => (formula_opt_bin("opencode")/"opencode").to_s,
+        "target" => "libs/arm64-v8a/opencode.bin", "mode" => 0755,
+        "stored" => true, "executable" => true },
+    ])
+    embedded_hap = buildpath/"opencode-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           tap_root/"Resources/_shared/embed-hap-files.py",
+           built_hap, embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap => "opencode-desktop-unsigned.hap"
 
     hap_file = libexec/"opencode-desktop-unsigned.hap"
     module_json = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap_file, "module.json"))
@@ -408,8 +420,16 @@ class OpencodeDesktop < Formula
       assert_includes acl_permissions, name
     end
     refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
+    assert_equal manifest.fetch("module").except("requestPermissions"),
+                 acl.fetch("module").except("requestPermissions")
 
     listing = shell_output("unzip -Z1 #{hap}")
+    assert_match "libs/arm64-v8a/opencode.bin", listing
+    assert manifest.fetch("module").fetch("extractNativeLibs")
+    assert_includes manifest.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/opencode.bin"
+    assert_includes acl.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/opencode.bin"
     assert_match "libs/arm64-v8a/libopencode_desktop_ohos.so", listing
     assert_match "libs/arm64-v8a/libopencode_hex.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
