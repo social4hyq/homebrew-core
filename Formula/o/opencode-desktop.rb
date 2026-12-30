@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.7.0.tar.gz"
   sha256 "80e40681572056ebcd9e2edd1b28723935b49781c58af0b6734e77730503e344"
   license "MIT"
-  revision 1
+  revision 2
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.7.0-r2"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "5045a25e30df72ef9e6e9ab455013b54a599137a1542dc4aad6c0a6fd08021ec"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.7.0-r3"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1d067e3aa574f20e34fa8582754ea44b06db0b35d21d857599af5645c780b4f4"
   end
 
   depends_on "cmake" => :build
