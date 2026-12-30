@@ -92,6 +92,23 @@ if(process.argv[2]==="profile" && process.argv[3]==="show") {
 }
 if(process.argv[2]==="profile" && process.argv[3]==="acl-covers") {
   if(!profileCreated()) { console.error("ohos-hap: ERR_INVALID_REQUEST: unknown signing profile"); process.exit(1); }
+  if(process.env.FAKE_ACL_FORBID_PERMISSION) {
+    let perms=[];
+    const pi=process.argv.indexOf("--permissions");
+    if(pi>=0 && process.argv[pi+1]) perms=process.argv[pi+1].split(",");
+    else {
+      const hi=process.argv.indexOf("--hap");
+      if(hi>=0) {
+        const {spawnSync}=require("node:child_process");
+        const u=spawnSync("unzip",["-p",process.argv[hi+1],"module.json"],{encoding:"utf8"});
+        try { perms=(JSON.parse(u.stdout).module.requestPermissions||[]).map(p=>p.name); } catch {}
+      }
+    }
+    if(perms.includes(process.env.FAKE_ACL_FORBID_PERMISSION)) {
+      console.log(JSON.stringify({protocol_version:1,covers:false,acl_required:[process.env.FAKE_ACL_FORBID_PERMISSION],allowed_acls:[],missing_acls:[process.env.FAKE_ACL_FORBID_PERMISSION]}));
+      process.exit(0);
+    }
+  }
   // A refresh writes a marker; acl-covers then reports covered (simulates a
   // profile regenerated against the ACL-carrying HAP).
   const refreshed = process.env.FAKE_ACL_REFRESHED && fs.existsSync(process.env.FAKE_ACL_REFRESHED);
@@ -997,6 +1014,44 @@ test("install --ensure-acl: no refresh when profile already covers ACLs", () => 
   });
   assert.equal(res.status, 0, res.stderr + res.stdout);
   assert.equal(fs.existsSync(refreshLog), false, "refresh must not be called when covered");
+});
+
+function setBasePermissions(app, names) {
+  const fixture = path.join(tmp, `${app.doc.id.replaceAll("/", "_")}-base-fixture`);
+  fs.mkdirSync(fixture, { recursive: true });
+  fs.writeFileSync(path.join(fixture, "module.json"), JSON.stringify({
+    app: { bundleName: "com.example.app", versionName: "1.0", versionCode: 1 },
+    module: { name: "entry", requestPermissions: names.map((name) => ({ name })) },
+  }));
+  const z = spawnSync("zip", ["-q", "-r", app.hap, "module.json"], { cwd: fixture });
+  assert.equal(z.status, 0, z.stderr?.toString());
+  app.doc.artifact.sha256 = sha(fs.readFileSync(app.hap));
+  fs.writeFileSync(path.join(app.dir, "app.json"), JSON.stringify(app.doc));
+}
+
+test("ACL preflight checks overlay permissions rather than union with base HAP", () => {
+  const app = makeOverlayAclApp("overlay-replaces-base");
+  setBasePermissions(app, ["ohos.permission.ACCESS_USER_FULL_DISK", "ohos.permission.INTERNET"]);
+  const refreshLog = path.join(tmp, "overlay-replaces-base-refresh.log");
+  const forbid = "ohos.permission.ACCESS_USER_FULL_DISK";
+  const doctor = run(["doctor", "overlay-replaces-base"], {
+    ...env, FAKE_ACL_FORBID_PERMISSION: forbid, FAKE_AUTH_STATE: "not-logged-in",
+  });
+  assert.equal(doctor.status, 0, doctor.stderr + doctor.stdout);
+  const doctorAcl = JSON.parse(doctor.stdout).checks.find((c) => c.id === "signing.acl");
+  assert.equal(doctorAcl.status, "ok", JSON.stringify(doctorAcl));
+
+  const aclInstall = run(["install", "overlay-replaces-base", "--method", "hdc"], {
+    ...env, FAKE_ACL_FORBID_PERMISSION: forbid, FAKE_AUTH_STATE: "not-logged-in",
+    FAKE_ACL_REFRESH_LOG: refreshLog,
+  });
+  assert.equal(aclInstall.status, 0, aclInstall.stderr + aclInstall.stdout);
+  assert.equal(fs.existsSync(refreshLog), false, "covered overlay ACLs must not trigger profile refresh");
+
+  const basicInstall = run(["install", "overlay-replaces-base", "--variant", "basic", "--method", "hdc"], {
+    ...env, FAKE_ACL_FORBID_PERMISSION: forbid, FAKE_AUTH_STATE: "not-logged-in",
+  });
+  assert.notEqual(basicInstall.status, 0, "basic variant actually requests ACCESS_USER_FULL_DISK");
 });
 
 test("install --ensure-acl: signing profile selects its own project", () => {

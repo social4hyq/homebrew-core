@@ -579,20 +579,12 @@ function signingChecksFromDoctor(hapDoc, profileName) {
   return { checks, profileMissing, profileKind: profile?.kind || null };
 }
 
-function descriptorPermissionNames(doc, dir) {
+function descriptorPermissionNames(doc, dir, variant) {
   const names = new Set();
-  try {
-    const unsigned = resolvePath(dir, doc.artifact.path);
-    const res = spawnSync("unzip", ["-p", unsigned, "module.json"], {
-      encoding: "utf8", timeout: 30000, maxBuffer: 16 * 1024 * 1024,
-    });
-    if (res.status === 0) {
-      const manifest = JSON.parse(res.stdout);
-      for (const p of manifest.module?.requestPermissions || []) if (p && p.name) names.add(p.name);
-    }
-  } catch { /* best effort for diagnostics */ }
-  const variantName = doc.variants?.default || "basic";
+  const variantName = variant || doc.variants?.default || "basic";
   const variantDef = doc.variants?.definitions?.[variantName];
+  // module-overlay.cjs replaces module.json wholesale with the overlay, so
+  // the selected variant's permissions are the overlay's (not a union with base).
   if (variantDef?.module_overlay) {
     try {
       let overlay = resolvePath(dir, variantDef.module_overlay);
@@ -603,15 +595,28 @@ function descriptorPermissionNames(doc, dir) {
       if (fs.existsSync(overlay)) {
         const manifest = JSON.parse(fs.readFileSync(overlay, "utf8"));
         const moduleDoc = manifest.module || manifest;
-        for (const p of moduleDoc.requestPermissions || []) if (p && p.name) names.add(p.name);
+        if (Array.isArray(moduleDoc.requestPermissions)) {
+          for (const p of moduleDoc.requestPermissions) if (p && p.name) names.add(p.name);
+          return [...names];
+        }
       }
-    } catch { /* best effort for diagnostics */ }
+    } catch { /* fall back to base module.json below */ }
   }
+  try {
+    const unsigned = resolvePath(dir, doc.artifact.path);
+    const res = spawnSync("unzip", ["-p", unsigned, "module.json"], {
+      encoding: "utf8", timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+    });
+    if (res.status === 0) {
+      const manifest = JSON.parse(res.stdout);
+      for (const p of manifest.module?.requestPermissions || []) if (p && p.name) names.add(p.name);
+    }
+  } catch { /* best effort for diagnostics */ }
   return [...names];
 }
 
-function aclCoverageCheck(hapBin, profileName, profileKind, authState, doc, dir) {
-  const permissions = descriptorPermissionNames(doc, dir);
+function aclCoverageCheck(hapBin, profileName, profileKind, authState, doc, dir, variant) {
+  const permissions = descriptorPermissionNames(doc, dir, variant);
   const res = spawnSync(hapBin, ["profile", "acl-covers", profileName, "--permissions", permissions.join(",")], {
     encoding: "utf8", timeout: 30000, env: sanitizedEnv(),
   });
@@ -660,7 +665,7 @@ function hdcVersionProbe() {
   return !res.error;
 }
 
-function collectDoctorChecks({ id, device, hapBin, devBin }) {
+function collectDoctorChecks({ id, device, hapBin, devBin, variant }) {
   const checks = [];
   const tools = {
     "ohos-hap": fs.existsSync(hapBin),
@@ -726,7 +731,7 @@ function collectDoctorChecks({ id, device, hapBin, devBin }) {
         signing = signingChecksFromDoctor(hapDoc, profileName);
         if (hapDoc.profile?.exists && hapDoc.profile.ready) {
           const aclCheck = aclCoverageCheck(hapBin, profileName, hapDoc.profile.kind,
-            hapDoc.auth?.state, doc, dir);
+            hapDoc.auth?.state, doc, dir, variant);
           if (aclCheck) signing.checks.push(aclCheck);
         }
       } else {
@@ -1330,7 +1335,7 @@ function cmdInstall(o) {
     !!(process.stdin && process.stdin.isTTY) && !!(process.stdout && process.stdout.isTTY);
   let report;
   for (;;) {
-    report = collectDoctorChecks({ id: doc.id, device: o.device, hapBin, devBin });
+    report = collectDoctorChecks({ id: doc.id, device: o.device, hapBin, devBin, variant });
     if (human) {
       status("正在检查安装环境");
       printChecklist(report.checks, (line) => progress(o.progress_prefix ? `${label}${line}` : line));
