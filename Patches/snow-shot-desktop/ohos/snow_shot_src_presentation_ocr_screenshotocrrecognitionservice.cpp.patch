@@ -16,9 +16,9 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
  #include <QJsonObject>
  #include <QMetaObject>
  #include <QProcess>
-@@ -38,6 +42,106 @@
- namespace {
- using namespace snow_shot::ocr::protocol;
+@@ -66,6 +70,106 @@
+     Q_UNREACHABLE();
+ }
  
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +QByteArray recognizeInProcess(SnowOcrHandle* handle, const QImage& source) {
@@ -123,7 +123,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
  void renderFilteredImage(QImage source, const QRectF& canvasRect,
                           const std::shared_ptr<ScreenshotOcrPresentation>& presentation,
                           const QColor& backgroundColor, SnowCanvasRegionFilterScratch* scratch,
-@@ -94,6 +198,7 @@
+@@ -122,6 +226,7 @@
                                              : options.offlineRoot;
              m_modelAssetOptions = {offlineRoot, options.cacheRoot, options.proxyUrl,
                                     options.modelType};
@@ -131,7 +131,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
              m_assetManager = std::make_unique<ScreenshotOcrAssets>(m_modelAssetOptions, owner);
              connect(m_assetManager.get(), &ScreenshotOcrAssets::statusChanged, owner,
                      [this](const ScreenshotOcrAssetStatus& status) {
-@@ -341,12 +446,17 @@
+@@ -379,12 +484,17 @@
              m_staged.reset();
          }
          if (m_active == job) {
@@ -149,9 +149,9 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
          }
          QObject::disconnect(job->receiverDestroyed);
          if (!job->request.renderOnly) {
-@@ -430,8 +540,10 @@
-             (!configuration.modelHotStart || !configuration.residentProcess))
-             m_invalidateWarmSession = true;
+@@ -475,8 +585,10 @@
+         if (modelChanged || (!m_configuration.residentProcess && configuration.residentProcess))
+             m_lastAssetFailure.reset();
          m_configuration = configuration;
 +#if !defined(Q_OS_OHOS) && !defined(Q_OS_HARMONY)
          if (accelerationChanged && processReady())
@@ -160,7 +160,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
          m_modelType = configuration.modelType;
          if (modelChanged) {
              if (m_assetManager != nullptr) {
-@@ -603,6 +715,9 @@
+@@ -648,6 +760,9 @@
      }
  
      bool ensureProcess() {
@@ -170,7 +170,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
          if ((!assetsReady() && !m_paragraphAssets.valid()) || m_stopping)
              return false;
          if (m_transport != nullptr)
-@@ -665,6 +780,7 @@
+@@ -710,6 +825,7 @@
                  processFailed("ready_timeout");
          });
          return true;
@@ -178,7 +178,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
      }
  
      void sendFrame(const QByteArray& frame) {
-@@ -727,6 +843,160 @@
+@@ -772,6 +888,160 @@
      bool processStopping() const {
          return m_processState == ProcessState::Stopping;
      }
@@ -339,7 +339,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
      bool residentEffective() const {
          return m_configuration.residentProcess && !m_residentSuspended;
      }
-@@ -856,6 +1126,11 @@
+@@ -905,6 +1175,11 @@
                  m_processState = ProcessState::Stopping;
                  stopTransport(ScreenshotOcrTransport::StopReason::Shutdown);
              }
@@ -351,7 +351,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
              return;
          }
          const bool undelivered =
-@@ -885,6 +1160,10 @@
+@@ -934,6 +1209,10 @@
          }
          if (!ensureProcess() || !processReady())
              return;
@@ -362,7 +362,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
  
          // Only one transfer may own the mapping, and only one copied image waits ahead.
          std::shared_ptr<Job> nextImage;
-@@ -1455,6 +1734,7 @@
+@@ -1504,6 +1783,7 @@
      }
  
      void processFailed(const char* stage, const QString& error = {}, QJsonObject fields = {}) {
@@ -370,7 +370,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp t
          if (m_transport == nullptr || m_stopping || processStopping())
              return;
          fields.insert(QStringLiteral("stage"), QString::fromLatin1(stage));
-@@ -1598,6 +1878,10 @@
+@@ -1654,6 +1934,10 @@
      QThread* m_transportThread = nullptr;
      std::vector<QPointer<QThread>> m_transportThreads;
      ScreenshotOcrTransport* m_transport = nullptr;

@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/rust/snow-shot-mcp/src/app_client.rs for OHOS.
 
 --- a/snow_shot/rust/snow-shot-mcp/src/app_client.rs
 +++ b/snow_shot/rust/snow-shot-mcp/src/app_client.rs
-@@ -270,7 +270,7 @@
+@@ -313,13 +313,22 @@
          if !metadata.is_file() || metadata.len() > 16384 {
              return Err(AppClientError::InvalidDescriptor);
          }
@@ -11,7 +11,6 @@ OHOS: adapt snow_shot/rust/snow-shot-mcp/src/app_client.rs for OHOS.
          {
              use std::os::unix::fs::PermissionsExt;
              if metadata.permissions().mode() & 0o077 != 0 {
-@@ -277,6 +277,15 @@
                  return Err(AppClientError::InvalidDescriptor);
              }
          }
@@ -27,16 +26,16 @@ OHOS: adapt snow_shot/rust/snow-shot-mcp/src/app_client.rs for OHOS.
          let mut bytes = Vec::new();
          file.take(16385)
              .read_to_end(&mut bytes)
-@@ -287,7 +296,7 @@
+@@ -330,7 +339,7 @@
          let descriptor: Descriptor =
              serde_json::from_slice(&bytes).map_err(|_| AppClientError::InvalidDescriptor)?;
          validate_descriptor(&descriptor)?;
 -        #[cfg(all(unix, not(target_os = "macos")))]
 +        #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
-         if PathBuf::from(&descriptor.socket).parent() != self.descriptor_path.parent() {
+         if PathBuf::from(&descriptor.socket).parent() != descriptor_path.parent() {
              return Err(AppClientError::InvalidDescriptor);
          }
-@@ -296,7 +305,7 @@
+@@ -339,7 +348,7 @@
              use std::os::unix::fs::MetadataExt;
              validate_socket_directory(&descriptor, metadata.uid())?;
          }
@@ -45,7 +44,7 @@ OHOS: adapt snow_shot/rust/snow-shot-mcp/src/app_client.rs for OHOS.
              descriptor.socket.as_str().to_ns_name::<GenericNamespaced>()
          } else {
              descriptor.socket.as_str().to_fs_name::<GenericFilePath>()
-@@ -570,7 +579,7 @@
+@@ -612,7 +621,7 @@
      {
          return Err(AppClientError::InvalidDescriptor);
      }
@@ -54,7 +53,7 @@ OHOS: adapt snow_shot/rust/snow-shot-mcp/src/app_client.rs for OHOS.
      if !d
          .socket
          .starts_with(&format!("{}-", crate::edition::MCP_NAME))
-@@ -641,6 +650,22 @@
+@@ -701,6 +710,22 @@
                  crate::edition::REGISTRY_NAME,
                  crate::edition::MCP_NAME
              ))

@@ -1,0 +1,12 @@
+OHOS: allow the "error" field in diagnostic records (moved from diagnostics.cpp in 1.10.0).
+
+--- a/snow_shot/src/diagnostics/diagnosticrecord.cpp
++++ b/snow_shot/src/diagnostics/diagnosticrecord.cpp
+@@ -170,6 +170,7 @@
+                                        QStringLiteral("exit_signal"),
+                                        QStringLiteral("native_exit_reason"),
+                                        QStringLiteral("outcome"),
++                                       QStringLiteral("error"),
+                                        QStringLiteral("dump_id"),
+                                        QStringLiteral("dump_file"),
+                                        QStringLiteral("created"),

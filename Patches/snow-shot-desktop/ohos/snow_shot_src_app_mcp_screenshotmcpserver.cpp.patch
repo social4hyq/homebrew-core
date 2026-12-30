@@ -58,28 +58,20 @@ OHOS: adapt snow_shot/src/app/mcp/screenshotmcpserver.cpp for OHOS.
          connect(m_server, &QLocalServer::newConnection, this, [this] { accept(); });
          auto* deadlines = new QTimer(this);
          connect(deadlines, &QTimer::timeout, this, [this] {
-@@ -501,13 +541,15 @@
- QString ScreenshotMcpServer::defaultRuntimeDirectory() {
-     if (!edition::isMini && distribution::isStoreManaged())
-         return distribution::mcpRuntimeDirectory();
--#ifdef Q_OS_WIN
+@@ -500,6 +540,12 @@
+ 
+ ScreenshotMcpServer::ScreenshotMcpServer(QObject* parent, QString runtimeDirectory)
+     : QObject(parent) {
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +    // The external stdio bridge runs as a host process, so publish the
 +    // descriptor and socket under the host-visible user data directory.
-+    const QString hostDirectory = snow_shot::platform::ohos::mcpRuntimeDirectory();
-+    if (!hostDirectory.isEmpty())
-+        return hostDirectory;
++    if (runtimeDirectory.isEmpty())
++        runtimeDirectory = snow_shot::platform::ohos::mcpRuntimeDirectory();
 +#endif
-     return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
-         .filePath(edition::registryName() + QStringLiteral("/mcp"));
--#else
--    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
--        .filePath(edition::registryName() + QStringLiteral("/mcp"));
--#endif
- }
- ScreenshotMcpServer::ScreenshotMcpServer(QObject* parent, QString runtimeDirectory)
-     : QObject(parent) {
-@@ -559,7 +601,10 @@
+     if (!runtimeDirectory.isEmpty()) {
+         m_runtimeDirectory = std::move(runtimeDirectory);
+         m_descriptorPath =
+@@ -544,7 +590,10 @@
  #ifdef Q_OS_WIN
      m_socketName = edition::productId() + QStringLiteral("-mcp-") + m_generation;
  #else
@@ -91,7 +83,7 @@ OHOS: adapt snow_shot/src/app/mcp/screenshotmcpserver.cpp for OHOS.
      // Keep sun_path below macOS's 104-byte capacity, independent of HOME/TMPDIR.
      // QTemporaryDir atomically creates a new 0700 directory; never reuse a PID path.
      m_socketDirectory = std::make_unique<QTemporaryDir>(
-@@ -613,6 +658,10 @@
+@@ -598,6 +647,10 @@
                                }),
                                Qt::BlockingQueuedConnection);
      if (!listenError.isEmpty() || !writeDescriptor()) {
@@ -102,22 +94,22 @@ OHOS: adapt snow_shot/src/app/mcp/screenshotmcpserver.cpp for OHOS.
          stop();
          return fail(listenError.isEmpty() ? McpStartupError::Descriptor
                                            : McpStartupError::LocalEndpoint);
-@@ -783,10 +832,21 @@
+@@ -768,10 +821,21 @@
  bool ScreenshotMcpServer::writeDescriptor() {
      QSaveFile file(m_descriptorPath);
      file.setDirectWriteFallback(false);
 -    if (!file.open(QIODevice::WriteOnly) ||
 -        !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
 +    if (!file.open(QIODevice::WriteOnly)) {
-         return false;
-     }
++        return false;
++    }
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
 +    // The stdio bridge runs in a separate host process (different uid/group)
 +    // that only needs to read the token-bearing descriptor.
 +    if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
 +                             QFileDevice::ReadGroup)) {
-+        return false;
-+    }
+         return false;
+     }
 +#else
 +    if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
 +        return false;
