@@ -1,0 +1,13 @@
+diff --git a/packages/process-daemon/src/transport/unix.rs b/packages/process-daemon/src/transport/unix.rs
+index e1d15e0..7d54126 100644
+--- a/packages/process-daemon/src/transport/unix.rs
++++ b/packages/process-daemon/src/transport/unix.rs
+@@ -46,7 +46,7 @@ impl Listener {
+     /// `listen == false` leaves the listener out of the poll set (accept back-off).
+     pub fn wait(&self, wake: &Wake, listen: bool, timeout: Duration) -> io::Result<Readiness> {
+         let wake_fd = PollFd::new(wake.reader.as_fd(), PollFlags::POLLIN);
+-        let mut fds = [wake_fd, wake_fd];
++        let mut fds = [wake_fd.clone(), wake_fd];
+         let count = match &self.0 {
+             Some(listener) if listen => {
+                 fds[1] = PollFd::new(listener.as_fd(), PollFlags::POLLIN);

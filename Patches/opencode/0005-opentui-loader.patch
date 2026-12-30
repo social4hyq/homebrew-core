@@ -1,0 +1,49 @@
+diff --git a/chunk-bun-ckdbbp9t.js b/chunk-bun-ckdbbp9t.js
+index 56b1e35..a96ba26 100644
+--- a/chunk-bun-ckdbbp9t.js
++++ b/chunk-bun-ckdbbp9t.js
+@@ -5995,6 +5995,7 @@ function resolveBundledDefaultParserAsset(relativePath, fallbackPath) {
+ var NATIVE_FILE_NAMES = {
+   darwin: "libopentui.dylib",
+   linux: "libopentui.so",
++  openharmony: "libopentui.so",
+   win32: "opentui.dll"
+ };
+ function getNativeAssetDescriptor(target) {
+@@ -6073,6 +6074,12 @@ async function resolveNativeLibraryPath() {
+       return (await import("@opentui/core-linux-arm64")).default;
+     }
+   }
++  if (process.platform === "openharmony") {
++    if (process.arch === "arm64") {
++      return (await import("@opentui/core-openharmony-arm64")).default;
++    }
++    throw new Error(`OpenTUI is not supported on OpenHarmony ${process.arch}`);
++  }
+   if (process.platform === "win32") {
+     if (process.arch === "x64") {
+       return (await import("@opentui/core-win32-x64")).default;
+diff --git a/chunk-node-0d21k9fy.js b/chunk-node-0d21k9fy.js
+index 41bc524..c6f989b 100644
+--- a/chunk-node-0d21k9fy.js
++++ b/chunk-node-0d21k9fy.js
+@@ -6005,6 +6005,7 @@ import { resolve as resolve2 } from "node:path";
+ var NATIVE_FILE_NAMES = {
+   darwin: "libopentui.dylib",
+   linux: "libopentui.so",
++  openharmony: "libopentui.so",
+   win32: "opentui.dll"
+ };
+ function getNativeAssetDescriptor(target) {
+diff --git a/node-assets.js b/node-assets.js
+index bcfbe35..23b5985 100644
+--- a/node-assets.js
++++ b/node-assets.js
+@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
+ var NATIVE_FILE_NAMES = {
+   darwin: "libopentui.dylib",
+   linux: "libopentui.so",
++  openharmony: "libopentui.so",
+   win32: "opentui.dll"
+ };
+ function getNativeAssetDescriptor(target) {
