@@ -2,7 +2,9 @@
 'use strict';
 
 // Inject host-home into the HAP so the app points HERDR_APP_HOME at
-// `<home>/.config/herdr-app`.
+// `<home>/.config/herdr-app`. By default the HAP runs its bundled herdr-core;
+// only write the harbor-core marker when HERDR_APP_HARBOR_BRIDGE=1 explicitly
+// opts into a host Harbor-supervised core.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -20,6 +22,6 @@ if (typeof home !== 'string' || !path.isAbsolute(home)) {
 const appDir = path.join(request.output_tree, 'resources', 'resfile', 'resources', 'app');
 fs.mkdirSync(appDir, { recursive: true, mode: 0o700 });
 fs.writeFileSync(path.join(appDir, 'host-home'), `${home}\n`);
-if (request.variant !== 'basic') {
+if (process.env.HERDR_APP_HARBOR_BRIDGE === '1') {
   fs.writeFileSync(path.join(appDir, 'harbor-core'), '1\n');
 }

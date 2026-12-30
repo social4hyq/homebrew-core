@@ -34,23 +34,35 @@ fs.writeFileSync(requestPath, JSON.stringify(request), { mode: 0o600 });
 const personalizer = process.env.HERDR_PREPARE
   || path.join(prefix, 'opt', 'herdr-app-desktop', 'share', 'herdr-app-desktop', 'ohos', 'personalize', 'prepare.cjs');
 const node = path.join(prefix, 'opt', 'node', 'bin', 'node');
-const runPrepare = () => spawnSync(node, [personalizer, '--protocol', '1', '--request', requestPath], {
+const runPrepare = (bridge) => spawnSync(node, [personalizer, '--protocol', '1', '--request', requestPath], {
   encoding: 'utf8',
-  env: { ...process.env, HOME: home, PATH: `${prefix}/bin:${process.env.PATH || ''}` },
+  env: {
+    ...process.env,
+    HERDR_APP_HARBOR_BRIDGE: bridge ? '1' : '0',
+    HOME: home,
+    PATH: `${prefix}/bin:${process.env.PATH || ''}`,
+  },
 });
 
-let run = runPrepare();
-assert.equal(run.status, 0, run.stderr + run.stdout);
+const appOutput = path.join(outputTree, 'resources', 'resfile', 'resources', 'app');
+for (const bridge of [false, true]) {
+  fs.rmSync(outputTree, { recursive: true, force: true });
+  let run = runPrepare(bridge);
+  assert.equal(run.status, 0, run.stderr + run.stdout);
 
-assert.equal(fs.readFileSync(path.join(outputTree, 'resources', 'resfile', 'resources', 'app', 'host-home'), 'utf8'), `${home}\n`);
-assert.equal(fs.readFileSync(path.join(outputTree, 'resources', 'resfile', 'resources', 'app', 'harbor-core'), 'utf8'), '1\n');
-assert.equal(fs.existsSync(path.join(home, '.zshrc')), false, 'personalization must not modify shell config');
-// Terminal/app personalization stays agent-agnostic: no hooks, wrappers, or
-// agent config files are installed.
-assert.deepEqual(fs.readdirSync(home), [], 'personalization must not write into the host home');
+  assert.equal(fs.readFileSync(path.join(appOutput, 'host-home'), 'utf8'), `${home}\n`);
+  if (bridge) {
+    assert.equal(fs.readFileSync(path.join(appOutput, 'harbor-core'), 'utf8'), '1\n');
+  } else {
+    assert.equal(fs.existsSync(path.join(appOutput, 'harbor-core')), false,
+      'acl variant must use bundled core unless Harbor bridge is opted in');
+  }
+  assert.equal(fs.existsSync(path.join(home, '.zshrc')), false, 'personalization must not modify shell config');
+  assert.deepEqual(fs.readdirSync(home), [], 'personalization must not write into the host home');
 
-run = runPrepare();
-assert.equal(run.status, 0, run.stderr + run.stdout);
-assert.deepEqual(fs.readdirSync(home), []);
+  run = runPrepare(bridge);
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.deepEqual(fs.readdirSync(home), []);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });

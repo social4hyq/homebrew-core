@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 49
+  revision 50
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -336,6 +336,9 @@ class HerdrAppDesktop < Formula
       herdr-core Homebrew formula at runtime. Deploy the HAP with:
         ohos-app install herdr-app-desktop --ensure-acl
         ohos-app start herdr-app-desktop
+
+      To connect to a host Harbor-supervised herdr-core instead, deploy with:
+        HERDR_APP_HARBOR_BRIDGE=1 ohos-app install herdr-app-desktop
 
       On first launch of a sideloaded .app, allow full-disk file access in
       System Settings, then return to Herdr.
