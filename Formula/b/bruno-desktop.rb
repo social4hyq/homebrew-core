@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 19
+  revision 20
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r29"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c4dc759f7aa88ef51fe03e0d397518d9ca720a442a097735e57adb4ad481084b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r30"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "3dbf1eb46d6f2363ed850c872158ba93629245ac9976bead7b0e98c45098b366"
   end
 
   depends_on "gnu-tar" => :build
@@ -203,6 +203,9 @@ class BrunoDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
+           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
+
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -214,6 +217,10 @@ class BrunoDesktop < Formula
     system "python3", tap_root/"Resources/_shared/hap-app/enable-cookie-encryption.py", shell_hap, encrypted_hap
 
     libexec.install encrypted_hap => "bruno-desktop-unsigned.hap"
+    system (formula_opt_bin("python@3.15")/"python3").to_s,
+           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (libexec/"bruno-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
+           "--formula", "bruno-desktop"
     pkgshare.mkpath
 
     # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
@@ -282,6 +289,13 @@ class BrunoDesktop < Formula
     refute_path_exists bin/"bruno-app"
 
     hap = libexec/"bruno-desktop-unsigned.hap"
+    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
+           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
 
     # Descriptor schema, id, digest and variants must match the HAP.
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
