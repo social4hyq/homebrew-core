@@ -1,0 +1,13 @@
+diff --git a/packages/core/src/filesystem/watcher.ts b/packages/core/src/filesystem/watcher.ts
+index 81ffa0c..a4c339e 100644
+--- a/packages/core/src/filesystem/watcher.ts
++++ b/packages/core/src/filesystem/watcher.ts
+@@ -25,7 +25,7 @@ const watcher = lazy((): typeof ParcelWatcher | undefined => {
+ function getBackend() {
+   if (process.platform === "win32") return "windows"
+   if (process.platform === "darwin") return "fs-events"
+-  if (process.platform === "linux") return "inotify"
++  if (process.platform === "linux" || process.platform === "openharmony") return "inotify"
+ }
+ 
+ export const hasNativeBinding = () => !!watcher()

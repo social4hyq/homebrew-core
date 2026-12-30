@@ -1,0 +1,13 @@
+diff --git a/packages/cli/script/opencode-pty.ts b/packages/cli/script/opencode-pty.ts
+index 5b1c45e..0bb1a2d 100644
+--- a/packages/cli/script/opencode-pty.ts
++++ b/packages/cli/script/opencode-pty.ts
+@@ -28,7 +28,7 @@ export async function resolveOpencodePty(target: Target): Promise<OpencodePtyAss
+     .join("-")
+   const name = `@opencode/pty-${suffix}`
+   const local = process.env.OPENCODE_PTY_BIN
+-  if (local && (target.platform !== process.platform || target.arch !== process.arch))
++  if (local && ((target.platform !== process.platform && process.platform !== "openharmony") || target.arch !== process.arch))
+     throw new Error("OPENCODE_PTY_BIN can only be embedded in a build for the current platform and architecture")
+   const signedRoot = process.env.OPENCODE_SIGNED_HELPERS_DIR
+   const signed =
