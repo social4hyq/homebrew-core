@@ -43,9 +43,9 @@ OHOS: adapt snow_shot/src/presentation/mainwindow.cpp to integrate the OHOS appl
 +#endif
 +
  
-     menuBar()->hide();
-     statusBar()->hide();
-@@ -123,10 +143,70 @@
+     // Let the widget tree inherit the final palette during construction.
+     const auto& themeManager = snow_shot::presentation::styles::ThemeManager::instance();
+@@ -121,12 +141,64 @@
  }
  
  void MainWindow::closeEvent(QCloseEvent* event) {
@@ -61,16 +61,8 @@ OHOS: adapt snow_shot/src/presentation/mainwindow.cpp to integrate the OHOS appl
      if (event->isAccepted()) {
          m_geometryMemory.captureAcceptedClose();
      }
-+}
-+
-+void MainWindow::setVisible(bool visible) {
-+#ifdef Q_OS_HARMONY
-+    if (visible && qApp->property("snowOhosTrayHidden").toBool())
-+        return;
-+#endif
-+    QMainWindow::setVisible(visible);
-+}
-+
+ }
+ 
 +void MainWindow::setOhosCaptureHidden(bool hidden) {
 +#ifdef Q_OS_HARMONY
 +    if (m_ohosCaptureHidden == hidden)
@@ -113,10 +105,23 @@ OHOS: adapt snow_shot/src/presentation/mainwindow.cpp to integrate the OHOS appl
 +    }
 +#endif
 +    QMainWindow::paintEvent(event);
++}
++
+ bool MainWindow::event(QEvent* event) {
+     const bool handled = QMainWindow::event(event);
+ 
+@@ -502,6 +574,10 @@
  }
  
- bool MainWindow::event(QEvent* event) {
-@@ -530,6 +610,10 @@
+ void MainWindow::setVisible(bool visible) {
++#ifdef Q_OS_HARMONY
++    if (visible && qApp->property("snowOhosTrayHidden").toBool())
++        return;
++#endif
+     // Direct QWidget::show() must also prepare the header before Qt's first layout.
+     if (visible && m_contentCard)
+         m_contentCard->ensureInitialPage();
+@@ -509,6 +585,10 @@
  }
  
  void MainWindow::showAndActivate() {
@@ -124,6 +129,6 @@ OHOS: adapt snow_shot/src/presentation/mainwindow.cpp to integrate the OHOS appl
 +    qApp->setProperty("snowOhosTrayHidden", false);
 +    setOhosCaptureHidden(false);
 +#endif
+     m_contentCard->ensureInitialPage();
      emit aboutToShowAndActivate();
      if (isMinimized()) {
-         showNormal();

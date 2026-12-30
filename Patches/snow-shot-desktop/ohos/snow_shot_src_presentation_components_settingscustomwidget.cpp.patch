@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/components/settingscustomwidget.cpp for O
 
 --- a/snow_shot/src/presentation/components/settingscustomwidget.cpp
 +++ b/snow_shot/src/presentation/components/settingscustomwidget.cpp
-@@ -15,6 +15,9 @@
+@@ -16,6 +16,9 @@
  #endif
  
  #include "snow_shot/app/editionfeatures.h"
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/components/settingscustomwidget.cpp for O
  
  #include "snow_shot/presentation/components/toolbareditorsettingswidget.h"
  #include "snow_shot/presentation/components/storagestatussettingswidget.h"
-@@ -1335,6 +1338,18 @@
+@@ -1359,10 +1362,25 @@
              "Keep Snow Shot running while using MCP"));
  #endif
          updateCopyText();
@@ -31,30 +31,19 @@ OHOS: adapt snow_shot/src/presentation/components/settingscustomwidget.cpp for O
          const QString executable = snow_shot::app::distribution::isStoreManaged()
                                         ? snow_shot::app::distribution::mcpCommand()
                                         : QDir(QCoreApplication::applicationDirPath())
-@@ -1341,4 +1356,12 @@
                                               .filePath(snow_shot::app::edition::mcpName());
 +        const QString endpoint =
-+            snow_shot::app::distribution::isStoreManaged()
-+                ? QDir(snow_shot::app::distribution::mcpRuntimeDirectory())
-+                      .filePath(QStringLiteral("snow-shot-mcp.json"))
-+                : QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
-+                      .filePath(snow_shot::app::edition::registryName() + QStringLiteral("/mcp/") +
-+                                snow_shot::app::edition::productId() + QStringLiteral("-mcp.json"));
++            snow_shot::storage::mcpDescriptorPath(snow_shot::app::edition::productId());
 +#endif
          QJsonObject server;
          server.insert(QStringLiteral("command"), executable);
          server.insert(QStringLiteral("args"), QJsonArray{});
-@@ -1347,13 +1370,6 @@
+@@ -1371,8 +1389,6 @@
          QJsonObject config;
          config.insert(QStringLiteral("mcpServers"), servers);
          m_config->setPlainText(QString::fromUtf8(QJsonDocument(config).toJson()));
--        const QString endpoint =
--            snow_shot::app::distribution::isStoreManaged()
--                ? QDir(snow_shot::app::distribution::mcpRuntimeDirectory())
--                      .filePath(QStringLiteral("snow-shot-mcp.json"))
--                : QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
--                      .filePath(snow_shot::app::edition::registryName() + QStringLiteral("/mcp/") +
--                                snow_shot::app::edition::productId() + QStringLiteral("-mcp.json"));
+-        const auto endpoint =
+-            snow_shot::storage::mcpDescriptorPath(snow_shot::app::edition::productId());
          m_endpoint->setText(
              QCoreApplication::translate("ScreenshotMcpSettings", "Local endpoint descriptor: %1")
                  .arg(QDir::toNativeSeparators(endpoint)));

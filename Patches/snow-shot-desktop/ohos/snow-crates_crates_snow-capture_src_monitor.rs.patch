@@ -2,7 +2,7 @@ OHOS: adapt snow-crates/crates/snow-capture/src/monitor.rs for native OHOS displ
 
 --- a/snow-crates/crates/snow-capture/src/monitor.rs
 +++ b/snow-crates/crates/snow-capture/src/monitor.rs
-@@ -94,6 +94,18 @@
+@@ -101,6 +101,18 @@
          }
      }
  
@@ -20,4 +20,4 @@ OHOS: adapt snow-crates/crates/snow-capture/src/monitor.rs for native OHOS displ
 +
      /// Logical desktop bounds and oriented pixel dimensions from the same native enumeration.
      pub fn desktop_geometry(&self) -> Option<MonitorDesktopGeometry> {
-         self.desktop_geometry
+         match self.observation.as_ref()? {

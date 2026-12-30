@@ -1,8 +1,8 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.9.9_snow-shot.tar.gz"
-  sha256 "51c612810914ecf7ba1d978e6770812e22100fe779f81a9a06b1efef6c7d0d60"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.10.0_snow-shot.tar.gz"
+  sha256 "6ea31e726196a247d8bb3d3f7297c806d9ba13923783638e7bb6f26a3c7fc1d3"
   license "GPL-3.0-or-later"
 
   livecheck do
@@ -12,8 +12,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.9.9-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7b26da4fc98f7dcb201161afbc198f3c407f156614f711a02b95f0d162a92a76"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.10.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "81f0a9d07b39927468405ca07c923c54ba52e0f2227802d0ab8f66885c7f7b8e"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -102,8 +102,8 @@ class SnowShotDesktop < Formula
   end
 
   resource "snow-shot-updater" do
-    url "https://github.com/mg-chao/snow-updater/archive/b216af15f7425744a9dea28478ac50a8c5b40899.tar.gz"
-    sha256 "076ef4e61793638e0f2e24055a3cfaf6a678e485a69490cd96997a156e20bae4"
+    url "https://github.com/mg-chao/snow-updater/archive/0af54b5af8ea33134bd5c63b4687a3e0990e639e.tar.gz"
+    sha256 "6399c99867ee6b999d8adc481c2ed9b1a66f0188de801f2fa1cd097499b8a70a"
   end
 
   resource "snow-draw-engine" do
@@ -118,8 +118,8 @@ class SnowShotDesktop < Formula
   end
 
   resource "snow_draw_qt" do
-    url "https://github.com/mg-chao/snow_draw_qt/archive/8836c8900536c6eddb57720fb94a111282c6bbab.tar.gz"
-    sha256 "1e0a4c9c7c1df52aedf4316ef6fed672b3f99f3715d950f2bdb5f33fe3ca9c5f"
+    url "https://github.com/mg-chao/snow_draw_qt/archive/b5b97fe6f06c0f0372ded55f2907205c470980db.tar.gz"
+    sha256 "8556e4ea732e1f78d1080f2ef0d88c66014f5b9163dec8fc7d359346264d6762"
 
     if OS.ohos?
       patch do
