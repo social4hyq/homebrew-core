@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 5
+  revision 6
 
   livecheck do
     url :stable
@@ -22,7 +22,7 @@ class VscodiumDesktop < Formula
   depends_on "findutils" => :build
   depends_on "go" => :build
   depends_on "jq" => :build
-  depends_on "node@24" => :build
+  depends_on "node@24" => [:build, :test]
   depends_on "python@3.15" => :build
   depends_on "social4hyq/core/ohos-hap-clt" => :build
   depends_on "ripgrep"
@@ -268,6 +268,9 @@ class VscodiumDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    system "patch", "--fuzz=0", "-p1", "-d", shell_dir.to_s,
+           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
+
     cd shell_dir do
       retrying { system formula_opt_bin("node@24")/"node", (clt/"ohpm/bin/pm-cli.js").to_s, "install" }
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -277,6 +280,10 @@ class VscodiumDesktop < Formula
     hap_built = shell_dir/"electron/build/default/outputs/default/electron-default-unsigned.hap"
     odie "hvigor did not produce #{hap_built}" unless hap_built.file?
     libexec.install hap_built => "vscodium-desktop-unsigned.hap"
+    system (formula_opt_bin("python@3.15")/"python3").to_s,
+           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (libexec/"vscodium-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node@24")/"node").to_s,
+           "--formula", "vscodium-desktop"
     hap_file = libexec/"vscodium-desktop-unsigned.hap"
     manifest = JSON.parse(Utils.safe_popen_read("unzip", "-p", hap_file, "module.json"))
     app_manifest = manifest.fetch("app")
@@ -365,6 +372,13 @@ class VscodiumDesktop < Formula
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/vscodium-desktop", descriptor["id"]
     hap = libexec/"vscodium-desktop-unsigned.hap"
+    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    system formula_opt_bin("node@24")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
+           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal({ "module" => "electron", "ability" => "EntryAbility" }, descriptor["launch"])
