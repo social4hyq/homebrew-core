@@ -167,13 +167,13 @@ function childEnv() {
     HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
     XDG_RUNTIME_DIR: dirs.TMPDIR,
-    // OHOS rejects anonymous PROT_EXEC mappings without MAP_JIT, which the
-    // upstream V8 in the Harmonybrew node build does not pass; --jitless keeps
-    // V8 on its interpreter. The variable makes the same choice for the
-    // runtime's own node subprocesses. The preload redirects the node-pty and
-    // @parcel/watcher addon loads to the copies staged in libs.
+    // Keep V8 JIT and WebAssembly enabled for the runtime and its child Node
+    // processes; only the native-addon preload is inherited. XPM blocks JIT
+    // only for binaries run from the HAP bundle libs dir, so node.bin is
+    // staged outside it (see stagedRuntimePath). The preload redirects the
+    // node-pty and @parcel/watcher addon loads to the copies staged in libs.
     OPENSSL_armcap: '0',
-    NODE_OPTIONS: `--jitless --require ${preloadPath}`,
+    NODE_OPTIONS: `--require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
   if (systemProxyUrl && !env.HTTP_PROXY && !env.http_proxy && !env.HTTPS_PROXY && !env.https_proxy) {
@@ -181,6 +181,34 @@ function childEnv() {
     if (!env.NO_PROXY && !env.no_proxy) env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1';
   }
   return env;
+}
+
+// XPM refuses executable JIT pages for binaries launched from the HAP bundle
+// libs directory under this profile, but allows the same binary (with its
+// self-signature) from the app data directory. Stage node.bin there and run it
+// from there so orcad and agent CLIs keep full JIT support.
+function stagedRuntimePath(dataRoot) {
+  const dir = path.join(dataRoot, 'runtime');
+  const dst = path.join(dir, 'node.bin');
+  const srcStat = fs.statSync(runtimePath);
+  let needsCopy = true;
+  try {
+    const dstStat = fs.statSync(dst);
+    needsCopy = dstStat.size !== srcStat.size || Math.abs(dstStat.mtimeMs - srcStat.mtimeMs) > 1;
+  } catch {}
+  if (needsCopy) {
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${dst}.${process.pid}.tmp`;
+    try {
+      fs.copyFileSync(runtimePath, tmp);
+      fs.chmodSync(tmp, 0o755);
+      fs.utimesSync(tmp, srcStat.atime, srcStat.mtime);
+      fs.renameSync(tmp, dst);
+    } finally {
+      try { fs.unlinkSync(tmp); } catch {}
+    }
+  }
+  return dst;
 }
 
 // Desktop launchers do not inherit shell proxy variables; pass Chromium's resolved
@@ -219,9 +247,10 @@ function spawnServer() {
     // bind all interfaces so phones can reach it, while webClientUrl and the
     // shell window stay on 127.0.0.1. Extra flags land after orca.sh's own
     // default --bind, and orcad's public-source guard still applies.
-    const args = embedded ? ['--jitless', cliPath, '--bind', '0.0.0.0', '--web-client-root', webRoot,
+    const serverBin = embedded ? stagedRuntimePath(env.ORCA_USER_DATA) : config.orca;
+    const args = embedded ? [cliPath, '--bind', '0.0.0.0', '--web-client-root', webRoot,
       '--port', '0', '--json'] : ['serve', '--port', String(config.port), '--json', '--bind', '0.0.0.0'];
-    child = spawn(embedded ? runtimePath : config.orca, args, {
+    child = spawn(serverBin, args, {
       env, cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
@@ -437,7 +466,8 @@ function activeAgentCount() {
   return new Promise((resolve, reject) => {
     const args = ['agent', 'list', '--json'];
     if (embedded) args.unshift(terminalCli);
-    execFile(embedded ? runtimePath : config.orca, args, { env, cwd: home, timeout: 5000 }, (error, stdout) => {
+    const runtimeBin = embedded ? stagedRuntimePath(env.ORCA_USER_DATA) : config.orca;
+    execFile(runtimeBin, args, { env, cwd: home, timeout: 5000 }, (error, stdout) => {
       if (error) return reject(error);
       try {
         const agents = JSON.parse(stdout).result.agents;

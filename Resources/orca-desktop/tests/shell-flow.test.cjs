@@ -278,7 +278,9 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   fs.copyFileSync(fakeOrca, path.join(runtime, 'out/cli/index.js'));
   fs.writeFileSync(path.join(runtime, 'web/web-index.html'), '');
   fs.copyFileSync(path.join(__dirname, '../embedded/native-preload.cjs'), path.join(ctx.app, 'native-preload.cjs'));
-  fs.writeFileSync(path.join(libs, 'node.bin'), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  const nodeBinLog = path.join(ctx.dir, 'node-bin.log');
+  fs.writeFileSync(path.join(libs, 'node.bin'),
+    `#!/bin/sh\nprintf '%s\\n' "$0" >> "${nodeBinLog}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
   const fakeLog = path.join(ctx.dir, 'fake-orca.log');
   const run = ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1', FAKE_ORCA_LOG: fakeLog });
@@ -303,6 +305,10 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   }
   assert.equal(childStart.tmpdir, path.join(userData, 'tmp'));
   assert.equal(childStart.orcaUserData, path.join(userData, 'orca-data'));
+  assert.equal(childStart.nodeOptions, `--require ${path.join(ctx.app, 'native-preload.cjs')}`);
+  const stagedRuntime = path.join(childStart.orcaUserData, 'runtime', 'node.bin');
+  assert.notEqual(stagedRuntime, path.join(libs, 'node.bin'));
+  assert.equal(fs.existsSync(stagedRuntime), true);
   const hostGit = path.join(pathDirs[2], 'git');
   if (fs.existsSync(hostGit)) {
     const gitShim = path.join(shimDir, 'git');
@@ -317,6 +323,9 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   run.send('quit');
   await run.exited;
   assert.equal(run.events.find(event => event.type === 'dialog').options.message, '有 2 个任务正在运行');
+  const nodeBinCalls = fs.readFileSync(nodeBinLog, 'utf8').trim().split('\n');
+  assert.ok(nodeBinCalls.length >= 2);
+  assert.deepEqual(nodeBinCalls.filter((entry) => entry !== stagedRuntime), []);
   await assert.rejects(fetch(new URL('/web-index.html', event.url)));
 });
 
