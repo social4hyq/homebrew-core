@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 10
+  revision 11
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -27,11 +27,13 @@ class ZcodeDesktop < Formula
   depends_on "gnu-tar" => :build
   depends_on "node" => [:build, :test]
   depends_on "ohos-hap-clt" => :build
+  depends_on "python@3.15" => :build
   depends_on "unzip" => [:build, :test]
   depends_on "zcode" => :build
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/web-shell/tray.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
@@ -234,14 +236,29 @@ class ZcodeDesktop < Formula
              "--mode", "module", "-p", "product=default", "--no-daemon"
     end
 
-    libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
-                    "zcode-desktop-unsigned.hap"
+    embed_spec = buildpath/"zcode-embed.json"
+    embed_spec.write JSON.generate(
+      "files" => [
+        { "source" => (formula_opt_bin("bun")/"bun").to_s,
+          "target" => "libs/arm64-v8a/bun.bin", "mode" => 0755,
+          "stored" => true, "executable" => true },
+      ],
+      "trees" => [
+        { "source" => (formula_opt_prefix("zcode")/"libexec/zcode").to_s,
+          "target" => "resources/resfile/resources/app/zcode", "mode" => 0644 },
+      ],
+    )
+    embedded_hap = buildpath/"zcode-desktop-unsigned.hap"
+    system formula_opt_bin("python@3.15")/"python3",
+           tap_root/"Resources/_shared/embed-hap-files.py",
+           shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
+           embedded_hap, "--spec", embed_spec
+    libexec.install embedded_hap => "zcode-desktop-unsigned.hap"
 
-    # ACL variant: CUSTOM_SANDBOX and READ_WRITE_USER_FILE let the shell run the
-    # host zcode CLI on launch; the kernel ACLs keep WebAssembly (previews, diff
-    # worker) and READ_PASTEBOARD makes paste work. Drop the manual full-disk
-    # permission reserved for Developer ID sideload installs, which the debug
-    # signing profile does not cover.
+    # ACL variant runs the bundled zcode runtime; kernel ACLs keep WebAssembly
+    # (previews, diff worker) working and READ_PASTEBOARD makes paste work. Drop
+    # the manual full-disk permission reserved for Developer ID sideload
+    # installs, which the debug signing profile does not cover.
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"zcode-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
     requested = module_json.fetch("module").fetch("requestPermissions")
@@ -335,6 +352,8 @@ class ZcodeDesktop < Formula
     listing = shell_output("unzip -l #{hap}")
     %w[
       libs/arm64-v8a/libelectron.so
+      libs/arm64-v8a/bun.bin
+      resources/resfile/resources/app/zcode/bin/zcode.mjs
       resources/resfile/resources/app/active-sessions.cjs
       resources/resfile/resources/app/lifecycle.cjs
       resources/resfile/resources/app/server-auth.cjs
@@ -371,8 +390,24 @@ class ZcodeDesktop < Formula
                     ohos.permission.kernel.DISABLE_CODE_MEMORY_PROTECTION].sort,
                  acl_requested.sort
     refute_includes acl_requested, "ohos.permission.ACCESS_USER_FULL_DISK"
+    assert module_json.fetch("module").fetch("extractNativeLibs")
+    assert_includes module_json.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/bun.bin"
+    assert_includes acl.dig("module", "executableBinaryPaths").map { |item| item.fetch("path") },
+                    "libs/arm64-v8a/bun.bin"
+    assert acl.dig("module", "extractNativeLibs")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    req_file = testpath/"personalize-req.json"
+    out_dir = testpath/"personalize-out"
+    req_file.write JSON.generate("protocol_version" => 1, "variant" => "acl", "output_tree" => out_dir.to_s,
+                                 "host" => { "prefix" => (testpath/"no-brew").to_s, "home" => testpath.to_s })
+    system formula_opt_bin("node")/"node",
+           tap_root/"Resources/zcode-desktop/personalize/prepare.cjs", "--request", req_file.to_s
+    rendered = JSON.parse((out_dir/"resources/resfile/resources/app/config.json").read)
+    refute rendered.key?("launcher")
+    refute rendered.key?("host")
+
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/main.cjs"
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/active-sessions.cjs"
     system "node", "--check", tap_root/"Resources/zcode-desktop/app/startup.cjs"
