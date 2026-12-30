@@ -1,8 +1,8 @@
 diff --git a/packages/desktop/apps/desktop/src/lib.rs b/packages/desktop/apps/desktop/src/lib.rs
-index eb7f824..5fbf960 100644
+index d3e6230..dc5e237 100644
 --- a/packages/desktop/apps/desktop/src/lib.rs
 +++ b/packages/desktop/apps/desktop/src/lib.rs
-@@ -690,7 +690,13 @@ pub fn run_native() {
+@@ -694,7 +694,13 @@ pub fn run_native() {
          rune::fast_exit(launch::quit_last);
          // Every window saved at the last quit, each with its own tabs (`windows`).
          windows::launch();

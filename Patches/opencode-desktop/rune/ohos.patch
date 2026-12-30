@@ -1,5 +1,5 @@
 diff --git a/crates/rune-gpu/src/vulkan/instance.rs b/crates/rune-gpu/src/vulkan/instance.rs
-index 1cabf074d..1d2e37d97 100644
+index f5ea2ae..f45df5d 100644
 --- a/crates/rune-gpu/src/vulkan/instance.rs
 +++ b/crates/rune-gpu/src/vulkan/instance.rs
 @@ -385,7 +385,7 @@ pub(crate) fn filter_desired_instance_extensions(
@@ -23,10 +23,10 @@ index 1cabf074d..1d2e37d97 100644
          desired.push(vk::EXT_DEBUG_UTILS_NAME);
      }
 diff --git a/crates/rune-gpu/src/vulkan/surface.rs b/crates/rune-gpu/src/vulkan/surface.rs
-index fc912ac16..5fcf55ac7 100644
+index 70aac31..a008cde 100644
 --- a/crates/rune-gpu/src/vulkan/surface.rs
 +++ b/crates/rune-gpu/src/vulkan/surface.rs
-@@ -207,6 +207,24 @@ impl VulkanInstance {
+@@ -209,6 +209,24 @@ impl VulkanInstance {
                      ))
                  })?
              }
@@ -52,10 +52,10 @@ index fc912ac16..5fcf55ac7 100644
              (_, RawWindowHandle::AndroidNdk(w)) => {
                  if !self.supports_extension(vk::KHR_ANDROID_SURFACE_NAME) {
 diff --git a/crates/rune-host/src/window/event_loop.rs b/crates/rune-host/src/window/event_loop.rs
-index aecbd5022..4dc24bff5 100644
+index eaa9496..e84305b 100644
 --- a/crates/rune-host/src/window/event_loop.rs
 +++ b/crates/rune-host/src/window/event_loop.rs
-@@ -295,7 +295,7 @@ fn run_configured(
+@@ -305,7 +305,7 @@ fn run_configured(
      }
      // The desktop's light or dark preference, asked for on its own thread from here: the first
      // window waits for the answer, and by then has it (`portal_appearance::begin`).
@@ -64,7 +64,7 @@ index aecbd5022..4dc24bff5 100644
      crate::platform::portal_appearance::begin();
      let event_loop = builder.build().inspect_err(|_| { let _ = crate::render::shutdown_prewarm(); }).map_err(event_loop_error)?;
      #[cfg(target_os = "linux")]
-@@ -358,7 +358,7 @@ fn run_configured(
+@@ -375,7 +375,7 @@ fn run_configured(
      };
      #[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
      let wayland_owned_display = event_loop.owned_display_handle();
@@ -73,7 +73,7 @@ index aecbd5022..4dc24bff5 100644
          factory: Some(factory), args, proxy, hosts: Vec::new(), gpu: Rc::default(),
          retired_gpus: super::retire::RetireSet::default(),
          any_shown: false, startup_error: None,
-@@ -386,6 +386,13 @@ fn run_configured(
+@@ -404,6 +404,13 @@ fn run_configured(
          #[cfg(any(feature = "tooling", feature = "hot", all(debug_assertions, feature = "json"), test, feature = "test-hooks"))]
          inspect,
      };
@@ -87,8 +87,8 @@ index aecbd5022..4dc24bff5 100644
      super::shell_hooks::incoming_prepare();
      #[cfg(target_os = "macos")]
      let _remote_notifications_guard = {
-@@ -425,9 +432,18 @@ fn run_configured(
-     );
+@@ -444,9 +451,18 @@ fn run_configured(
+     let _io_source_guard = crate::app::io_source::enter_running(event_loop.io_source_registry());
      crate::marks::mark("loop.run");
      let stall_watchdog = config.stall_watchdog.and_then(crate::watchdog::StallWatchdog::start);
 -    let result = event_loop.run_app(&mut windows);
@@ -104,14 +104,14 @@ index aecbd5022..4dc24bff5 100644
 +            Err(error) => Err(format!("run: {error}")),
 +        };
 +    }
+     drop(_io_source_guard);
      drop(_desktop_pointer_guard);
-     #[cfg(target_os = "macos")]
-     drop(_remote_notifications_guard);
+     #[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
 diff --git a/crates/rune-vk-ffi/src/vk_ffi/enums.rs b/crates/rune-vk-ffi/src/vk_ffi/enums.rs
-index 7814fd2bd..19be97dde 100644
+index 4966356..ebe5850 100644
 --- a/crates/rune-vk-ffi/src/vk_ffi/enums.rs
 +++ b/crates/rune-vk-ffi/src/vk_ffi/enums.rs
-@@ -43,6 +43,7 @@ define_enum!(StructureType {
+@@ -44,6 +44,7 @@ define_enum!(StructureType {
      ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID = 1_000_129_002,
      ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID = 1_000_129_001,
      ANDROID_SURFACE_CREATE_INFO_KHR = 1_000_008_000, APPLICATION_INFO = 0,
@@ -120,7 +120,7 @@ index 7814fd2bd..19be97dde 100644
      BUFFER_CREATE_INFO = 12, BUFFER_MEMORY_BARRIER = 44, COMMAND_BUFFER_ALLOCATE_INFO = 40,
      COMMAND_BUFFER_BEGIN_INFO = 42, COMMAND_POOL_CREATE_INFO = 39,
 diff --git a/crates/rune-vk-ffi/src/vk_ffi/loader.rs b/crates/rune-vk-ffi/src/vk_ffi/loader.rs
-index c5ff531c8..36278ab77 100644
+index 06b950b..1bb3953 100644
 --- a/crates/rune-vk-ffi/src/vk_ffi/loader.rs
 +++ b/crates/rune-vk-ffi/src/vk_ffi/loader.rs
 @@ -114,6 +114,8 @@ pub struct InstanceExtensions {
@@ -141,7 +141,7 @@ index c5ff531c8..36278ab77 100644
          }
      }
  }
-@@ -410,6 +414,10 @@ pub struct Instance {
+@@ -438,6 +442,10 @@ pub struct Instance {
      create_android_surface_khr: Option<
          unsafe extern "system" fn(InstanceHandle, *const AndroidSurfaceCreateInfoKHR, *const c_void, *mut SurfaceKHR) -> Result,
      >,
@@ -152,7 +152,7 @@ index c5ff531c8..36278ab77 100644
  }
  
  impl Instance {
-@@ -454,6 +462,8 @@ impl Instance {
+@@ -482,6 +490,8 @@ impl Instance {
              create_xlib_surface_khr: load_inst_opt!(gipa, h, surf && exts.khr_xlib_surface, c"vkCreateXlibSurfaceKHR", unsafe extern "system" fn(InstanceHandle, *const XlibSurfaceCreateInfoKHR, *const c_void, *mut SurfaceKHR) -> Result),
              #[cfg(target_os = "android")]
              create_android_surface_khr: load_inst_opt!(gipa, h, surf && exts.khr_android_surface, c"vkCreateAndroidSurfaceKHR", unsafe extern "system" fn(InstanceHandle, *const AndroidSurfaceCreateInfoKHR, *const c_void, *mut SurfaceKHR) -> Result),
@@ -161,7 +161,7 @@ index c5ff531c8..36278ab77 100644
          })
      }
  
-@@ -648,6 +658,14 @@ impl Instance {
+@@ -676,6 +686,14 @@ impl Instance {
          vk_ok(unsafe { f(self.handle, info, ptr::null(), &mut s) })?;
          Ok(s)
      }
@@ -177,7 +177,7 @@ index c5ff531c8..36278ab77 100644
  
  pub(crate) use {load_dev_opt, load_dev_promoted, load_dev_req};
 diff --git a/crates/rune-vk-ffi/src/vk_ffi/mod.rs b/crates/rune-vk-ffi/src/vk_ffi/mod.rs
-index c837085c1..c1f87b2b4 100644
+index d007680..75d9137 100644
 --- a/crates/rune-vk-ffi/src/vk_ffi/mod.rs
 +++ b/crates/rune-vk-ffi/src/vk_ffi/mod.rs
 @@ -55,6 +55,7 @@ pub const KHR_WAYLAND_SURFACE_NAME: &CStr = c"VK_KHR_wayland_surface";
@@ -189,10 +189,10 @@ index c837085c1..c1f87b2b4 100644
      c"VK_KHR_get_physical_device_properties2";
  pub const EXT_SWAPCHAIN_COLORSPACE_NAME: &CStr = c"VK_EXT_swapchain_colorspace";
 diff --git a/crates/rune-vk-ffi/src/vk_ffi/structs.rs b/crates/rune-vk-ffi/src/vk_ffi/structs.rs
-index 6d94f0830..48cf89d5f 100644
+index 24aa414..d8767b2 100644
 --- a/crates/rune-vk-ffi/src/vk_ffi/structs.rs
 +++ b/crates/rune-vk-ffi/src/vk_ffi/structs.rs
-@@ -381,6 +381,9 @@ vk_out_struct!(AndroidHardwareBufferFormatPropertiesANDROID, ANDROID_HARDWARE_BU
+@@ -384,6 +384,9 @@ vk_out_struct!(AndroidHardwareBufferFormatPropertiesANDROID, ANDROID_HARDWARE_BU
  vk_in_struct!(AndroidSurfaceCreateInfoKHR, ANDROID_SURFACE_CREATE_INFO_KHR, {
      flags: Flags, window: *mut c_void,
  });
@@ -203,7 +203,7 @@ index 6d94f0830..48cf89d5f 100644
      flags: Flags, mag_filter: Filter, min_filter: Filter, mipmap_mode: SamplerMipmapMode,
      address_mode_u: SamplerAddressMode, address_mode_v: SamplerAddressMode,
 diff --git a/crates/rune-window/Cargo.toml b/crates/rune-window/Cargo.toml
-index c11d4c035..29b963436 100644
+index b5d14cc..b687b8b 100644
 --- a/crates/rune-window/Cargo.toml
 +++ b/crates/rune-window/Cargo.toml
 @@ -79,6 +79,13 @@ web-sys = { workspace = true, optional = true, features = [
@@ -221,10 +221,10 @@ index c11d4c035..29b963436 100644
  rune-objc = { workspace = true, features = ["app-kit", "core-graphics", "foundation"] }
  
 diff --git a/crates/rune-window/src/backend.rs b/crates/rune-window/src/backend.rs
-index bc78b4423..d8a3fae77 100644
+index f5fcab5..902fc0e 100644
 --- a/crates/rune-window/src/backend.rs
 +++ b/crates/rune-window/src/backend.rs
-@@ -176,6 +176,7 @@ pub(crate) use crate::web::{
+@@ -182,6 +182,7 @@ pub(crate) use crate::web::{
          target_os = "ios",
          target_os = "android",
          target_os = "redox",
@@ -232,7 +232,7 @@ index bc78b4423..d8a3fae77 100644
      )),
      any(feature = "wayland", feature = "wayland-core", feature = "x11"),
  ))]
-@@ -184,7 +185,14 @@ pub(crate) use crate::unix::{
+@@ -190,7 +191,14 @@ pub(crate) use crate::unix::{
      UnixEventLoop as EventLoopInner, UnixProxy as ProxyInner, UnixWindow as WindowInner,
  };
  
@@ -247,7 +247,7 @@ index bc78b4423..d8a3fae77 100644
      all(target_os = "macos", feature = "macos"),
      all(target_os = "windows", feature = "windows"),
      all(target_arch = "wasm32", feature = "web"),
-@@ -195,6 +203,7 @@ pub(crate) use crate::unix::{
+@@ -201,6 +209,7 @@ pub(crate) use crate::unix::{
              target_os = "ios",
              target_os = "android",
              target_os = "redox",
@@ -255,7 +255,7 @@ index bc78b4423..d8a3fae77 100644
          )),
          any(feature = "wayland", feature = "wayland-core", feature = "x11"),
      ),
-@@ -312,6 +321,7 @@ mod stub {
+@@ -318,6 +327,7 @@ mod stub {
  }
  
  #[cfg(not(any(
@@ -263,7 +263,7 @@ index bc78b4423..d8a3fae77 100644
      all(target_os = "macos", feature = "macos"),
      all(target_os = "windows", feature = "windows"),
      all(target_arch = "wasm32", feature = "web"),
-@@ -322,6 +332,7 @@ mod stub {
+@@ -328,6 +338,7 @@ mod stub {
              target_os = "ios",
              target_os = "android",
              target_os = "redox",
@@ -272,10 +272,10 @@ index bc78b4423..d8a3fae77 100644
          any(feature = "wayland", feature = "wayland-core", feature = "x11"),
      ),
 diff --git a/crates/rune-window/src/event_loop.rs b/crates/rune-window/src/event_loop.rs
-index 49e0e80f9..9c5d960ef 100644
+index de94633..8047fc8 100644
 --- a/crates/rune-window/src/event_loop.rs
 +++ b/crates/rune-window/src/event_loop.rs
-@@ -568,6 +568,10 @@ impl<T: Send + 'static> EventLoopBuilder<T> {
+@@ -590,6 +590,10 @@ impl<T: Send + 'static> EventLoopBuilder<T> {
      ///
      /// Returns [`EventLoopError::NotSupported`] when built without a concrete OS backend module.
      pub fn build(&mut self) -> Result<EventLoop<T>, EventLoopError> {
@@ -286,7 +286,115 @@ index 49e0e80f9..9c5d960ef 100644
          #[cfg(all(target_os = "macos", feature = "macos"))]
          {
              return crate::macos::build_event_loop(&self.macos);
-@@ -587,6 +591,7 @@ impl<T: Send + 'static> EventLoopBuilder<T> {
+@@ -609,6 +613,7 @@ impl<T: Send + 'static> EventLoopBuilder<T> {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         ))]
+diff --git a/crates/rune-window/src/io_source.rs b/crates/rune-window/src/io_source.rs
+index 6b9da6b..c637467 100644
+--- a/crates/rune-window/src/io_source.rs
++++ b/crates/rune-window/src/io_source.rs
+@@ -12,6 +12,7 @@ use std::os::fd::BorrowedFd;
+         target_os = "ios",
+         target_os = "android",
+         target_os = "redox",
++        target_env = "ohos",
+     )),
+     any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+ ))]
+@@ -153,6 +154,7 @@ pub struct IoSourceRegistry {
+             target_os = "ios",
+             target_os = "android",
+             target_os = "redox",
++            target_env = "ohos",
+         )),
+         any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+     ))]
+@@ -164,6 +166,7 @@ pub struct IoSourceRegistry {
+             target_os = "ios",
+             target_os = "android",
+             target_os = "redox",
++            target_env = "ohos",
+         )),
+         any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+     )))]
+@@ -184,6 +187,7 @@ impl IoSourceRegistry {
+             target_os = "ios",
+             target_os = "android",
+             target_os = "redox",
++            target_env = "ohos",
+         )),
+         any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+     ))]
+@@ -201,6 +205,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         ))]
+@@ -213,6 +218,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         )))]
+@@ -234,6 +240,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         ))]
+@@ -247,6 +254,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         )))]
+@@ -265,6 +273,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         ))]
+@@ -278,6 +287,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         )))]
+@@ -296,6 +306,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         ))]
+@@ -309,6 +320,7 @@ impl IoSourceRegistry {
+                 target_os = "ios",
+                 target_os = "android",
+                 target_os = "redox",
++                target_env = "ohos",
+             )),
+             any(feature = "wayland", feature = "wayland-core", feature = "x11"),
+         )))]
+@@ -327,6 +339,7 @@ impl IoSourceRegistry {
                  target_os = "ios",
                  target_os = "android",
                  target_os = "redox",
@@ -295,7 +403,7 @@ index 49e0e80f9..9c5d960ef 100644
              any(feature = "wayland", feature = "wayland-core", feature = "x11"),
          ))]
 diff --git a/crates/rune-window/src/lib.rs b/crates/rune-window/src/lib.rs
-index d455143d3..3af9c9cbb 100644
+index a256693..6753c3d 100644
 --- a/crates/rune-window/src/lib.rs
 +++ b/crates/rune-window/src/lib.rs
 @@ -8,6 +8,7 @@
@@ -314,7 +422,7 @@ index d455143d3..3af9c9cbb 100644
              )),
              any(feature = "wayland", feature = "wayland-core", feature = "x11"),
          ),
-@@ -44,10 +46,25 @@ pub mod platform;
+@@ -51,10 +53,25 @@ pub mod platform;
          target_os = "ios",
          target_os = "android",
          target_os = "redox",
@@ -342,10 +450,10 @@ index d455143d3..3af9c9cbb 100644
  #[cfg(all(target_os = "windows", feature = "windows"))]
 diff --git a/crates/rune-window/src/ohos.rs b/crates/rune-window/src/ohos.rs
 new file mode 100644
-index 000000000..ec42ddf64
+index 0000000..a5d413e
 --- /dev/null
 +++ b/crates/rune-window/src/ohos.rs
-@@ -0,0 +1,1554 @@
+@@ -0,0 +1,1561 @@
 +//! OpenHarmony windowing backend (OHOS NAPI + XComponent via `openharmony-ability`).
 +//!
 +//! The ArkTS UI thread owns the native XComponent surface. `openharmony-ability` delivers
@@ -1369,6 +1477,7 @@ index 000000000..ec42ddf64
 +            key_without_modifiers,
 +        },
 +        is_synthetic: false,
++        time: None,
 +    });
 +}
 +
@@ -1388,7 +1497,7 @@ index 000000000..ec42ddf64
 +    if !shared.cursor_entered.swap(true, Ordering::AcqRel) {
 +        out.push(WindowEvent::CursorEntered { device_id: DeviceId::dummy() });
 +    }
-+    out.push(WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position: pos });
++    out.push(WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position: pos, time: None });
 +    match mouse.action {
 +        MouseAction::Press | MouseAction::Release => {
 +            if let Some(button) = map_mouse_button(mouse.button) {
@@ -1397,7 +1506,7 @@ index 000000000..ec42ddf64
 +                } else {
 +                    ElementState::Released
 +                };
-+                out.push(WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button });
++                out.push(WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button, time: None });
 +            }
 +        }
 +        _ => {}
@@ -1425,6 +1534,7 @@ index 000000000..ec42ddf64
 +    out.push(WindowEvent::CursorMoved {
 +        device_id: DeviceId::dummy(),
 +        position: PhysicalPosition::new(f64::from(axis.pointer.x), f64::from(axis.pointer.y)),
++        time: None,
 +    });
 +    let (dx, dy) = if axis.scroll_step != 0 {
 +        let step = f32::from(axis.scroll_step as i16);
@@ -1441,6 +1551,11 @@ index 000000000..ec42ddf64
 +        delta: MouseScrollDelta::LineDelta(dx, dy),
 +        phase: TouchPhase::Moved,
 +        source: MouseScrollSource::Unknown,
++        inverted: None,
++        momentum: None,
++        may_begin: None,
++        momentum_follows: None,
++        time: None,
 +    });
 +}
 +
@@ -1901,10 +2016,10 @@ index 000000000..ec42ddf64
 +}
 +
 diff --git a/crates/rune-window/src/platform/mod.rs b/crates/rune-window/src/platform/mod.rs
-index b499c6186..81fe21875 100644
+index c968e9b..49dc2e7 100644
 --- a/crates/rune-window/src/platform/mod.rs
 +++ b/crates/rune-window/src/platform/mod.rs
-@@ -110,6 +110,7 @@ pub mod startup_notify {
+@@ -111,6 +111,7 @@ pub mod startup_notify {
                      target_os = "ios",
                      target_os = "android",
                      target_os = "redox",
@@ -1912,7 +2027,7 @@ index b499c6186..81fe21875 100644
                  )),
                  any(feature = "wayland", feature = "wayland-core", feature = "x11"),
              ))]
-@@ -123,6 +124,7 @@ pub mod startup_notify {
+@@ -124,6 +125,7 @@ pub mod startup_notify {
                      target_os = "ios",
                      target_os = "android",
                      target_os = "redox",
@@ -1920,7 +2035,7 @@ index b499c6186..81fe21875 100644
                  )),
                  any(feature = "wayland", feature = "wayland-core", feature = "x11"),
              )))]
-@@ -148,6 +150,7 @@ pub mod startup_notify {
+@@ -149,6 +151,7 @@ pub mod startup_notify {
                      target_os = "ios",
                      target_os = "android",
                      target_os = "redox",
@@ -1929,7 +2044,7 @@ index b499c6186..81fe21875 100644
                  any(feature = "wayland", feature = "wayland-core"),
              ))]
 diff --git a/crates/rune-window/src/platform/wayland.rs b/crates/rune-window/src/platform/wayland.rs
-index 3100a3484..de6fce0a1 100644
+index 04682d7..fb2e618 100644
 --- a/crates/rune-window/src/platform/wayland.rs
 +++ b/crates/rune-window/src/platform/wayland.rs
 @@ -15,14 +15,14 @@ pub use crate::window::{Theme, WaylandTiledEdges, WaylandWmCapabilities, Wayland
@@ -1950,7 +2065,7 @@ index 3100a3484..de6fce0a1 100644
  use crate::unix::wayland::{WaylandWindow, event_loop::WaylandActiveLoop, seat::serial as wl_serial};
  
  /// Input device kind that produced a captured Wayland serial.
-@@ -112,15 +112,12 @@ pub trait WindowExtWayland {
+@@ -115,15 +115,12 @@ pub trait WindowExtWayland {
      fn wayland_surface_protocol_id(&self) -> Option<u32>;
  
      /// Returns a cloned handle to the window's primary Wayland [`wayland_client::Connection`].
@@ -1966,7 +2081,7 @@ index 3100a3484..de6fce0a1 100644
      fn wayland_toplevel(
          &self,
      ) -> Option<rune_wayland::xdg::shell::client::xdg_toplevel::XdgToplevel>;
-@@ -161,13 +158,13 @@ pub trait WindowExtWayland {
+@@ -164,13 +161,13 @@ pub trait WindowExtWayland {
      fn wayland_pointer_position(&self) -> Option<(f64, f64)>;
  }
  
@@ -1982,7 +2097,7 @@ index 3100a3484..de6fce0a1 100644
  #[inline]
  fn as_wayland_active_loop(event_loop: &ActiveEventLoop) -> Option<&WaylandActiveLoop> {
      event_loop.inner.as_wayland()
-@@ -190,21 +187,18 @@ impl WindowExtWayland for Window {
+@@ -197,21 +194,18 @@ impl WindowExtWayland for Window {
          if_wayland!(as_wayland_window(self).map(WaylandWindow::wayland_surface_protocol_id), else None)
      }
  
@@ -2007,7 +2122,7 @@ index 3100a3484..de6fce0a1 100644
      }
  
      fn set_wayland_parent(&self, parent: Option<&Window>) -> bool {
-@@ -270,7 +264,6 @@ pub trait ActiveEventLoopExtWayland {
+@@ -277,7 +271,6 @@ pub trait ActiveEventLoopExtWayland {
      fn has_server_decorations(&self) -> bool;
  
      /// Returns a cloned handle to the primary Wayland [`wayland_client::Connection`].
@@ -2015,7 +2130,7 @@ index 3100a3484..de6fce0a1 100644
      fn wayland_connection(&self) -> Option<rune_wayland::Connection>;
  
      /// Controls whether successful Wayland display reads wake `ControlFlow::Wait` for foreign queues.
-@@ -293,9 +286,8 @@ impl ActiveEventLoopExtWayland for ActiveEventLoop {
+@@ -300,9 +293,8 @@ impl ActiveEventLoopExtWayland for ActiveEventLoop {
          if_wayland!(as_wayland_active_loop(self).is_some_and(WaylandActiveLoop::has_server_decorations), else false)
      }
  
@@ -2026,8 +2141,32 @@ index 3100a3484..de6fce0a1 100644
      }
  
      fn set_wake_on_wayland_read(&self, wake: bool) {
+diff --git a/crates/rune-window/src/platform/wayland_color.rs b/crates/rune-window/src/platform/wayland_color.rs
+index 61eeb1c..4b04d04 100644
+--- a/crates/rune-window/src/platform/wayland_color.rs
++++ b/crates/rune-window/src/platform/wayland_color.rs
+@@ -15,7 +15,8 @@ macro_rules! if_wayland_color {
+                 target_os = "macos",
+                 target_os = "ios",
+                 target_os = "android",
+-                target_os = "redox"
++                target_os = "redox",
++                target_env = "ohos",
+             )),
+             feature = "wayland-full"
+         ))]
+@@ -31,7 +32,8 @@ macro_rules! if_wayland_color {
+                 target_os = "macos",
+                 target_os = "ios",
+                 target_os = "android",
+-                target_os = "redox"
++                target_os = "redox",
++                target_env = "ohos",
+             )),
+             feature = "wayland-full"
+         )))]
 diff --git a/crates/rune-window/src/platform/x11.rs b/crates/rune-window/src/platform/x11.rs
-index 2d7f65f85..7e2fe551b 100644
+index 132b6d2..671ad94 100644
 --- a/crates/rune-window/src/platform/x11.rs
 +++ b/crates/rune-window/src/platform/x11.rs
 @@ -10,9 +10,9 @@ use crate::window::{Window, WindowAttributes, WindowLevel};
@@ -2042,8 +2181,8 @@ index 2d7f65f85..7e2fe551b 100644
          { $fallback }
      }};
  }
-@@ -24,7 +24,7 @@ pub(crate) use super::x11_dnd::{
-     pack_dnd_drop_root, plan_dnd_enter_cleanup, unpack_dnd_drop_root,
+@@ -30,7 +30,7 @@ pub(crate) use super::x11_dnd::{
+     pack_dnd_drop_root, plan_dnd_enter_cleanup, unpack_dnd_drop_root, x11_dnd_long_length,
  };
  
 -#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "redox")), feature = "x11"))]
@@ -2051,7 +2190,7 @@ index 2d7f65f85..7e2fe551b 100644
  use crate::unix::x11::{X11Window, connection::XConnection, ops as x11_ops};
  
  /// X11 visual identifier (`VisualID`).
-@@ -40,7 +40,7 @@ pub type XWindow = u32;
+@@ -46,7 +46,7 @@ pub type XWindow = u32;
  /// even if another `X11EventLoop` is constructed later.
  #[derive(Clone)]
  pub struct X11ConnectionHandle {
@@ -2060,7 +2199,7 @@ index 2d7f65f85..7e2fe551b 100644
      xconn: std::sync::Arc<XConnection>,
  }
  
-@@ -184,7 +184,7 @@ impl WindowAttributesExtX11 for WindowAttributes {
+@@ -190,7 +190,7 @@ impl WindowAttributesExtX11 for WindowAttributes {
      fn with_embed_parent_window(mut self, parent_window_id: XWindow) -> Self { self.x11.embed_parent_window = Some(parent_window_id); self }
  }
  
@@ -2070,10 +2209,10 @@ index 2d7f65f85..7e2fe551b 100644
  fn as_x11_window(window: &Window) -> Option<&X11Window> {
      window.inner.as_x11()
 diff --git a/crates/rune/src/lib.rs b/crates/rune/src/lib.rs
-index 265868b10..441614dc1 100644
+index b382705..8d14c70 100644
 --- a/crates/rune/src/lib.rs
 +++ b/crates/rune/src/lib.rs
-@@ -58,6 +58,11 @@ mod open_url;
+@@ -55,6 +55,11 @@ mod open_url;
  mod overlay;
  #[cfg(feature = "full-runtime")]
  mod platform;
@@ -2086,7 +2225,7 @@ index 265868b10..441614dc1 100644
  mod popup_menu;
  #[cfg(feature = "full-runtime")]
 diff --git a/crates/rune/src/platform/embed/desktop.rs b/crates/rune/src/platform/embed/desktop.rs
-index 70795a05f..c727ffad8 100644
+index 613b358..ef4f118 100644
 --- a/crates/rune/src/platform/embed/desktop.rs
 +++ b/crates/rune/src/platform/embed/desktop.rs
 @@ -46,6 +46,7 @@ pub(super) enum DesktopHandleKind {

@@ -1,6 +1,8 @@
+diff --git a/packages/desktop/crates/hex-client/Cargo.toml b/packages/desktop/crates/hex-client/Cargo.toml
+index 2f2300e..8e918d7 100644
 --- a/packages/desktop/crates/hex-client/Cargo.toml
 +++ b/packages/desktop/crates/hex-client/Cargo.toml
-@@ -19,6 +19,9 @@
+@@ -19,6 +19,9 @@ ureq.workspace = true
  [target.'cfg(target_arch = "wasm32")'.dependencies]
  ureq-web = { path = "../ureq-web" }
  

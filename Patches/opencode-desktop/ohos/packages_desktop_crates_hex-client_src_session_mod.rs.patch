@@ -1,5 +1,5 @@
 diff --git a/packages/desktop/crates/hex-client/src/session/mod.rs b/packages/desktop/crates/hex-client/src/session/mod.rs
-index f4b2968..c557833 100644
+index 5c8c08e..2c8fbf9 100644
 --- a/packages/desktop/crates/hex-client/src/session/mod.rs
 +++ b/packages/desktop/crates/hex-client/src/session/mod.rs
 @@ -98,7 +98,13 @@ impl Problem {
@@ -17,7 +17,7 @@ index f4b2968..c557833 100644
          Presence::Stopped => match start_hex(file, support, cmds) {
              Some(Ok(())) => true,
              Some(Err(p)) => return heard(Heard::Failed(p)),
-@@ -134,7 +140,11 @@ fn start_hex(file: &Path, support: &Path, cmds: &Receiver<Cmd>) -> Option<Result
+@@ -136,7 +142,11 @@ fn start_hex(file: &Path, support: &Path, cmds: &Receiver<Cmd>) -> Option<Result
          return Some(Err(Problem { says: why, fix: Some(Fix::OpenHex) }));
      }
      let since = Instant::now();

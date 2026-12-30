@@ -1,10 +1,9 @@
 class OpencodeDesktop < Formula
   desc "Native Rune desktop client for the OpenCode coding agent"
   homepage "https://opencode.ai"
-  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.7.tar.gz"
-  sha256 "0f77d5d2b259c8149bc89bbb5ef4d18cc659f336c64bca553aa8f103f2ef1f1c"
+  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.7.0.tar.gz"
+  sha256 "80e40681572056ebcd9e2edd1b28723935b49781c58af0b6734e77730503e344"
   license "MIT"
-  revision 10
 
   livecheck do
     url :stable
@@ -13,8 +12,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.6.7-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c3a2d0fd7849cdebf8a4876c6122198d8403a2e4ba5a84aa477188b629f9332b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.7.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1d80023fe0f4a06bb083594ecf7f4fdc597b55e140ee7c1cbea161eed8b739cf"
   end
 
   depends_on "cmake" => :build
@@ -39,8 +38,8 @@ class OpencodeDesktop < Formula
   # OpenCode pins Rune at this revision in Cargo.toml. The OHOS Vulkan and
   # windowing backend lives in Patches/opencode-desktop/rune.
   resource "rune" do
-    url "https://github.com/anomalyco/rune/archive/591bc516d500b169855c176a50eab40f38c11dec.tar.gz"
-    sha256 "88349379e4df24ece71fdf4375fe1ef4baf43a64070d77d4ee5380ff6f3ce2da"
+    url "https://github.com/anomalyco/rune/archive/68bbb641ccfa3d4f0539004b57fbacc8cc7c52cd.tar.gz"
+    sha256 "293a0685623afcb275658c2c22672e08494761bf06678c8ef1befeba006a5569"
 
     Dir[(patch_root/"Patches/opencode-desktop/rune/*.patch").to_s].each do |path|
       patch do

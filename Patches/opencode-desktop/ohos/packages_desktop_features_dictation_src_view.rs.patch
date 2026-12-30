@@ -1,6 +1,8 @@
+diff --git a/packages/desktop/features/dictation/src/view.rs b/packages/desktop/features/dictation/src/view.rs
+index 965a429..8232f16 100644
 --- a/packages/desktop/features/dictation/src/view.rs
 +++ b/packages/desktop/features/dictation/src/view.rs
-@@ -152,6 +152,10 @@
+@@ -152,6 +152,10 @@ mod overlay_ops {
  fn overlay_inner(host: &dyn DictationHost, p: &Pal, ops: &dyn overlay_ops::OverlayOps) -> Vec<El> {
      let max_w = notice_max_w();
      let anchor = host.dictation_notice_anchor();
@@ -11,7 +13,7 @@
      match &host.dictation().phase {
          Phase::Starting { slow: true, .. } => {
              let tip = notice_surface(p, "dictation-preparing", max_w)
-@@ -211,6 +215,69 @@
+@@ -211,6 +215,69 @@ fn overlay_inner(host: &dyn DictationHost, p: &Pal, ops: &dyn overlay_ops::Overl
      }
  }
  
