@@ -1,5 +1,3 @@
-OHOS: Paint the caption buttons in the tab strip when the runtime has no title bar overlay.
-
 --- a/apps/shell/src/renderer/src/TabBar.tsx
 +++ b/apps/shell/src/renderer/src/TabBar.tsx
 @@ -7,7 +7,7 @@

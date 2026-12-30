@@ -1,4 +1,3 @@
-OHOS: Export shared HarmonyOS font mapping module from ui.
 --- a/packages/ui/package.json
 +++ b/packages/ui/package.json
 @@ -16,6 +16,7 @@

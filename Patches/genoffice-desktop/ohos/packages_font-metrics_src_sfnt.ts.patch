@@ -1,4 +1,3 @@
-OHOS: Include HarmonyOS /system/fonts in the system font directory scan.
 --- a/packages/font-metrics/src/sfnt.ts
 +++ b/packages/font-metrics/src/sfnt.ts
 @@ -52,7 +52,7 @@
@@ -15,7 +14,17 @@ OHOS: Include HarmonyOS /system/fonts in the system font directory scan.
      case 'win32':
        return ['C:\\Windows\\Fonts', join(homedir(), 'AppData/Local/Microsoft/Windows/Fonts')]
 +    case 'openharmony':
-+      return ['/system/fonts', xdgUserFontDir(), join(homedir(), '.fonts')]
++      return ['/system/fonts', '/data/service/el1/public/for-all-app/fonts']
      default:
        return [
          '/usr/share/fonts',
+@@ -413,3 +415,9 @@
+   const regularBonus = want.length === 0 && have.some((t) => REGULARISH.includes(t)) ? 1 : 0
+   return hits * 4 + nearWeight * 2 - extras + regularBonus
+ }
++
++export function installedFontFamilySpellings(index: FontIndex): string[] {
++  const names = new Set<string>()
++  for (const faces of index.byFamily.values()) for (const f of faces) for (const n of f.families) names.add(n)
++  return [...names].sort()
++}

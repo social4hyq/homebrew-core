@@ -1,10 +1,16 @@
-OHOS: Stage the workbook in app temp when the sidecar cannot write a selected file.
-
-diff --git a/apps/sheets/src/main/sheets-main.ts b/apps/sheets/src/main/sheets-main.ts
-index cb8ebd8..6e2c06f 100644
 --- a/apps/sheets/src/main/sheets-main.ts
 +++ b/apps/sheets/src/main/sheets-main.ts
-@@ -5196,7 +5196,7 @@ async function writeWorkbookTo(
+@@ -3201,6 +3201,9 @@
+   // the same rule for month names, the long date and the default currency
+   ipcMain.removeHandler('sheets:is-headless-export')
+   ipcMain.handle('sheets:is-headless-export', () => isHeadlessMode())
++  ipcMain.handle('sheets:ohos-font-map', () => {
++    try { return JSON.parse(readFileSync(join(app.getPath('userData'), 'ohos-font-map.json'), 'utf8')) } catch { return {} }
++  })
+ 
+   /** returns true once when shell opened this tab for a new blank workbook */
+   ipcMain.handle('sheets:consume-new-blank', () => {
+@@ -5346,7 +5349,7 @@
      : targetPath
    let mutation: Awaited<ReturnType<typeof saveWorkbookViaSidecar>>
    try {
@@ -13,7 +19,7 @@ index cb8ebd8..6e2c06f 100644
        client,
        // The snapshot, not the live path: the save base must be the bytes this
        // session's pending edits were made against, regardless of what other
-@@ -5249,6 +5249,22 @@ async function writeWorkbookTo(
+@@ -5399,6 +5402,22 @@
        })),
        redactionStates,
        externalLinkOps: request.externalLinkOps,

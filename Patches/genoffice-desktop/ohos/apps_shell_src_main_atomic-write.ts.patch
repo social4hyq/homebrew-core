@@ -1,22 +1,18 @@
-OHOS: Use the same single-file dialog fallback for shell exports.
-
-diff --git a/apps/shell/src/main/atomic-write.ts b/apps/shell/src/main/atomic-write.ts
-index cde2a4a..f4c70f7 100644
 --- a/apps/shell/src/main/atomic-write.ts
 +++ b/apps/shell/src/main/atomic-write.ts
-@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
+@@ -1,6 +1,8 @@
+ import { randomBytes } from 'node:crypto'
  import { open, rename, unlink, writeFile } from 'node:fs/promises'
  import { basename, dirname, join } from 'node:path'
-
-+import { pickedPathRefusesSibling } from '@genoffice/electron-utils/atomic-write'
 +
++import { pickedPathRefusesSibling } from '@genoffice/electron-utils/atomic-write'
+ 
  export { atomicCopyFile } from '@genoffice/electron-utils/atomic-write'
-
- const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
-@@ -11,10 +13,12 @@ const TOLERATED_SYNC_CODES = new Set(['EPERM', 'EACCES', 'EBUSY', 'EINVAL', 'ENO
+ 
+@@ -11,10 +13,12 @@
  const RENAME_RETRIES = 4
  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
+ 
 -/// Not the electron-utils helper: that one falls back to an in-place write, this
 -/// one must leave the destination untouched on failure (export-atomicity.test.ts).
 +/// Preserve the destination on failure unless the OHOS dialog grants only a direct write.
@@ -27,5 +23,5 @@ index cde2a4a..f4c70f7 100644
 +    return writeFile(filePath, data)
 +  })
  }
-
+ 
  async function viaTemp(filePath: string, fill: (tmp: string) => Promise<void>): Promise<void> {

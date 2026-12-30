@@ -1,5 +1,3 @@
-OHOS: Query gsk login-info over in-process HTTP so account email and credits do not depend on spawning gsk via the missing electron child binary.
-
 --- a/packages/ai-search/src/gsk.ts
 +++ b/packages/ai-search/src/gsk.ts
 @@ -732,19 +732,49 @@

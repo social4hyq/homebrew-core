@@ -1,0 +1,62 @@
+--- a/apps/docs/src/main/docs-main.ts
++++ b/apps/docs/src/main/docs-main.ts
+@@ -91,8 +91,14 @@
+   configureMetricsCache,
+   familyAliases,
+   familyVerticalMetrics,
++  findSystemFont,
++  getFontIndex,
++  installedFamilies,
++  installedFontFamilySpellings,
++  isFamilyInstalled,
+ } from '@genoffice/font-metrics'
+ import { createI18n, getUiLang, normalizeLang, setUiLang } from '@genoffice/i18n'
++import { mapTargetFor, parseUserMap } from '@genoffice/ui/ohos-font-map'
+ import { ProjectStore } from '@genoffice/project-store'
+ import type {
+   IpcMainInvokeEvent,
+@@ -8878,9 +8884,16 @@
+   ipcMain.handle('docs:system-locale', () => app.getSystemLocale())
+ 
+   configureMetricsCache(userDataPath('font-metrics'))
+-  ipcMain.handle('docs:font-metrics', (_event, family: string) =>
+-    typeof family === 'string' ? familyVerticalMetrics(family) : null,
+-  )
++  const fontMapFile = () => join(app.getPath('userData'), 'ohos-font-map.json')
++  const loadUserMap = () => { try { return parseUserMap(JSON.parse(readFileSync(fontMapFile(), 'utf8'))) } catch { return {} } }
++  ipcMain.handle('docs:font-metrics', (_event, family: string) => {
++    if (typeof family !== 'string') return null
++    if ((process.platform as string) === 'openharmony') {
++      const to = mapTargetFor(family, loadUserMap(), (f) => isFamilyInstalled(f), (f) => isFamilyInstalled(f))
++      return familyVerticalMetrics(to ?? family)
++    }
++    return familyVerticalMetrics(family)
++  })
+   // the other spellings of the installed faces behind these names: a document
+   // that declares a CJK font by its localized name needs the English spelling
+   // the browser resolves (genoffice#2449). The renderer is not trusted, but
+@@ -8894,6 +8907,24 @@
+       if (aliases.length) out[raw] = aliases
+     }
+     return out
++  })
++
++  ipcMain.handle('docs:installed-font-families', () =>
++    (process.platform as string) === 'openharmony' ? installedFontFamilySpellings(getFontIndex()) : installedFamilies(),
++  )
++  ipcMain.handle('docs:ohos-font-map', (_e, next?: unknown) => {
++    const file = fontMapFile()
++    if (next === undefined) return loadUserMap()
++    const clean = parseUserMap(next)
++    const tmp = `${file}.tmp`
++    writeFileSync(tmp, JSON.stringify(clean, null, 2), 'utf8')
++    renameSync(tmp, file)
++    return clean
++  })
++  ipcMain.handle('docs:ohos-font-bytes', (_e, family: unknown): ArrayBuffer | null => {
++    if (typeof family !== 'string' || family.length > 256) return null
++    const b = findSystemFont('', family)
++    return b ? (b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer) : null
+   })
+ 
+   ipcMain.handle('docs:open', async (event) => {

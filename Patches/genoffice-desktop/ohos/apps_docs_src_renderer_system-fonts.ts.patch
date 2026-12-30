@@ -1,0 +1,12 @@
+--- a/apps/docs/src/renderer/system-fonts.ts
++++ b/apps/docs/src/renderer/system-fonts.ts
+@@ -101,6 +101,9 @@
+ }
+ 
+ async function queryFamilies(): Promise<readonly string[] | null> {
++  if (/^(?:ohos|openharmony)/i.test(navigator.platform || '') && typeof window.desktop.installedFontFamilies === 'function') {
++    return window.desktop.installedFontFamilies()
++  }
+   const query = (window as { queryLocalFonts?: () => Promise<readonly LocalFontFace[]> })
+     .queryLocalFonts
+   if (!query) return []

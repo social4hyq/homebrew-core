@@ -1,0 +1,27 @@
+--- a/packages/ui/src/ohos-font-defaults.json
++++ b/packages/ui/src/ohos-font-defaults.json
+@@ -0,0 +1,24 @@
++{
++"仿宋": "仿宋-简",
++"仿宋_GB2312": "仿宋-简",
++"FangSong": "仿宋-简",
++"FangSong_GB2312": "仿宋-简",
++"STFangsong": "仿宋-简",
++"方正仿宋_GBK": "方正仿宋-简",
++"楷体": "楷体-简",
++"楷体_GB2312": "楷体-简",
++"KaiTi": "楷体-简",
++"KaiTi_GB2312": "楷体-简",
++"STKaiti": "楷体-简",
++"方正小标宋": "方正小标宋-简",
++"方正小标宋简体": "方正小标宋-简",
++"方正小标宋_GBK": "方正小标宋-简",
++"宋体": "书宋-简",
++"SimSun": "书宋-简",
++"新宋体": "书宋-简",
++"黑体": "黑体-简",
++"SimHei": "黑体-简",
++"微软雅黑": "HarmonyOS Sans SC",
++"Microsoft YaHei": "HarmonyOS Sans SC",
++"等线": "HarmonyOS Sans SC"
++}

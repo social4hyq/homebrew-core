@@ -1,0 +1,10 @@
+--- a/packages/font-metrics/src/index.ts
++++ b/packages/font-metrics/src/index.ts
+@@ -8,6 +8,6 @@
+   isTruetype,
+ } from './font-locate'
+ export { configureMetricsCache, familyVerticalMetrics, type FaceVerticalMetrics } from './metrics'
+-export { appleFontAssetRoots } from './sfnt'
++export { appleFontAssetRoots, getFontIndex, installedFontFamilySpellings } from './sfnt'
+ export { isWoff2, woff2ToSfnt } from './woff2'
+ export { familyAliases, type FamilyNameRecord } from './sfnt'

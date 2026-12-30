@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -423,17 +423,27 @@ class GenofficeDesktop < Formula
     docs_js = entries.select { |entry| entry.start_with?(assets_prefix) && entry.end_with?(".js") }
     refute_empty docs_js
     js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
-    assert_match(/FZFangS-SC/, js_bundles)
-    assert_match(/FZXiaoBS-SC/, js_bundles)
-    assert_includes js_bundles, "ribbonFontMapDeclared"
-    assert_includes shell_output("unzip -p #{hap} #{docs_main}"), "docs:installed-font-families"
+    assert_match(/仿宋-简/, js_bundles)
+    assert_match(/方正小标宋-简/, js_bundles)
+    assert_includes js_bundles, "ohosFontMap"
+    docs_main_js = shell_output("unzip -p #{hap} #{docs_main}")
+    assert_includes docs_main_js, "docs:installed-font-families"
+    assert_includes docs_main_js, "for-all-app/fonts"
+    assert_includes docs_main_js, "ohos-font-map.json"
+    assert_includes docs_main_js, "docs:ohos-font-map"
+    assert_includes docs_main_js, "docs:ohos-font-bytes"
+    sheets_main = "resources/resfile/resources/modules/sheets/main/index.js"
+    assert_includes shell_output("unzip -p #{hap} #{sheets_main}"), "sheets:ohos-font-map"
     sheets_assets = "resources/resfile/resources/modules/sheets/renderer/assets/"
     sheets_js = entries.select { |entry| entry.start_with?(sheets_assets) && entry.end_with?(".js") }
     refute_empty sheets_js
     sheets_bundles = shell_output("unzip -p #{hap} #{sheets_js.join(" ")}")
-    assert_match(/FZXiaoBS-SC/, sheets_bundles)
+    assert_match(/方正小标宋-简/, sheets_bundles)
     slides_main = "resources/resfile/resources/modules/slides/main/index.js"
-    assert_match(/FZXiaoBS-SC/, shell_output("unzip -p #{hap} #{slides_main}"))
+    slides_main_js = shell_output("unzip -p #{hap} #{slides_main}")
+    assert_match(/方正小标宋-简/, slides_main_js)
+    assert_includes slides_main_js, "for-all-app/fonts"
+    assert_includes slides_main_js, "ohos-font-map.json"
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
     # code signature. It must sit in libs/arm64-v8a, not resfile (EPERM on spawn).
