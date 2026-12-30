@@ -1,6 +1,5 @@
-OHOS: Keep the File ribbon button label on-accent colored over the later tab label rule.
---- a/apps/docs/src/renderer/styles.css	2026-12-26 21:59:53.000000000 +0800
-+++ b/apps/docs/src/renderer/styles.css	2026-12-29 13:57:42.865867813 +0800
+--- a/apps/docs/src/renderer/styles.css
++++ b/apps/docs/src/renderer/styles.css
 @@ -584,7 +584,7 @@
    background: var(--word-blue);
  }

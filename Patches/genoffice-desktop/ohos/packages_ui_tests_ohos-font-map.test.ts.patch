@@ -1,100 +1,15 @@
-OHOS: Test shared HarmonyOS font mapping and user override rules.
---- /dev/null
+--- a/packages/ui/tests/ohos-font-map.test.ts
 +++ b/packages/ui/tests/ohos-font-map.test.ts
-@@ -0,0 +1,96 @@
-+import { afterEach, describe, expect, it, vi } from 'vitest'
-+import {
-+  isOhosPlatform,
-+  ohosBuiltInFontTarget,
-+  ohosFontRuleFor,
-+  resolveOhosFontMap,
-+  setOhosUserFontMappingLookup,
-+} from '../src/ohos-font-map'
+@@ -0,0 +1,12 @@
++import { describe, expect, it } from 'vitest'
++import { defaultTargetFor, mapTargetFor, parseUserMap } from '../src/ohos-font-map'
 +
-+const realPlatform = process.platform
-+afterEach(() => {
-+  setOhosUserFontMappingLookup(null)
-+  Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
-+  vi.unstubAllGlobals()
-+})
-+
-+describe('isOhosPlatform', () => {
-+  it('matches Electron OHOS navigator.platform values only', () => {
-+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
-+    vi.stubGlobal('navigator', { platform: 'OHOS' })
-+    expect(isOhosPlatform()).toBe(true)
-+    vi.stubGlobal('navigator', { platform: 'Linux x86_64' })
-+    expect(isOhosPlatform()).toBe(false)
-+    vi.stubGlobal('navigator', { platform: 'OpenHarmony arm64' })
-+    expect(isOhosPlatform()).toBe(true)
-+    Object.defineProperty(process, 'platform', { value: 'openharmony', configurable: true })
-+    vi.stubGlobal('navigator', { platform: 'Linux x86_64' })
-+    expect(isOhosPlatform()).toBe(true)
-+  })
-+})
-+
-+describe('ohosFontRuleFor', () => {
-+  it('covers GB2312 / GBK and Windows CJK variants', () => {
-+    expect(ohosFontRuleFor('仿宋_GB2312')?.families[0]).toBe('仿宋-简')
-+    expect(ohosFontRuleFor('FangSong_GB2312')?.families[0]).toBe('仿宋-简')
-+    expect(ohosFontRuleFor('楷体_GB2312')?.families[0]).toBe('楷体-简')
-+    expect(ohosFontRuleFor('方正小标宋简体')?.families[0]).toBe('方正小标宋-简')
-+    expect(ohosFontRuleFor('方正小标宋_GBK')?.families[0]).toBe('方正小标宋-简')
-+    expect(ohosFontRuleFor('SimSun')?.families[0]).toBe('书宋-简')
-+    expect(ohosFontRuleFor('"仿宋_GB2312", serif')?.families[0]).toBe('仿宋-简')
-+  })
-+
-+  it('leaves Latin fonts and non-font strings unmapped', () => {
-+    expect(ohosFontRuleFor('Calibri')).toBeNull()
-+    expect(ohosFontRuleFor('Times New Roman')).toBeNull()
-+    expect(ohosFontRuleFor('Roboto')).toBeNull()
-+  })
-+})
-+
-+describe('resolveOhosFontMap', () => {
-+  const available = new Set(['仿宋-简', 'FangS-SC', '楷体-简', 'FZXiaoBS-SC'])
-+  const probe = (f: string) => available.has(f)
-+
-+  it('maps missing Windows names to the first available local family', () => {
-+    expect(resolveOhosFontMap('仿宋_GB2312', probe)).toEqual({
-+      family: '仿宋-简',
-+      generic: 'serif',
-+    })
-+    expect(resolveOhosFontMap('楷体_GB2312', probe)).toEqual({
-+      family: '楷体-简',
-+      generic: 'serif',
-+    })
-+    expect(resolveOhosFontMap('方正小标宋简体', probe)).toEqual({
-+      family: 'FZXiaoBS-SC',
-+      generic: 'serif',
-+    })
-+  })
-+
-+  it('keeps an installed declared face unless it is a target spelling', () => {
-+    expect(resolveOhosFontMap('宋体', () => true)).toBeNull()
-+    expect(resolveOhosFontMap('仿宋-简', () => true)).toEqual({
-+      family: '仿宋-简',
-+      generic: 'serif',
-+    })
-+  })
-+
-+  it('returns null when no candidate is available', () => {
-+    expect(resolveOhosFontMap('仿宋_GB2312', () => false)).toBeNull()
-+  })
-+})
-+
-+describe('user mapping override', () => {
-+  it('prefers a user override and falls back to the built-in target when cleared', () => {
-+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
-+    vi.stubGlobal('navigator', { platform: 'OHOS' })
-+    setOhosUserFontMappingLookup((name) => (name.includes('仿宋') ? 'FZFangS-SC' : null))
-+    const probe = (f: string) => f !== '仿宋_GB2312'
-+    expect(resolveOhosFontMap('仿宋_GB2312', probe)).toEqual({
-+      family: 'FZFangS-SC',
-+      generic: 'serif',
-+    })
-+    expect(ohosBuiltInFontTarget('仿宋_GB2312', probe)?.family).toBe('仿宋-简')
-+    setOhosUserFontMappingLookup(null)
-+    expect(resolveOhosFontMap('仿宋_GB2312', probe)?.family).toBe('仿宋-简')
++describe('ohos font map config', () => {
++  it('maps only missing declared fonts and respects user overrides', () => {
++    const u = parseUserMap({ '楷体_GB2312': '楷体_GB2312', bad: 123 })
++    expect(defaultTargetFor('楷体_GB2312')).toBe('楷体-简')
++    expect(mapTargetFor('楷体_GB2312', u, (f) => f === '楷体_GB2312', () => true)).toBeNull()
++    expect(mapTargetFor('楷体_GB2312', u, () => false, (f) => f === '楷体_GB2312')).toBe('楷体_GB2312')
++    expect(mapTargetFor('仿宋_GB2312', u, () => false, (f) => f === '仿宋-简')).toBe('仿宋-简')
 +  })
 +})

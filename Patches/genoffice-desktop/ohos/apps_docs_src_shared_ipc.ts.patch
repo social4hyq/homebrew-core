@@ -1,0 +1,12 @@
+--- a/apps/docs/src/shared/ipc.ts
++++ b/apps/docs/src/shared/ipc.ts
+@@ -695,6 +695,9 @@
+    *  (CJK) family name yields the English spelling the browser resolves.
+    *  Only the names that have an alias are answered (genoffice#2449). */
+   fontAliases(names: readonly string[]): Promise<Record<string, readonly string[]>>
++  installedFontFamilies(): Promise<readonly string[]>
++  ohosFontMap(next?: Record<string, string>): Promise<Record<string, string>>
++  ohosFontBytes(family: string): Promise<ArrayBuffer | null>
+   getAiSettings(): Promise<AiSettings>
+   setAiSettings(settings: AiSettings): Promise<void>
+   /** ai-settings.json was rewritten by any renderer; re-read it */

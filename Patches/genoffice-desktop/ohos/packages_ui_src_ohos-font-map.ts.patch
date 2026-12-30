@@ -1,141 +1,50 @@
-OHOS: Add shared HarmonyOS CJK font mapping table and user override hook.
---- /dev/null
+--- a/packages/ui/src/ohos-font-map.ts
 +++ b/packages/ui/src/ohos-font-map.ts
-@@ -0,0 +1,137 @@
-+/**
-+ * HarmonyOS CJK font mapping shared by Docs, Sheets and Slides.
-+ *
-+ * HarmonyOS PC ships faces in /system/fonts under exact family names (FangS-SC /
-+ * KaiT-SC / FZXiaoBS-SC / ShuS-SC / HeiT-SC, with localized spellings 仿宋-简 etc.)
-+ * while office documents declare Windows names (仿宋_GB2312, 楷体_GB2312,
-+ * 方正小标宋简体…). Its font manager matches exact family names, so missing
-+ * Windows CJK names resolve to an installed HarmonyOS family before Word's
-+ * Windows/macOS substitution rules take over. Display substitution only: saved
-+ * documents keep their declared font names.
-+ */
-+export interface OhosFontMapRule {
-+  /** matched against the NFKC-lowercased declared head name */
-+  readonly pattern: RegExp
-+  /** explicit spellings covered for exact-keyed alias maps (Sheets / Slides) */
-+  readonly names: readonly string[]
-+  /** installed family spellings in preference order (localized first, English alongside) */
-+  readonly families: readonly string[]
-+  readonly generic: 'serif' | 'sans-serif'
-+}
+@@ -0,0 +1,47 @@
++import defaults from './ohos-font-defaults.json'
 +
-+export const OHOS_FONT_MAP_RULES: readonly OhosFontMapRule[] = [
-+  {
-+    pattern: /(?:小标宋|xiaobiaosong|fzxiaobs)/,
-+    names: ['方正小标宋', '方正小标宋简体', '方正小标宋_GBK', '小标宋'],
-+    families: ['方正小标宋-简', 'FZXiaoBS-SC', 'FZShuS-SC', 'ShuS-SC'],
-+    generic: 'serif',
-+  },
-+  {
-+    pattern: /(?:仿宋|fangsong|stfangsong)/,
-+    names: ['仿宋', '仿宋_GB2312', 'FangSong', 'FangSong_GB2312', 'STFangsong'],
-+    families: ['仿宋-简', 'FangS-SC', '方正仿宋-简', 'FZFangS-SC'],
-+    generic: 'serif',
-+  },
-+  {
-+    pattern: /^(?:宋体|新宋体|simsun|nsimsun|stsong)$/,
-+    names: ['宋体', '新宋体', 'SimSun', 'NSimSun', 'STSong'],
-+    families: ['书宋-简', 'ShuS-SC', '方正书宋-简', 'FZShuS-SC'],
-+    generic: 'serif',
-+  },
-+  {
-+    pattern: /(?:楷体|kaiti|stkaiti)/,
-+    names: ['楷体', '楷体_GB2312', 'KaiTi', 'KaiTi_GB2312', 'STKaiti'],
-+    families: ['楷体-简', 'KaiT-SC', '方正楷体-简', 'FZKaiT-SC'],
-+    generic: 'serif',
-+  },
-+  {
-+    pattern: /^(?:黑体|simhei|stheiti|heiti sc)$/,
-+    names: ['黑体', 'SimHei', 'STHeiti'],
-+    families: ['黑体-简', 'HeiT-SC', 'HarmonyOS Sans SC'],
-+    generic: 'sans-serif',
-+  },
-+  {
-+    pattern: /(?:微软雅黑|microsoft yahei)/,
-+    names: ['微软雅黑', 'Microsoft YaHei'],
-+    families: ['HarmonyOS Sans SC', '黑体-简', 'HeiT-SC'],
-+    generic: 'sans-serif',
-+  },
-+  {
-+    pattern: /^(?:等线|dengxian)$/,
-+    names: ['等线', 'DengXian'],
-+    families: ['FZDengX-SC', '方正等线-简', 'HarmonyOS Sans SC'],
-+    generic: 'sans-serif',
-+  },
-+]
++export const DEFAULT_FONT_MAP: Readonly<Record<string, string>> = defaults
 +
 +export function isOhosPlatform(): boolean {
 +  if (typeof process !== 'undefined' && String(process.platform) === 'openharmony') return true
 +  return typeof navigator !== 'undefined' && /^(?:ohos|openharmony)/i.test(navigator.platform || '')
 +}
++export const cleanName = (s: string): string => s.replace(/['"]/g, '').trim().normalize('NFKC')
++export const nameKey = (s: string): string => cleanName(s).toLowerCase()
 +
-+/** Rule for a declared font name (or comma-separated family list), null for unmapped names. */
-+export function ohosFontRuleFor(declared: string): OhosFontMapRule | null {
-+  const lower = declared.split(',')[0]!.replace(/['"]/g, '').normalize('NFKC').trim().toLowerCase()
-+  if (!lower) return null
-+  for (const rule of OHOS_FONT_MAP_RULES) {
-+    if (rule.pattern.test(lower)) return rule
++export function parseUserMap(raw: unknown): Record<string, string> {
++  const out: Record<string, string> = {}
++  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
++  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
++    if (typeof v === 'string' && k.trim() && v.trim() && k.length <= 256 && v.length <= 256) out[k.trim()] = v.trim()
 +  }
-+  return null
++  return out
++}
++export function userTargetFor(user: Record<string, string>, name: string): string | null {
++  const k = nameKey(name)
++  const key = Object.keys(user).find((x) => nameKey(x) === k)
++  return key ? user[key]! : null
++}
++export function defaultTargetFor(name: string): string | null {
++  const k = nameKey(name)
++  const key = Object.keys(DEFAULT_FONT_MAP).find((x) => nameKey(x) === k)
++  return key ? DEFAULT_FONT_MAP[key]! : null
++}
++export function mergedFontMap(user: Record<string, string>): Record<string, string> {
++  const out: Record<string, string> = {}
++  for (const [k, v] of Object.entries(DEFAULT_FONT_MAP)) out[nameKey(k)] = v
++  for (const [k, v] of Object.entries(user)) out[nameKey(k)] = v
++  return out
 +}
 +
-+let userMappingLookup: ((name: string) => string | null) | null = null
-+
-+/** Registers the user's saved override lookup (font-substitutes.ts) so CSS chains, metrics and checks share it. */
-+export function setOhosUserFontMappingLookup(fn: ((name: string) => string | null) | null): void {
-+  userMappingLookup = fn
-+}
-+
-+/** The user's explicit override family for a declared name, if one is saved. */
-+export function ohosUserFontMappingFor(name: string): string | null {
-+  const head = name.split(',')[0]!.replace(/['"]/g, '').trim()
-+  return head ? (userMappingLookup?.(head) ?? null) : null
-+}
-+
-+/**
-+ * Built-in mapping only, ignoring user overrides: a missing declared face takes the first
-+ * available HarmonyOS family; a name that is itself one of the rule's installed spellings
-+ * (仿宋-简) maps to itself; an unmapped installed name yields null.
-+ */
-+export function ohosBuiltInFontTarget(
-+  declared: string,
-+  isAvailable: (family: string) => boolean,
-+): { family: string; generic: 'serif' | 'sans-serif' } | null {
-+  const rule = ohosFontRuleFor(declared)
-+  if (!rule) return null
-+  const head = declared.split(',')[0]!.replace(/['"]/g, '').trim()
-+  const lower = head.normalize('NFKC').toLowerCase()
-+  const isOwnTarget = rule.families.some((f) => f.toLowerCase() === lower)
-+  if (isAvailable(head)) {
-+    return isOwnTarget ? { family: head, generic: rule.generic } : null
-+  }
-+  for (const candidate of rule.families) {
-+    if (isAvailable(candidate)) return { family: candidate, generic: rule.generic }
-+  }
-+  return null
-+}
-+
-+/**
-+ * Target for CSS chains: user override first (when its family is available on this
-+ * machine), then the built-in HarmonyOS mapping; an unmapped installed name yields
-+ * null so the caller keeps its own chain.
-+ */
-+export function resolveOhosFontMap(
-+  declared: string,
-+  isAvailable: (family: string) => boolean,
-+): { family: string; generic: 'serif' | 'sans-serif' } | null {
-+  if (isOhosPlatform()) {
-+    const user = ohosUserFontMappingFor(declared)
-+    if (user && isAvailable(user)) {
-+      const rule = ohosFontRuleFor(declared)
-+      const generic =
-+        rule?.generic ?? (/宋|serif|song|仿|楷|mincho|serif/i.test(user) ? 'serif' : 'sans-serif')
-+      return { family: user, generic }
-+    }
-+  }
-+  return ohosBuiltInFontTarget(declared, isAvailable)
++export function mapTargetFor(
++  name: string,
++  user: Record<string, string>,
++  declaredAvail: (f: string) => boolean,
++  targetAvail: (f: string) => boolean,
++): string | null {
++  const head = cleanName(name)
++  if (!head || declaredAvail(head)) return null
++  const to = userTargetFor(user, head) ?? defaultTargetFor(head)
++  return to && targetAvail(to) ? to : null
 +}

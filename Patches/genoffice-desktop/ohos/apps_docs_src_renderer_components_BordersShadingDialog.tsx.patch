@@ -1,0 +1,50 @@
+--- a/apps/docs/src/renderer/components/BordersShadingDialog.tsx
++++ b/apps/docs/src/renderer/components/BordersShadingDialog.tsx
+@@ -1,3 +1,5 @@
++import { DEFAULT_FONT_MAP, defaultTargetFor, isOhosPlatform, nameKey, userTargetFor } from '@genoffice/ui/ohos-font-map'
++import { applyOhosFontMap } from '../font-substitutes'
+ import { useEffect, useRef, useState, type CSSProperties } from 'react'
+ import type { ParaBorderLine, SectionSettings } from '@genoffice/docx-engine'
+ import { NONE } from '../../shared/commands'
+@@ -736,7 +738,7 @@
+ }
+ 
+ /** Word's Format > Font Substitution: the document's fonts this computer lacks, and what stands in */
+-export function FontSubstitutionDialog({
++function WordFontSubstitutionDialog({
+   fonts,
+   onSubstitute,
+   onConvert,
+@@ -845,3 +847,32 @@
+     </div>
+   )
+ }
++
++export function FontSubstitutionDialog(props: Parameters<typeof WordFontSubstitutionDialog>[0]) {
++  const [userMap, setUserMap] = useState<Record<string, string>>({})
++  useEffect(() => {
++    if (isOhosPlatform()) void window.desktop.ohosFontMap?.().then((m) => { if (m) setUserMap(m) }).catch(() => {})
++  }, [])
++  if (!isOhosPlatform()) return <WordFontSubstitutionDialog {...props} />
++  const names = [...new Set([...Object.keys(DEFAULT_FONT_MAP), ...Object.keys(userMap), ...props.fonts.map((f) => f.name)])]
++  const fonts: FontSubstitution[] = names.map((name) => {
++    const u = userTargetFor(userMap, name)
++    return u
++      ? { name, substitute: u, chosen: true }
++      : { name, substitute: defaultTargetFor(name) }
++  })
++  return (
++    <WordFontSubstitutionDialog
++      {...props}
++      fonts={fonts}
++      onSubstitute={async (name, sub) => {
++        const next = { ...userMap }
++        for (const k of Object.keys(next)) if (nameKey(k) === nameKey(name)) delete next[k]
++        if (sub) next[name] = sub
++        setUserMap(next)
++        try { await window.desktop.ohosFontMap(next); await applyOhosFontMap() } catch { return false }
++        return true
++      }}
++    />
++  )
++}

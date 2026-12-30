@@ -1,4 +1,3 @@
-OHOS: Keep ascii-only CJK faces on runs for East Asian script spans.
 --- a/apps/docs/src/renderer/text-layout/run-faces.ts
 +++ b/apps/docs/src/renderer/text-layout/run-faces.ts
 @@ -7,6 +7,7 @@

@@ -1,10 +1,6 @@
-OHOS: Add caption controls to the existing tabs API.
-
-diff --git a/apps/shell/src/shared/tabs-api.ts b/apps/shell/src/shared/tabs-api.ts
-index 765a49b..64fa995 100644
 --- a/apps/shell/src/shared/tabs-api.ts
 +++ b/apps/shell/src/shared/tabs-api.ts
-@@ -34,7 +34,12 @@ export interface OpenDocumentTab {
+@@ -34,7 +34,12 @@
    dirty: boolean
  }
  
@@ -17,7 +13,7 @@ index 765a49b..64fa995 100644
    list(): Promise<TabSummary[]>
    activate(id: string): Promise<void>
    close(id: string): Promise<void>
-@@ -107,6 +112,8 @@ export interface TabsApi {
+@@ -119,6 +124,8 @@
  }
  
  export const TABS_CHANNELS = {

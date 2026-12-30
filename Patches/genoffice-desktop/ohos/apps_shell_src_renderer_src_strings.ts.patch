@@ -1,5 +1,3 @@
-OHOS: Localize the caption buttons.
-
 --- a/apps/shell/src/renderer/src/strings.ts
 +++ b/apps/shell/src/renderer/src/strings.ts
 @@ -485,6 +485,10 @@

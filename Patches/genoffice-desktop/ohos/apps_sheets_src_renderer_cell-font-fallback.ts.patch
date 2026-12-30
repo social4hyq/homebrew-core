@@ -1,31 +1,67 @@
-OHOS: Map Windows CJK cell fonts to installed HarmonyOS faces.
 --- a/apps/sheets/src/renderer/cell-font-fallback.ts
 +++ b/apps/sheets/src/renderer/cell-font-fallback.ts
-@@ -12,6 +12,7 @@
+@@ -11,6 +11,7 @@
+  * names always fall to sans, matching Excel's substitution.
   */
  
++import { defaultTargetFor, isOhosPlatform, userTargetFor } from '@genoffice/ui/ohos-font-map'
  import type { WorkbookFile } from '../shared/desktop-api'
-+import { isOhosPlatform, OHOS_FONT_MAP_RULES } from '@genoffice/ui/ohos-font-map'
  import carlitoBoldUrl from '@genoffice/ui/fonts/Carlito-Bold.ttf?url'
  import carlitoRegularUrl from '@genoffice/ui/fonts/Carlito-Regular.ttf?url'
+@@ -704,14 +705,16 @@
+   return items.map((n) => (n.includes('(') ? n : `local('${n}')`)).join(', ')
+ }
  
-@@ -658,8 +659,18 @@
-   thaiAlias('TH Sarabun New', ['TH Sarabun New', 'THSarabunNew'], SARABUN_METRICS),
- ]
++function ohosCanvasHas(name: string): boolean {
++  try {
++    const ctx = document.createElement('canvas').getContext('2d')!
++    const w = (f: string) => { ctx.font = `32px ${f}`; return ctx.measureText('中文abcWXYmm123').width }
++    return w(`"${name}",monospace`) !== w('monospace') || w(`"${name}",serif`) !== w('serif')
++  } catch { return false }
++}
+ function genuineLocalExists(names: readonly string[]): Promise<boolean> {
+-  const probes = names.map((n) =>
+-    new FontFace('__genoffice-font-probe', `local('${n}')`).load().then(
+-      () => true,
+-      () => false,
+-    ),
+-  )
+-  return Promise.all(probes).then((hits) => hits.some(Boolean))
++  const probes = names.map((n) => new FontFace('__genoffice-font-probe', `local('${n}')`).load().then(() => true, () => false))
++  return Promise.all(probes).then((hits) => hits.some(Boolean) || (isOhosPlatform() && names.some(ohosCanvasHas)))
+ }
  
-+const OHOS_CJK_ALIASES: readonly CellFontAlias[] = isOhosPlatform()
-+  ? OHOS_FONT_MAP_RULES.flatMap((rule) =>
-+      rule.names.map((family) => ({
-+        family,
-+        regular: rule.families,
-+        bold: rule.families,
-+      })),
-+    )
-+  : []
-+
- const ALIASES_BY_FAMILY: ReadonlyMap<string, CellFontAlias> = new Map(
--  CELL_FONT_ALIASES.map((alias) => [alias.family.toLowerCase(), alias]),
-+  [...CELL_FONT_ALIASES, ...OHOS_CJK_ALIASES].map((alias) => [alias.family.toLowerCase(), alias]),
- )
- const ALIAS_FAMILY_NAMES: ReadonlySet<string> = new Set(ALIASES_BY_FAMILY.keys())
- 
+ /// lib.dom is missing size-adjust (supported since Chromium 92).
+@@ -837,13 +840,20 @@
+ /// @font-face loads, and Univer measures only once. Only the families in
+ /// use: on macOS, a local() lookup of a font the system installs on demand
+ /// (Yu Mincho, PingFang SC, Kaiti…) asks the user to download it.
+-export function registerCellFontAliases(families: Iterable<string>): Promise<unknown> {
++let ohosUserMap: Record<string, string> = {}
++export async function registerCellFontAliases(families: Iterable<string>): Promise<unknown> {
++  if (isOhosPlatform()) try { ohosUserMap = (await window.desktopApi?.ohosUserFontMap?.()) ?? {} } catch { /* keep */ }
+   const all: Promise<unknown>[] = []
+   for (const name of families) {
+     const key = name.trim().replace(/^@/, '').toLowerCase()
+-    const alias = ALIASES_BY_FAMILY.get(key)
++    let alias = ALIASES_BY_FAMILY.get(key)
++    let regKey = key
++    if (isOhosPlatform()) {
++      const to = userTargetFor(ohosUserMap, name) ?? defaultTargetFor(name)
++      if (to) { alias = { family: name, regular: [to], bold: [to], skipIfLocal: [name] }; regKey = `ohos:${key}->${to}` }
++    }
+     if (!alias) continue
+-    const inFlight = registeredAliases.get(key)
++    const inFlight = registeredAliases.get(regKey)
+     if (inFlight) {
+       all.push(inFlight)
+       continue
+@@ -868,7 +878,7 @@
+       registerAlias(alias, loads)
+     }
+     const load = Promise.all([...loads, ...gated])
+-    registeredAliases.set(key, load)
++    registeredAliases.set(regKey, load)
+     all.push(load)
+   }
+   return Promise.all(all)

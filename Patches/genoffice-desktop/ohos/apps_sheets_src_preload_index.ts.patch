@@ -1,0 +1,10 @@
+--- a/apps/sheets/src/preload/index.ts
++++ b/apps/sheets/src/preload/index.ts
+@@ -93,6 +93,7 @@
+   getLanguage: () => ipcRenderer.invoke('app:get-language'),
+   getNumberLocale: () => ipcRenderer.invoke('sheets:get-number-locale'),
+   isHeadlessExport: () => ipcRenderer.invoke('sheets:is-headless-export'),
++  ohosUserFontMap: () => ipcRenderer.invoke('sheets:ohos-font-map'),
+   openSourcePath: (path: string, opts?: { page?: number }) =>
+     ipcRenderer.invoke('home:open-path', path, opts),
+   onLanguageChanged(handler) {

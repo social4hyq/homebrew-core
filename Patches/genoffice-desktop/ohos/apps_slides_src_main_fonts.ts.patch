@@ -1,15 +1,12 @@
-OHOS: Scan /system/fonts and map Windows CJK names for Slides metrics and drawing.
 --- a/apps/slides/src/main/fonts.ts
 +++ b/apps/slides/src/main/fonts.ts
-@@ -30,6 +30,7 @@
- import { createHash } from 'node:crypto'
- import * as opentype from 'opentype.js'
- import type { EmbeddedFontFace } from '@genoffice/pptx-engine'
-+import { isOhosPlatform, OHOS_FONT_MAP_RULES } from '@genoffice/ui/ohos-font-map'
- import {
-   OpentypeMetrics,
-   HeuristicMetrics,
-@@ -120,7 +121,7 @@
+@@ -1,3 +1,5 @@
++import { app } from 'electron'
++import { DEFAULT_FONT_MAP, defaultTargetFor, isOhosPlatform, parseUserMap, userTargetFor } from '@genoffice/ui/ohos-font-map'
+ /**
+  * System font metrics (main process) — parse real font files with opentype.js and inject them
+  * into pptx-render's OpentypeMetrics, replacing heuristic estimation for accurate line
+@@ -120,7 +122,7 @@
  }
  
  function fontDirs(): string[] {
@@ -18,31 +15,37 @@ OHOS: Scan /system/fonts and map Windows CJK names for Slides metrics and drawin
      case 'darwin':
        return [
          '/System/Library/Fonts',
-@@ -130,6 +131,12 @@
+@@ -130,6 +132,8 @@
        ]
      case 'win32':
        return ['C:\\Windows\\Fonts', join(homedir(), 'AppData/Local/Microsoft/Windows/Fonts')]
 +    case 'openharmony':
-+      return [
-+        '/system/fonts',
-+        join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'fonts'),
-+        join(homedir(), '.fonts'),
-+      ]
++      return ['/system/fonts', '/data/service/el1/public/for-all-app/fonts']
      default:
        return [
          '/usr/share/fonts',
-@@ -346,6 +353,14 @@
+@@ -346,7 +350,15 @@
    宋體: ['Songti', 'PMingLiU', 'MingLiU'],
  }
  const ALIAS_MAP = new Map(Object.entries(ALIASES).map(([k, v]) => [norm(k), v]))
-+if (isOhosPlatform()) {
-+  for (const rule of OHOS_FONT_MAP_RULES) {
-+    for (const name of rule.names) {
-+      const key = norm(name)
-+      ALIAS_MAP.set(key, [...rule.families, ...(ALIAS_MAP.get(key) ?? [])])
-+    }
-+  }
+-const aliasesOf = (family: string): string[] => ALIAS_MAP.get(norm(family)) ?? []
++if (isOhosPlatform()) for (const [k, v] of Object.entries(DEFAULT_FONT_MAP)) ALIAS_MAP.set(norm(k), [v])
++const aliasesOf = (family: string): string[] => {
++  const base = ALIAS_MAP.get(norm(family)) ?? []
++  if (!isOhosPlatform()) return base
++  let user: Record<string, string> = {}
++  try { user = parseUserMap(JSON.parse(readFileSync(join(app.getPath('userData'), 'ohos-font-map.json'), 'utf8'))) } catch { /* none */ }
++  const to = userTargetFor(user, family) ?? defaultTargetFor(family)
++  return to ? [to, ...base.filter((f) => norm(f) !== norm(to))] : base
 +}
- const aliasesOf = (family: string): string[] => ALIAS_MAP.get(norm(family)) ?? []
  
  // "X Variable" / "X VF" is the variable-font packaging of static "X" (same outlines and
+ // advances); whichever one is installed stands in for the other before script substitution
+@@ -821,6 +833,7 @@
+       this.privateDirs.push(dir)
+       flat.push(dir)
+     }
++    if (isOhosPlatform()) this.privateDirs.push('/data/service/el1/public/for-all-app/fonts')
+     // One prefix each covers every scanned asset dir for the isPrivate check
+     this.privateDirs.push(`${APPLE_ASSETS_V2}/`, APPLE_FONT_SUBSETS, EMBEDDED_FONT_DIR)
+     flat.push(...appleFontAssetDirs())

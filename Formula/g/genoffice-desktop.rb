@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "17462b5919bc8855460b675622fe080e4718eab5c0bb31817228b9bcf71c8da5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "21fe9c8ffa73c2320b13d47d7b480511a3abb2e181783f7be4bcb21ddc6db35f"
   end
 
   depends_on "genoffice" => :build
@@ -423,17 +423,27 @@ class GenofficeDesktop < Formula
     docs_js = entries.select { |entry| entry.start_with?(assets_prefix) && entry.end_with?(".js") }
     refute_empty docs_js
     js_bundles = docs_js.map { |entry| shell_output("unzip -p #{hap} #{entry}") }.join
-    assert_match(/FZFangS-SC/, js_bundles)
-    assert_match(/FZXiaoBS-SC/, js_bundles)
-    assert_includes js_bundles, "ribbonFontMapDeclared"
-    assert_includes shell_output("unzip -p #{hap} #{docs_main}"), "docs:installed-font-families"
+    assert_match(/仿宋-简/, js_bundles)
+    assert_match(/方正小标宋-简/, js_bundles)
+    assert_includes js_bundles, "ohosFontMap"
+    docs_main_js = shell_output("unzip -p #{hap} #{docs_main}")
+    assert_includes docs_main_js, "docs:installed-font-families"
+    assert_includes docs_main_js, "for-all-app/fonts"
+    assert_includes docs_main_js, "ohos-font-map.json"
+    assert_includes docs_main_js, "docs:ohos-font-map"
+    assert_includes docs_main_js, "docs:ohos-font-bytes"
+    sheets_main = "resources/resfile/resources/modules/sheets/main/index.js"
+    assert_includes shell_output("unzip -p #{hap} #{sheets_main}"), "sheets:ohos-font-map"
     sheets_assets = "resources/resfile/resources/modules/sheets/renderer/assets/"
     sheets_js = entries.select { |entry| entry.start_with?(sheets_assets) && entry.end_with?(".js") }
     refute_empty sheets_js
     sheets_bundles = shell_output("unzip -p #{hap} #{sheets_js.join(" ")}")
-    assert_match(/FZXiaoBS-SC/, sheets_bundles)
+    assert_match(/方正小标宋-简/, sheets_bundles)
     slides_main = "resources/resfile/resources/modules/slides/main/index.js"
-    assert_match(/FZXiaoBS-SC/, shell_output("unzip -p #{hap} #{slides_main}"))
+    slides_main_js = shell_output("unzip -p #{hap} #{slides_main}")
+    assert_match(/方正小标宋-简/, slides_main_js)
+    assert_includes slides_main_js, "for-all-app/fonts"
+    assert_includes slides_main_js, "ohos-font-map.json"
 
     # An unsigned sidecar cannot be spawned (EACCES); the keg copy carries the
     # code signature. It must sit in libs/arm64-v8a, not resfile (EPERM on spawn).

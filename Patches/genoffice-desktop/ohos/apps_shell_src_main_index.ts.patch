@@ -1,11 +1,9 @@
-OHOS: Support custom caption buttons, the signed sidecar and startup on electron-ohos.
-
 --- a/apps/shell/src/main/index.ts
 +++ b/apps/shell/src/main/index.ts
-@@ -553,8 +553,10 @@
+@@ -572,8 +572,10 @@
    app.dock?.hide()
  }
-
+ 
 +const IS_OPENHARMONY = (process.platform as string) === 'openharmony'
 +
  // The product rename from "AI Office" to GenOffice changed the userData path; migrate old user data once
@@ -14,7 +12,7 @@ OHOS: Support custom caption buttons, the signed sidecar and startup on electron
    const oldDir = join(app.getPath('appData'), 'AI Office')
    const newDir = app.getPath('userData')
    const newEmpty = !existsSync(newDir) || readdirSync(newDir).length === 0
-@@ -564,7 +566,8 @@
+@@ -583,7 +585,8 @@
  // module build outputs: packaged builds carry them as extraResources
  // (resources/modules/*, resources/native/*); dev/unpacked resolves them
  // relative to apps/shell in the monorepo layout.
@@ -24,7 +22,7 @@ OHOS: Support custom caption buttons, the signed sidecar and startup on electron
  const APPS_ROOT = join(app.getAppPath(), '..')
  const DOCS_OUT = app.isPackaged
    ? join(process.resourcesPath, 'modules', 'docs')
-@@ -601,9 +604,11 @@
+@@ -620,9 +623,11 @@
  const HTML_OUT = app.isPackaged
    ? join(process.resourcesPath, 'modules', 'html')
    : join(APPS_ROOT, 'html', 'out')
@@ -36,12 +34,12 @@ OHOS: Support custom caption buttons, the signed sidecar and startup on electron
 +  : app.isPackaged
 +    ? join(process.resourcesPath, 'native', SIDECAR_EXE)
 +    : join(APPS_ROOT, 'sheets', 'native', 'xlsx-engine', 'target', 'release', SIDECAR_EXE)
-
+ 
  configureDocsRuntime({
    preloadPath: join(DOCS_OUT, 'preload', 'index.js'),
-@@ -6827,6 +6832,31 @@
+@@ -6880,6 +6885,31 @@
  }
-
+ 
  function registerTabsIpc(): void {
 +  if (IS_OPENHARMONY) {
 +    // electron-ohos initially reports a floating window as maximized.

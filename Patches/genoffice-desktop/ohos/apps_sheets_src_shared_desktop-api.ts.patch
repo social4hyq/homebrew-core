@@ -1,0 +1,10 @@
+--- a/apps/sheets/src/shared/desktop-api.ts
++++ b/apps/sheets/src/shared/desktop-api.ts
+@@ -3669,6 +3669,7 @@
+   getNumberLocale?(): Promise<string>
+   /** a headless export keeps canonical dates and currency whatever the UI language */
+   isHeadlessExport?(): Promise<boolean>
++  ohosUserFontMap?(): Promise<Record<string, string>>
+   /** language switched from the shell home page */
+   onLanguageChanged(
+     handler: (

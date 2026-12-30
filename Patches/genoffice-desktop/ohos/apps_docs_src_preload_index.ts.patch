@@ -1,0 +1,12 @@
+--- a/apps/docs/src/preload/index.ts
++++ b/apps/docs/src/preload/index.ts
+@@ -237,6 +237,9 @@
+     ipcRenderer.invoke('docs:merge-output', request),
+   fontMetrics: (family: string) => ipcRenderer.invoke('docs:font-metrics', family),
+   fontAliases: (names: readonly string[]) => ipcRenderer.invoke('docs:font-aliases', names),
++  installedFontFamilies: () => ipcRenderer.invoke('docs:installed-font-families'),
++  ohosFontMap: (next?: Record<string, string>) => ipcRenderer.invoke('docs:ohos-font-map', next),
++  ohosFontBytes: (family: string) => ipcRenderer.invoke('docs:ohos-font-bytes', family),
+   print: (scale?: number, job?: PrintJobOptions, paper?: PrintPaper) =>
+     ipcRenderer.invoke('docs:print', scale, job, paper),
+   listPrinters: () => ipcRenderer.invoke('docs:printers'),

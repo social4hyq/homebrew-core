@@ -1,20 +1,18 @@
-OHOS: Retry proxy login channel on HTML 403 challenge/block pages so a blocked direct path can fail over.
-
---- a/packages/ai-search/src/genoffice-auth.ts	2026-12-29 10:53:08.013325937 +0800
-+++ b/packages/ai-search/src/genoffice-auth.ts	2026-12-29 10:53:08.105325312 +0800
-@@ -88,6 +88,12 @@
+--- a/packages/ai-search/src/genoffice-auth.ts
++++ b/packages/ai-search/src/genoffice-auth.ts
+@@ -87,6 +87,12 @@
+ 
  // proxy/gateway rejections, not endpoint answers — must not mark a channel healthy
  const GATEWAY_ERROR_STATUSES = new Set([407, 502, 504])
- 
++
 +/** Cloudflare challenge or network block page (403 HTML), not an endpoint 403 JSON refusal. */
 +function isHtmlForbidden(resp: Response): boolean {
 +  if (resp.status !== 403) return false
 +  return (resp.headers.get('content-type') ?? '').toLowerCase().includes('text/html')
 +}
-+
+ 
  /**
   * Retry channel when the primary fetch cannot connect: net.fetch follows only
-  * Chromium's own proxy config, so a proxy the bootstraps resolved from env
 @@ -229,9 +235,10 @@
        if (flowSignal.aborted) throw e
        continue

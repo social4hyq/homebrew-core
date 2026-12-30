@@ -1,29 +1,18 @@
-OHOS: Resolve missing Windows CJK font names via shared HarmonyOS mapping.
 --- a/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts
 +++ b/apps/docs/src/renderer/text-layout/font-rules/css-chains.ts
 @@ -5,6 +5,7 @@
   * chains (INVENTORY-fonts C1-C11).
   */
  import { faceKey, latinSlotSubstitute } from '@genoffice/font-metrics/resolve'
-+import { isOhosPlatform, resolveOhosFontMap } from '@genoffice/ui/ohos-font-map'
++import { hasOhosMapFace } from '../../font-substitutes'
  import { ARABIC_NAME_RE, THAI_FONT_RE } from '../../font-name-patterns'
  import { resolveDeclaredFace } from '../../font-resolve'
  import {
-@@ -201,7 +202,17 @@
-   fontAliasLookup = fn
+@@ -202,6 +203,7 @@
  }
  
-+function ohosCjkFontChain(declared: string): string | null {
-+  if (!isOhosPlatform()) return null
-+  const mapped = resolveOhosFontMap(declared, isFontAvailable)
-+  if (!mapped) return null
-+  const tail = mapped.generic === 'serif' ? CJK_SERIF : CJK_SANS
-+  return `${cssChain(mapped.family, tail)},${mapped.generic}`
-+}
-+
  export function cssFontFamily(font: string): string {
-+  const platformChain = ohosCjkFontChain(font)
-+  if (platformChain) return platformChain
++  if (hasOhosMapFace(font)) return `'${font.split(',')[0].replace(/['"]/g, '').trim()}',serif`
    // a localized name the browser cannot match takes the face's first spelling
    // it can; a name that resolves itself keeps its own weight ("PingFang SC
    // Semibold" must not collapse to the family)
