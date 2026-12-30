@@ -6,14 +6,15 @@ class ClaudeCodeDesktop < Formula
   sha256 "6c78539db1566d2282727a2847f2619bd8dda26dc85a33342d65765a0cc9eb84"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
 
+  revision 1
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/claude-desktop/claude-desktop_(\d+(?:\.\d+)+)_arm64\.deb$}i)
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.10192.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b0c6aac53059bf8c40bc6f96fc3bfa34b31bc91c8c2c3a73166b8fa3a590d44f"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.10192.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "761f3ee6838dea331c9ae1e8faddaf818453689fae43aa0d4b6d5d723aecd1c3"
   end
 
   depends_on "gnu-tar" => :build
@@ -323,6 +324,9 @@ class ClaudeCodeDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
+           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
+
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -349,6 +353,10 @@ class ClaudeCodeDesktop < Formula
     system "python3", tap_root/"Resources/_shared/embed-hap-files.py",
            encrypted_hap, embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "claude-code-desktop-unsigned.hap"
+    system (formula_opt_bin("python@3.15")/"python3").to_s,
+           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (libexec/"claude-code-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
+           "--formula", "claude-code-desktop"
 
     # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
     # manual full-disk permission reserved for Developer ID sideload installs,
@@ -433,6 +441,13 @@ class ClaudeCodeDesktop < Formula
     assert_equal "social4hyq/core/claude-code-desktop", descriptor["id"]
     assert_equal "hybrora-cc", descriptor["signing_profile"]
     hap = libexec/"claude-code-desktop-unsigned.hap"
+    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
+           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.cc", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
