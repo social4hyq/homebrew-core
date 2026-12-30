@@ -21,7 +21,7 @@ class BrewuiDesktop < Formula
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
-  depends_on "rust" => :build
+  depends_on "rust" => [:build, :test]
   depends_on "unzip" => [:build, :test]
   depends_on "brew-services"
   depends_on "ohos-app"
