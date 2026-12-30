@@ -1,17 +1,38 @@
-OHOS: hide native shell decorations and caption buttons on all windows.
-
 --- a/web_engine/src/main/ets/ability/WebAbility.ets
 +++ b/web_engine/src/main/ets/ability/WebAbility.ets
-@@ -310,7 +310,7 @@
+@@ -112,6 +112,13 @@
+ 
+     try {
+       windowStage.on('windowStageEvent', (event) => {
++        try {
++          const stageWin = windowStage.getMainWindowSync();
++          stageWin.setWindowDecorVisible(false);
++          stageWin.setWindowTitleButtonVisible(false, false, false);
++        } catch (exception) {
++          LogUtil.error(TAG, 'stage event enforce chrome failed: ' + JSON.stringify(exception));
++        }
+         if (event === window.WindowStageEventType.ACTIVE) {
+           if (!GlobalThisHelper.isWebappWindow(this.xcomponentId)) {
+             GlobalThisHelper.pushActiveBrowserId(this.xcomponentId);
+@@ -310,7 +317,16 @@
  
        let window: window.Window = windowStage.getMainWindowSync();
        // hide title bar
 -      window.setWindowDecorVisible(!this.hideTitleBar);
 +      window.setWindowDecorVisible(false);
++      setTimeout(() => {
++        try {
++          window.setWindowDecorVisible(false);
++          window.setWindowTitleButtonVisible(false, false, false);
++          window.setWindowTitleMoveEnabled(false);
++        } catch (exception) {
++          LogUtil.warn(TAG, 'delayed chrome hide failed: ' + JSON.stringify(exception));
++        }
++      }, 800);
        if (this.useDarkMode) {
          this.setDarkModeButton(window);
        }
-@@ -330,9 +330,9 @@
+@@ -330,9 +346,9 @@
        }
  
        if (this.contextAdapter?.isPadNormalModel() === false) {
@@ -23,7 +44,7 @@ OHOS: hide native shell decorations and caption buttons on all windows.
            windowStage.setWindowModal(this.isModal);
            if (this.isPanel)
              window.setTitleAndDockHoverShown(false, false);
-@@ -352,9 +352,7 @@
+@@ -352,9 +368,7 @@
              width: vp2px(titleButtonRect.width),
              height: vp2px(titleButtonRect.height)
            };
@@ -36,7 +57,20 @@ OHOS: hide native shell decorations and caption buttons on all windows.
        } catch (exception) {
 --- a/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
 +++ b/web_engine/src/main/ets/adapter/AppWindowAdapter.ets
-@@ -350,7 +350,7 @@
+@@ -219,6 +219,12 @@
+       return;
+     }
+     this.hiddenByElectron.delete(id);
++    try {
++      proxy?.getWindow()?.setWindowDecorVisible(false);
++      proxy?.getWindow()?.setWindowTitleButtonVisible(false, false, false);
++    } catch (exception) {
++      LogUtil.warn(TAG, 'showWindow re-hide decor failed: ' + JSON.stringify(exception));
++    }
+     const context = proxy.getWindowContext() as common.UIAbilityContext;
+     context.showAbility()
+       .then(() => LogUtil.info(TAG, 'showAbility success, id: ' + id))
+@@ -350,7 +356,7 @@
  
    @LogMethod
    setWindowButtonVisibility(id: number, visible: boolean) {
@@ -45,7 +79,7 @@ OHOS: hide native shell decorations and caption buttons on all windows.
      let windowClass = this.getWindow(id);
      if (!windowClass) {
        LogUtil.warn(TAG, `Window is not ready when setting title button visibility, id: ${id}.`);
-@@ -361,7 +361,7 @@
+@@ -361,7 +367,7 @@
        return;
      }
      try {
@@ -54,7 +88,19 @@ OHOS: hide native shell decorations and caption buttons on all windows.
      } catch (exception) {
        LogUtil.error(TAG, 'Failed to set window title button visibility. Cause: ' + JSON.stringify(exception));
      }
-@@ -481,10 +481,10 @@
+@@ -435,6 +441,11 @@
+   setTitle(title:string, id: number) {
+     let proxy = this.abilityManager.getProxy(id);
+     proxy?.setWindowTitle(title);
++    try {
++      proxy?.getWindow()?.setWindowDecorVisible(false);
++    } catch (exception) {
++      LogUtil.warn(TAG, 'setTitle re-hide decor failed: ' + JSON.stringify(exception));
++    }
+   }
+ 
+   @LogMethod
+@@ -481,10 +492,10 @@
    setUseNativeFrame(id: number, useNativeFrame: boolean) {
      let windowClass = this.getWindow(id);
      try {
@@ -68,6 +114,15 @@ OHOS: hide native shell decorations and caption buttons on all windows.
        } else {
          LogUtil.info(TAG, 'tablet free multi-window model is disabled');
        }
+@@ -542,7 +553,7 @@
+   setMovable(id: number, movable: boolean) {
+     let windowClass = this.getWindow(id);
+     try {
+-      windowClass?.setWindowTitleMoveEnabled(movable);
++      windowClass?.setWindowTitleMoveEnabled(false);
+     } catch (exception) {
+       LogUtil.error(TAG, `Failed to set the window Movable. Cause code: ${exception.code}, message: ${exception.message}`);
+     }
 --- a/web_engine/src/main/ets/adapter/SubWindowAdapter.ets
 +++ b/web_engine/src/main/ets/adapter/SubWindowAdapter.ets
 @@ -114,7 +114,7 @@
@@ -88,6 +143,15 @@ OHOS: hide native shell decorations and caption buttons on all windows.
                    this.resizeSubWindow(windowClass, bounds.width, bounds.height);
                    this.moveSubWindow(windowClass, bounds.left, bounds.top, parentId);
                  } catch (exception) {
+@@ -594,7 +594,7 @@
+       LogUtil.error(TAG, 'Failed to find SubWindow for setMovable, id: ' + id);
+       return;
+     }
+-    item.subWindow.setWindowTitleMoveEnabled(movable);
++    item.subWindow.setWindowTitleMoveEnabled(false);
+   }
+ 
+   @LogMethod
 --- a/web_engine/src/main/ets/adapter/SystemFloatingWindowAdapter.ets
 +++ b/web_engine/src/main/ets/adapter/SystemFloatingWindowAdapter.ets
 @@ -151,7 +151,7 @@
@@ -99,3 +163,12 @@ OHOS: hide native shell decorations and caption buttons on all windows.
          } catch (exception) {
            LogUtil.error(TAG, 'Failed to update floating window decor. Cause:' + JSON.stringify(exception));
          }
+@@ -267,7 +267,7 @@
+     try {
+       // 注意: 系统悬浮窗上该接口会被窗管拒绝(1300004 Unauthorized operation,
+       // 窗口类型不支持)。此处捕获以免异常逸出 NAPI; 若后续系统放开即可生效。
+-      windowClass.setWindowTitleMoveEnabled(movable);
++      windowClass.setWindowTitleMoveEnabled(false);
+     } catch (exception) {
+       LogUtil.warn(TAG, `setWindowTitleMoveEnabled unsupported on system floating window, id: ${id}, ` +
+         `cause code: ${exception.code}, message: ${exception.message}`);
