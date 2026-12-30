@@ -4,7 +4,7 @@ class ClaudeCode < Formula
   url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.352.tgz"
   sha256 "34f415063aba3eb8e8289d446cb1ceac4dc07021a9c81ee54d3e8d488e900b31"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 1
+  revision 2
 
   livecheck do
     url "https://downloads.claude.ai/claude-code-releases/stable"
@@ -96,8 +96,9 @@ class ClaudeCode < Formula
       cp "$script_dir/package.json" "$script_dir/pnpm-lock.yaml" "$script_dir/pnpm-workspace.yaml" "$work/"
       printf 'fetch-retries=2\nfetch-timeout=60000\n' > "$work/.npmrc"
       cd "$work"
+      mkdir -p "$work/cache"
       pnpm_install() {
-        XDG_RUNTIME_DIR="$work" "$prefix/opt/pnpm/bin/pnpm" install --frozen-lockfile \
+        XDG_RUNTIME_DIR="$work" XDG_CACHE_HOME="$work/cache" "$prefix/opt/pnpm/bin/pnpm" install --frozen-lockfile \
           --registry="$1" --os=linux --cpu=arm64 --libc=glibc --ignore-scripts \
           --store-dir "$work/store"
       }
