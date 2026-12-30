@@ -4,7 +4,7 @@
   * chains (INVENTORY-fonts C1-C11).
   */
  import { faceKey, latinSlotSubstitute } from '@genoffice/font-metrics/resolve'
-+import { hasOhosMapFace } from '../../font-substitutes'
++import { hasOhosMapFace } from '@genoffice/ui/ohos-font-map'
  import { ARABIC_NAME_RE, THAI_FONT_RE } from '../../font-name-patterns'
  import { resolveDeclaredFace } from '../../font-resolve'
  import {
