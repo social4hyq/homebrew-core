@@ -9,7 +9,7 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 3
+  revision 4
 
   livecheck do
     url :stable
@@ -108,10 +108,10 @@ class OrcaDesktop < Formula
                                           '"bundleName": "com.social4hyq.orca"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # Reserve +4 for local Developer ID sideload .app installs so they can
     # replace earlier builds of the same upstream version.
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+                           major: major, minor: minor, patch: patch).to_i / 100) + 4
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -172,9 +172,10 @@ class OrcaDesktop < Formula
     inreplace shell/"electron/src/main/module.json5", '"mainElement": "EntryAbility",',
               '"mainElement": "EntryAbility", "extractNativeLibs": true,'
 
-    # The shell only talks to the runtime over loopback. The base HAP declares
-    # the Developer ID sideload sandbox permissions; restricted debug ACL
-    # permissions go into module-acl.json.
+    # The shell only talks to the runtime over loopback. READ_PASTEBOARD is
+    # user_grant with Developer ID sideload ACL bypass, so declaring it in the base
+    # HAP lets sideload installs prompt and show a Settings > Clipboard entry.
+    # Restricted debug ACL permissions go into module-acl.json.
     inreplace shell/"web_engine/src/main/module.json5", /"requestPermissions": \[.*?\r?\n    \],/m,
               <<~JSON5.chomp
                 "requestPermissions": [
@@ -182,7 +183,8 @@ class OrcaDesktop < Formula
                       { "name": "ohos.permission.GET_NETWORK_INFO" },
                       { "name": "ohos.permission.MICROPHONE", "reason": "$string:microphone", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
                       { "name": "ohos.permission.CUSTOM_SANDBOX" },
-                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
+                      { "name": "ohos.permission.ACCESS_USER_FULL_DISK", "reason": "$string:reason_full_disk", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } },
+                      { "name": "ohos.permission.READ_PASTEBOARD", "reason": "$string:access_pasteboard", "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" } }
                     ],
               JSON5
 
@@ -320,7 +322,8 @@ class OrcaDesktop < Formula
     assert_nil package_spec["module_overlay"]
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
-                    ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
+                    ohos.permission.MICROPHONE ohos.permission.READ_PASTEBOARD],
+                 package_spec.fetch("sideload_permissions").sort
     assert_equal %w[node.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
     # The addons live in the signed libs directory; the preload redirects their
     # loads there because app resources are mounted noexec. Ripgrep and its
@@ -371,12 +374,18 @@ class OrcaDesktop < Formula
     permissions = module_json.fetch("module").fetch("requestPermissions")
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
-                    ohos.permission.MICROPHONE], permissions.map { |permission| permission.fetch("name") }.sort
+                    ohos.permission.MICROPHONE ohos.permission.READ_PASTEBOARD],
+                 permissions.map { |permission| permission.fetch("name") }.sort
     full_disk_permission = permissions.find do |permission|
       permission["name"] == "ohos.permission.ACCESS_USER_FULL_DISK"
     end
     assert_equal "$string:reason_full_disk", full_disk_permission["reason"]
     assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
+    pasteboard_permission = permissions.find do |permission|
+      permission["name"] == "ohos.permission.READ_PASTEBOARD"
+    end
+    assert_equal "$string:access_pasteboard", pasteboard_permission["reason"]
+    assert_equal ["EntryAbility"], pasteboard_permission.dig("usedScene", "abilities")
 
     acl = JSON.parse((pkgshare/"module-acl.json").read)
     acl_requested = acl.fetch("module").fetch("requestPermissions").map { |permission| permission.fetch("name") }

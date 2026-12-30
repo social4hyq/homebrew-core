@@ -8,7 +8,8 @@
     "ohos.permission.GET_NETWORK_INFO",
     "ohos.permission.MICROPHONE",
     "ohos.permission.CUSTOM_SANDBOX",
-    "ohos.permission.ACCESS_USER_FULL_DISK"
+    "ohos.permission.ACCESS_USER_FULL_DISK",
+    "ohos.permission.READ_PASTEBOARD"
   ],
   "cli": [
     {"formula": "node", "path": "bin/node", "name": "node.bin"},
