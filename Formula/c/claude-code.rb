@@ -4,6 +4,7 @@ class ClaudeCode < Formula
   url "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.352.tgz"
   sha256 "34f415063aba3eb8e8289d446cb1ceac4dc07021a9c81ee54d3e8d488e900b31"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
+  revision 1
 
   livecheck do
     url "https://downloads.claude.ai/claude-code-releases/stable"
@@ -11,8 +12,8 @@ class ClaudeCode < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-v2.1.352-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f74d27d30be15e2ac1ed84b4ce2622cde76caf92b1f22753d7939792bc4fff9a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-v2.1.352-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "1d00dc0f7c03d7ce00f93fb256b6290a967392228feef7ea043cbea61996c776"
   end
 
   depends_on "glibc"
@@ -24,11 +25,33 @@ class ClaudeCode < Formula
 
   def install
     rm_r buildpath.children # keep the official README/LICENSE out of the bottle
-    (bin/"claude").write_env_script var/name/pkg_version/"claude",
-                                  CLAUDE_CODE_TMPDIR: "${CLAUDE_CODE_TMPDIR:-/data/storage/el2/base/cache}"
+    (bin/"claude").write <<~SH
+      #!/bin/sh
+      export CLAUDE_CODE_TMPDIR="${CLAUDE_CODE_TMPDIR:-/data/storage/el2/base/cache}"
+      vroot="#{HOMEBREW_PREFIX}/var/#{name}"
+      exe=""
+      if [ -L "$vroot/current" ]; then
+        rel=$(readlink "$vroot/current" 2>/dev/null || true)
+        case "$rel" in
+          */claude) if [ -x "$vroot/$rel" ]; then exe="$vroot/$rel"; fi ;;
+        esac
+      fi
+      if [ -z "$exe" ]; then
+        for d in "$vroot/versions"/*/ "$vroot"/*/; do
+          if [ -x "${d}claude" ]; then exe="${d}claude"; break; fi
+        done
+      fi
+      if [ -z "$exe" ]; then
+        echo "claude: runtime is not installed; run 'brew postinstall social4hyq/core/#{name}'" >&2
+        exit 1
+      fi
+      exec "$exe" "$@"
+    SH
+    chmod 0755, bin/"claude"
+
     package = "@anthropic-ai/claude-code-linux-arm64"
     (libexec/"package.json").write JSON.generate({
-      private: true, dependencies: { package => stable.url }
+      private: true, dependencies: { package => version.to_s }
     })
     (libexec/"pnpm-lock.yaml").write <<~YAML
       lockfileVersion: '9.0'
@@ -39,49 +62,114 @@ class ClaudeCode < Formula
         .:
           dependencies:
             '#{package}':
-              specifier: #{stable.url}
-              version: #{stable.url}
+              specifier: #{version}
+              version: #{version}
       packages:
-        '#{package}@#{stable.url}':
-          resolution:
-            integrity: sha256-#{[[stable.checksum.to_s].pack("H*")].pack("m0")}
-            tarball: #{stable.url}
-          name: '#{package}'
-          version: #{version}
+        '#{package}@#{version}':
+          resolution: {integrity: sha256-#{[[stable.checksum.to_s].pack("H*")].pack("m0")}}
+          cpu: [arm64]
+          os: [linux]
       snapshots:
-        '#{package}@#{stable.url}': {}
+        '#{package}@#{version}': {}
+    YAML
+    (libexec/"pnpm-workspace.yaml").write <<~YAML
+      minimumReleaseAgeExclude:
+        - '#{package}@#{version}'
     YAML
     (libexec/"install-claude.sh").write <<~SH
       set -eu
       prefix="$1"
-      target="${3:-$prefix/var/#{name}/#{pkg_version}}"
+      override="${3:-}"
+      case "$0" in */*) script_dir=${0%/*} ;; *) script_dir=. ;; esac
       work=$(mktemp -d "$2/claude-install.XXXXXX")
-      pending=""
-      trap 'rm -rf "$work"; [ -z "$pending" ] || rm -f "$pending"' EXIT
+      stage=""
+      old_dest=""
+      tmp_link=""
+      cleanup() {
+        rm -rf "$work"
+        [ -z "$stage" ] || rm -rf "$stage"
+        [ -z "$old_dest" ] || rm -rf "$old_dest"
+        [ -z "$tmp_link" ] || rm -f "$tmp_link"
+      }
+      trap cleanup EXIT
       trap 'exit 1' HUP INT TERM
+      cp "$script_dir/package.json" "$script_dir/pnpm-lock.yaml" "$script_dir/pnpm-workspace.yaml" "$work/"
+      printf 'fetch-retries=2\nfetch-timeout=60000\n' > "$work/.npmrc"
       cd "$work"
-      cp "$(dirname "$0")/package.json" "$(dirname "$0")/pnpm-lock.yaml" .
-      "$prefix/opt/pnpm/bin/pnpm" install --frozen-lockfile \
-        --os=linux --cpu=arm64 --libc=glibc --ignore-scripts \
-        --store-dir "$work/store"
-      mkdir -p "$target"
-      pending=$(mktemp "$target/.claude.XXXXXX")
-      cp node_modules/@anthropic-ai/claude-code-linux-arm64/claude "$pending"
-      "$prefix/opt/patchelf/bin/patchelf" --set-interpreter "$prefix/opt/glibc/lib/ld-linux-aarch64.so.1" "$pending"
-      "$prefix/opt/ohos-selfsign/bin/selfsign" "$pending"
-      chmod +x "$pending"
-      mv -f "$pending" "$target/claude"
-      if [ -z "${3:-}" ]; then find "$prefix/var/#{name}" -mindepth 1 -maxdepth 1 -type d ! -name "#{pkg_version}" -exec rm -rf {} +; fi
+      pnpm_install() {
+        XDG_RUNTIME_DIR="$work" "$prefix/opt/pnpm/bin/pnpm" install --frozen-lockfile \
+          --registry="$1" --os=linux --cpu=arm64 --libc=glibc --ignore-scripts \
+          --store-dir "$work/store"
+      }
+      ok=""
+      if [ -n "${CLAUDE_CODE_NPM_REGISTRY:-}" ]; then
+        pnpm_install "$CLAUDE_CODE_NPM_REGISTRY" && ok=1
+      else
+        pnpm_install "https://registry.npmjs.org" && ok=1
+      fi
+      if [ -z "$ok" ] && [ -z "${CLAUDE_CODE_NPM_REGISTRY:-}" ]; then
+        echo "claude: download from registry.npmjs.org failed; retrying via npmmirror.com (direct, no proxy)..." >&2
+        if ( unset HTTPS_PROXY HTTP_PROXY ALL_PROXY https_proxy http_proxy all_proxy
+             pnpm_install "https://registry.npmmirror.com" ); then
+          ok=1
+        fi
+      fi
+      if [ -z "$ok" ]; then
+        echo "claude: failed to download claude-code #{version} from npm registries." >&2
+        echo "Usually this is a network problem reaching npmjs.org or npmmirror.com." >&2
+        echo "Your existing claude (if any) is untouched and still works." >&2
+        echo "Retry with a proxy or a reachable mirror, for example:" >&2
+        echo "  HTTPS_PROXY=http://127.0.0.1:7890 brew postinstall social4hyq/core/#{name}" >&2
+        echo "  CLAUDE_CODE_NPM_REGISTRY=https://registry.npmmirror.com" >&2
+        echo "    brew postinstall social4hyq/core/#{name}" >&2
+        exit 1
+      fi
+      src="node_modules/@anthropic-ai/claude-code-linux-arm64/claude"
+      if [ ! -s "$src" ]; then
+        echo "claude: downloaded package does not contain the claude binary; please retry." >&2
+        exit 1
+      fi
+      cp "$src" "$work/claude"
+      "$prefix/opt/patchelf/bin/patchelf" --set-interpreter "$prefix/opt/glibc/lib/ld-linux-aarch64.so.1" "$work/claude"
+      "$prefix/opt/ohos-selfsign/bin/selfsign" "$work/claude"
+      chmod 0755 "$work/claude"
+      if [ -n "$override" ]; then
+        mkdir -p "$override"
+        cp "$work/claude" "$override/.claude.new.$$"
+        chmod 0755 "$override/.claude.new.$$"
+        mv -f "$override/.claude.new.$$" "$override/claude"
+        exit 0
+      fi
+      vroot="$prefix/var/#{name}"
+      versions="$vroot/versions"
+      mkdir -p "$versions"
+      stage=$(mktemp -d "$versions/.stage.XXXXXX")
+      cp "$work/claude" "$stage/claude"
+      chmod 0755 "$stage/claude"
+      dest="$versions/#{pkg_version}"
+      if [ -e "$dest" ] || [ -L "$dest" ]; then
+        old_dest="$versions/.old.$$"
+        rm -rf "$old_dest"
+        mv "$dest" "$old_dest"
+      fi
+      mv "$stage" "$dest"
+      stage=""
+      tmp_link="$vroot/.current.$$"
+      ln -s "versions/#{pkg_version}/claude" "$tmp_link"
+      mv -f "$tmp_link" "$vroot/current"
+      tmp_link=""
+      if [ -n "$old_dest" ]; then
+        rm -rf "$old_dest"
+        old_dest=""
+      fi
+      find "$versions" -mindepth 1 -maxdepth 1 -type d ! -name "#{pkg_version}" -exec rm -rf {} +
+      find "$vroot" -mindepth 1 -maxdepth 1 -type d ! -name versions -exec rm -rf {} +
     SH
   end
 
   post_install_steps do
     run "/usr/bin/sh",
         args: ["{{libexec}}/install-claude.sh", "{{HOMEBREW_PREFIX}}", "{{temp}}"],
-        # pnpm 12 puts its store operation locks under $XDG_RUNTIME_DIR and
-        # falls back to /tmp. The image bakes a device path there that the
-        # post-install sandbox cannot write, so point it at Homebrew's temp.
-        env: { "XDG_RUNTIME_DIR" => "{{temp}}" },
         writable_paths: ["{{var}}/{{formula_name}}", "{{temp}}"], network_access: true
   end
 
