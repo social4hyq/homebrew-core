@@ -6,7 +6,7 @@ class CodexDesktop < Formula
   sha256 "d4ff99652f15abe1568dbf296e83f65ed5098fdb70950005725a44de2df73965"
   license :cannot_represent # OpenAI service and software terms
 
-  revision 1
+  revision 2
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
@@ -261,7 +261,7 @@ class CodexDesktop < Formula
 
     libexec.install embedded_hap => "codex-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v2/embed-unified-chrome.py").to_s,
            (libexec/"codex-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "codex-desktop"
     hap = libexec/"codex-desktop-unsigned.hap"
@@ -335,7 +335,7 @@ class CodexDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v2"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal 1, descriptor.fetch("schema_version")
