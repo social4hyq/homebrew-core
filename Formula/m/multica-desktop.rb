@@ -5,14 +5,15 @@ class MulticaDesktop < Formula
   sha256 "b13158b76ddd03b42c02d747391cb6c865ded29b01839dd8aaf69f15233b4939"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
+  revision 1
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e4fd6436384a4bd76c1a305f901290c6abedf5e69e38b0497e5acdf9d52ba3f5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f0a4254924e663c3adf43bffadf73cde2f912f94b164c8d5264acb45a886397c"
   end
 
   depends_on "gnu-tar" => :build
@@ -224,6 +225,9 @@ class MulticaDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
+    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
+           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
+
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -241,6 +245,10 @@ class MulticaDesktop < Formula
            shell/"electron/build/default/outputs/default/electron-default-unsigned.hap", embedded_hap,
            "--spec", embed_spec
     libexec.install embedded_hap
+    system (formula_opt_bin("python@3.15")/"python3").to_s,
+           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (libexec/"multica-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
+           "--formula", "multica-desktop"
 
     # The ACL variant uses debug-profile READ_WRITE_USER_FILE access; drop the
     # manual full-disk permission reserved for Developer ID sideload installs,
@@ -311,6 +319,13 @@ class MulticaDesktop < Formula
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/multica-desktop", descriptor["id"]
     hap = libexec/"multica-desktop-unsigned.hap"
+    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
+    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
+           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.multica", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
@@ -336,7 +351,7 @@ class MulticaDesktop < Formula
     refute_match "node_modules/@multica/eslint-config/", listing
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
     assert_empty package.fetch("devDependencies", {})
-    assert_equal "main.cjs", package.fetch("main")
+    assert_equal "unified-chrome-entry.cjs", package.fetch("main")
     profile = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     # The vendor bundle name is shared; installing under it would displace
     # another app.
