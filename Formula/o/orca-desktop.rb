@@ -9,7 +9,7 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 13
+  revision 14
 
   livecheck do
     url :stable
@@ -192,7 +192,6 @@ class OrcaDesktop < Formula
               JSON5
 
     system "patch", "-p1", "-d", shell, "-i", tap_root/"Resources/_shared/hap-app/electron-tray-close.patch"
-    system "patch", "-p1", "-d", shell, "-i", tap_root/"Patches/orca-desktop/ohos/immersive-titlebar.patch"
 
     # Stage the publicly mirrored CLI into the build tree: no private image.
     clt = buildpath/"command-line-tools"
