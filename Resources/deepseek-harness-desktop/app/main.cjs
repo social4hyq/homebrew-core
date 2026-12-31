@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, session } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -9,6 +9,7 @@ const { inspectQuitWork } = require('./active-tasks.cjs');
 const { isServerUrl, createUrlCollector } = require('./startup.cjs');
 const { normalizeProxySettings, toElectronProxyConfig } = require('./proxy.cjs');
 const tray = require('./tray.cjs');
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 
 const userData = () => app.getPath('userData');
 
@@ -344,14 +345,23 @@ app.whenReady().then(async () => {
     }
   }
 
+  registerWindowChrome({
+    app, BrowserWindow, dialog, ipcMain, Menu,
+    appName: 'DeepSeek Harness',
+    getWindow: () => shellWindow,
+    onQuit: () => void quit.confirmQuit(),
+  });
   shellWindow = new BrowserWindow({
     backgroundColor: "#11141b",
     width: 1280,
     height: 800,
+    titleBarStyle: 'hidden',
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      preload: path.join(__dirname, 'window-chrome-preload.cjs'),
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+    },
   });
-  shellWindow.setWindowButtonVisibility(true);
   shellWindow.webContents.on('render-process-gone', (_event, details) => {
     console.error('DSH_DESKTOP_RENDER_EXIT ' + JSON.stringify(details));
   });

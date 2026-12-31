@@ -6,7 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 8
+  revision 9
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -14,8 +14,8 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.4.1-alpha.1-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "a7fce82676597f2808102c85e6c97addde3cf6dd342ee6a2d4cf214fdb68d893"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.4.1-alpha.1-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "818509ddf947ce1bf73bb01bfb7e6bb7ca768f93f8c5923e140875627065621b"
   end
 
   depends_on "bash" => :build
@@ -50,6 +50,9 @@ class DeepseekHarnessDesktop < Formula
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/_shared/web-shell/tray.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/deepseek-harness-desktop/app-package.json
     Resources/deepseek-harness-desktop/app/active-tasks.cjs
     Resources/deepseek-harness-desktop/app/config.json
@@ -97,6 +100,8 @@ class DeepseekHarnessDesktop < Formula
     cp res/"app/package.json", app
     cp res/"app/config.json", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
            tap_root/"Resources/_shared/waiting-page/waiting.html.in",
            res/"app/waiting.json", app/"waiting.html"
