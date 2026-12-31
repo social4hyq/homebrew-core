@@ -6,15 +6,15 @@ class AntigravityDesktop < Formula
   sha256 "78a736776174209c47cc000b524e0adf69bf3eb577178630a58adcfc170bd311"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
 
-  revision 5
+  revision 6
   livecheck do
     url :homepage
     regex(%r{antigravity-hub/(\d+(?:\.\d+)+)-\d+/linux-arm/}i)
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.43.1-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "b8be7e0272b44b12d86df0d741460fd85b502c9580607e1bf70b07cc7af0b584"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/antigravity-desktop-v2.43.1-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0fb40f1fd6b2296ae96a598e01625cb4b5e0fd44e3981da90946863e4fc33aaa"
   end
 
   depends_on "glibc" => :build
@@ -266,7 +266,7 @@ class AntigravityDesktop < Formula
     hap = libexec/"antigravity-desktop-unsigned.hap"
     libexec.install embedded_hap => "antigravity-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v5/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
            (libexec/"antigravity-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "antigravity-desktop"
 
@@ -390,7 +390,7 @@ class AntigravityDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v5"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
