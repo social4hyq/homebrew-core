@@ -4,6 +4,7 @@ mod desktop;
 mod edit;
 mod l10n;
 mod layout;
+mod inventory;
 mod links;
 mod proxy;
 mod save_path;

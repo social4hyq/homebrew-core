@@ -1203,17 +1203,78 @@ fn service_unit_controllable(unit: &str, home: &Path, uid: u32) -> bool {
     }
 }
 
+const INSTALLED_INFO_CACHE_TTL: Duration = Duration::from_secs(20);
+
+fn installed_info_cache_fresh(
+    fetched_at: Instant,
+    now: Instant,
+    force: bool,
+    ttl: Duration,
+) -> bool {
+    !force && now.duration_since(fetched_at) < ttl
+}
+
 struct ServerState {
     paths: HostPaths,
     token: String,
     harbor: bool,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
+    info_cache: Mutex<Option<(Instant, String)>>,
+    info_lock: Mutex<()>,
 }
 
 impl ServerState {
+    fn installed_info(&self, force: bool) -> Result<String, ApiError> {
+        let _single_flight = self.info_lock.lock().unwrap();
+        let cached = {
+            let cache = self.info_cache.lock().unwrap();
+            cache.as_ref().and_then(|(fetched_at, body)| {
+                if installed_info_cache_fresh(
+                    *fetched_at,
+                    Instant::now(),
+                    force,
+                    INSTALLED_INFO_CACHE_TTL,
+                ) {
+                    Some(body.clone())
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some(body) = cached {
+            return Ok(body);
+        }
+        let args = vec![
+            "info".to_string(),
+            "--installed".to_string(),
+            "--json=v2".to_string(),
+        ];
+        let (code, stdout, stderr) = run_sync(
+            &self.paths.brew,
+            &args,
+            &self.paths,
+            Duration::from_secs(45),
+        )
+        .map_err(|_| ApiError::Internal("Could not read installed Homebrew inventory".into()))?;
+        if code != 0 || !stdout.trim_start().starts_with('{') {
+            let detail = stderr.trim();
+            let message = if detail.is_empty() {
+                "Could not read installed Homebrew inventory".to_string()
+            } else {
+                detail.chars().take(300).collect()
+            };
+            return Err(ApiError::Internal(message));
+        }
+        *self.info_cache.lock().unwrap() = Some((Instant::now(), stdout.clone()));
+        Ok(stdout)
+    }
+
     fn start_job(self: &Arc<Self>, arguments: &[String]) -> Result<String, ApiError> {
         let (executable, argv, kind) =
             resolve_command(&self.paths, arguments).map_err(ApiError::Bad)?;
+        if kind != JobKind::Read {
+            *self.info_cache.lock().unwrap() = None;
+        }
         if arguments.len() >= 3
             && arguments[0] == "brew-services"
             && matches!(arguments[1].as_str(), "start" | "stop" | "restart")
@@ -2213,6 +2274,12 @@ fn handle_request(
         send_json(stream, 200, &desktop_apps_reply(&state.paths));
         return Ok(());
     }
+    if method == "GET" && path == "/installed-info" {
+        let force = query.split('&').any(|part| part == "refresh=1");
+        let body = state.installed_info(force)?;
+        send_json(stream, 200, &body);
+        return Ok(());
+    }
     if path == "/services" || path.starts_with("/services/") {
         return handle_services(state, stream, method, path);
     }
@@ -2477,6 +2544,8 @@ fn main() {
         token,
         harbor: false,
         jobs: Mutex::new(HashMap::new()),
+        info_cache: Mutex::new(None),
+        info_lock: Mutex::new(()),
     });
     println!("BrewUI host listening on 127.0.0.1:{port}");
     let _ = io::stdout().flush();
@@ -2504,6 +2573,20 @@ mod tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn installed_info_cache_respects_force_and_ttl() {
+        let now = Instant::now();
+        let ttl = Duration::from_secs(20);
+        assert!(installed_info_cache_fresh(now, now, false, ttl));
+        assert!(!installed_info_cache_fresh(now, now, true, ttl));
+        assert!(!installed_info_cache_fresh(
+            now - Duration::from_secs(20),
+            now,
+            false,
+            ttl
+        ));
     }
 
     #[test]

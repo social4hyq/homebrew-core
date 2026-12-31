@@ -386,6 +386,8 @@ pub struct BrewUi {
     pub inventory_error: Option<String>,
     pub inventory_fetched_at: Option<Instant>,
     pub inventory_refresh_pending: Option<bool>,
+    inventory_exact_loaded: bool,
+    discover_preload_scheduled: bool,
     pub installed_query: String,
     pub upgrades_query: String,
     pub installed_selected: String,
@@ -575,6 +577,8 @@ impl BrewUi {
             inventory_error: None,
             inventory_fetched_at: None,
             inventory_refresh_pending: None,
+            inventory_exact_loaded: false,
+            discover_preload_scheduled: false,
             installed_query: String::new(),
             upgrades_query: String::new(),
             installed_selected: String::new(),
@@ -812,6 +816,8 @@ impl BrewUi {
             return;
         }
         self.started = true;
+        self.load_local_inventory(window, cx);
+        self.schedule_discover_preload(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let env_result = cx
                 .background_executor()
@@ -845,13 +851,164 @@ impl BrewUi {
                 }
                 cx.notify();
                 if this.host_connected {
-                    // Official BrewUI preloads the installed inventory and the
-                    // Discover catalogue/analytics at launch. Services, Doctor
-                    // and Configuration stay lazy until their tab is visited.
-                    this.ensure_inventory(window, cx);
+                    this.reconcile_inventory_exact(false, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn load_local_inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let started_at = Instant::now();
+        cx.spawn_in(window, async move |this, cx| {
+            let env = match cx.background_executor().spawn(async { HostEnv::load() }).await {
+                Ok(env) => env,
+                Err(_) => return,
+            };
+            let snapshot_dir = env.cache_dir.clone();
+            let snapshot = cx
+                .background_executor()
+                .spawn(async move { host::load_inventory_snapshot(&snapshot_dir) })
+                .await;
+            if let Some(packages) = snapshot {
+                let elapsed = started_at.elapsed().as_millis();
+                let _ = this.update_in(cx, |this, _window, cx| {
+                    if this.packages.is_empty() && !this.inventory_exact_loaded {
+                        this.packages = packages;
+                        this.inventory_loaded = true;
+                        this.inventory_error = None;
+                        this.inventory_fetched_at = Some(Instant::now());
+                        this.sync_desktop_formula_flags();
+                        this.ensure_selection();
+                        this.console_text = format!(
+                            "✓ 缓存快照已显示 {} 个软件包（{} ms），正在本地校验…",
+                            this.packages.len(),
+                            elapsed
+                        );
+                        cx.notify();
+                    }
+                });
+            }
+
+            let scan_home = env.home.clone();
+            let scan_prefix = env.prefix.clone();
+            let (scanned, scan_ms) = cx
+                .background_executor()
+                .spawn(async move {
+                    let started = Instant::now();
+                    let items = crate::inventory::scan_installed(&scan_home, &scan_prefix);
+                    (items, started.elapsed().as_millis())
+                })
+                .await;
+            if scanned.is_empty() {
+                return;
+            }
+            let live: Vec<LivePkg> = scanned.into_iter().map(LivePkg::from).collect();
+            let live_for_save = live.clone();
+            let cache_dir = env.cache_dir.clone();
+            let total_ms = started_at.elapsed().as_millis();
+            let _ = this.update_in(cx, |this, _window, cx| {
+                if !this.inventory_exact_loaded {
+                    this.packages = live;
+                    this.inventory_loaded = true;
+                    this.inventory_loading = false;
+                    this.inventory_error = None;
+                    this.inventory_fetched_at = Some(Instant::now());
+                    this.sync_desktop_formula_flags();
+                    this.ensure_selection();
+                    if this.task_phase == TaskPhase::Idle {
+                        this.console_text = format!(
+                            "✓ 本地清单已显示 {} 个软件包（扫描 {} ms，启动后 {} ms）",
+                            this.packages.len(),
+                            scan_ms,
+                            total_ms
+                        );
+                    }
+                    cx.notify();
+                }
+            });
+            cx.background_executor()
+                .spawn(async move { host::save_inventory_snapshot(&cache_dir, &live_for_save) })
+                .await;
+        })
+        .detach();
+    }
+
+    fn schedule_discover_preload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.discover_preload_scheduled {
+            return;
+        }
+        self.discover_preload_scheduled = true;
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !this.discover_loaded && !this.discover_loading {
                     this.refresh_discover(false, window, cx);
                 }
             });
+        })
+        .detach();
+    }
+
+    fn reconcile_inventory_exact(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(env) = self.require_env() else {
+            return;
+        };
+        if self.inventory_loading {
+            return;
+        }
+        let had_packages = self.inventory_loaded && !self.packages.is_empty();
+        let env_for_save = env.clone();
+        self.inventory_loading = true;
+        cx.notify();
+        let env2 = env_for_save.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (result, elapsed_ms) = cx
+                .background_executor()
+                .spawn(async move {
+                    let started = Instant::now();
+                    let result = host::fetch_installed_info(&env2, force);
+                    (result, started.elapsed().as_millis())
+                })
+                .await;
+            let mut saved_snapshot = None;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.inventory_loading = false;
+                match result {
+                    Ok(packages) => {
+                        this.packages = packages;
+                        this.inventory_exact_loaded = true;
+                        this.inventory_loaded = true;
+                        this.inventory_error = None;
+                        this.inventory_fetched_at = Some(Instant::now());
+                        this.sync_desktop_formula_flags();
+                        this.ensure_selection();
+                        if this.task_phase == TaskPhase::Idle {
+                            this.console_text = format!(
+                                "$ brew info --installed --json=v2\n✓ 已后台校准 {} 个软件包（{} ms）",
+                                this.packages.len(),
+                                elapsed_ms
+                            );
+                        }
+                        saved_snapshot = Some(this.packages.clone());
+                    }
+                    Err(error) => {
+                        if !had_packages && this.packages.is_empty() {
+                            this.inventory_loaded = true;
+                            this.inventory_error = Some(error);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+            if let Some(packages) = saved_snapshot {
+                let cache_dir = env_for_save.cache_dir.clone();
+                cx.background_executor()
+                    .spawn(async move { host::save_inventory_snapshot(&cache_dir, &packages) })
+                    .await;
+            }
         })
         .detach();
     }
@@ -1319,8 +1476,8 @@ impl BrewUi {
         self.load_inventory(false, false, window, cx);
     }
 
-    /// Reconcile inventory after a mutation; bypasses the TTL but uses brew's
-    /// non-interactive `update-if-needed` policy.
+    /// Reconcile inventory after a mutation; bypasses the cache TTL and keeps
+    /// the current list visible while exact data is fetched.
     pub fn refresh_inventory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load_inventory(true, false, window, cx);
     }
@@ -1358,63 +1515,46 @@ impl BrewUi {
             return;
         }
         self.inventory_loading = true;
+        let cache_dir = env.cache_dir.clone();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let env2 = env.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let update = if user_requested {
-                        args(&["update", "--quiet"])
-                    } else {
-                        args(&["update-if-needed"])
-                    };
-                    // Matches official BrewUI: a failed update is not fatal; the
-                    // info fetch below decides whether the check produced an answer.
-                    let _ = host::run_job_blocking(&env2, &update, |_| {});
-                    host::run_job_blocking(
-                        &env2,
-                        &args(&["info", "--installed", "--json=v2"]),
-                        |_| {},
-                    )
+                    // Host brew invocations already set HOMEBREW_NO_AUTO_UPDATE=1,
+                    // so spawning update-if-needed only adds a Ruby cold start.
+                    if user_requested {
+                        let _ = host::run_job_blocking(&env2, &args(&["update", "--quiet"]), |_| {});
+                    }
+                    host::fetch_installed_info(&env2, force_network)
                 })
                 .await;
+            let mut saved_snapshot = None;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.inventory_loading = false;
                 match result {
-                    Ok(job) if job.exit_code == Some(0) => match host::parse_info_json(&job.output)
-                    {
-                        Ok(packages) => {
-                            this.packages = packages;
-                            this.sync_desktop_formula_flags();
-                            this.inventory_loaded = true;
-                            this.inventory_error = None;
-                            this.inventory_fetched_at = Some(Instant::now());
-                            this.ensure_selection();
-                            if this.task_phase == TaskPhase::Idle {
-                                this.console_text = format!(
-                                    "$ brew info --installed --json=v2\n✓ 已读取 {} 个软件包",
-                                    this.packages.len()
-                                );
-                            }
-                        }
-                        Err(error) => {
-                            this.inventory_loaded = true;
-                            this.inventory_error = Some(error);
-                        }
-                    },
-                    Ok(job) => {
+                    Ok(packages) => {
+                        this.packages = packages;
+                        this.inventory_exact_loaded = true;
+                        this.sync_desktop_formula_flags();
                         this.inventory_loaded = true;
-                        this.inventory_error = Some(
-                            job.output
-                                .trim()
-                                .to_string()
-                                .if_empty("无法读取已安装的软件包"),
-                        );
+                        this.inventory_error = None;
+                        this.inventory_fetched_at = Some(Instant::now());
+                        this.ensure_selection();
+                        if this.task_phase == TaskPhase::Idle {
+                            this.console_text = format!(
+                                "$ brew info --installed --json=v2\n✓ 已读取 {} 个软件包",
+                                this.packages.len()
+                            );
+                        }
+                        saved_snapshot = Some(this.packages.clone());
                     }
                     Err(error) => {
                         this.inventory_loaded = true;
-                        this.inventory_error = Some(error);
+                        if user_requested || this.packages.is_empty() {
+                            this.inventory_error = Some(error);
+                        }
                     }
                 }
                 let pending = this.inventory_refresh_pending.take();
@@ -1423,6 +1563,11 @@ impl BrewUi {
                     this.load_inventory(true, user_requested, window, cx);
                 }
             });
+            if let Some(packages) = saved_snapshot {
+                cx.background_executor()
+                    .spawn(async move { host::save_inventory_snapshot(&cache_dir, &packages) })
+                    .await;
+            }
         })
         .detach();
     }

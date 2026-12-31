@@ -7,7 +7,7 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 53
+  revision 54
 
   livecheck do
     skip "Source lives in this tap"
@@ -129,6 +129,7 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/ui/src/edit.rs
     Resources/brewui-desktop/ui/src/host.rs
     Resources/brewui-desktop/ui/src/icons.rs
+    Resources/brewui-desktop/ui/src/inventory.rs
     Resources/brewui-desktop/ui/src/layout.rs
     Resources/brewui-desktop/ui/src/l10n.rs
     Resources/brewui-desktop/ui/src/lib.rs
@@ -169,7 +170,7 @@ class BrewuiDesktop < Formula
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 13
+                           major: major, minor: minor, patch: patch).to_i / 100) + 14
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
@@ -236,7 +237,7 @@ class BrewuiDesktop < Formula
              "--target", "aarch64-unknown-linux-ohos"
     end
     (pkgshare/"tests/src").mkpath
-    %w[commands console desktop edit layout l10n links model_tests proxy save_path terminal].each do |name|
+    %w[commands console desktop edit inventory layout l10n links model_tests proxy save_path terminal].each do |name|
       cp ui_src/"src/#{name}.rs", pkgshare/"tests/src/#{name}.rs"
     end
     cp ui_src/"target/aarch64-unknown-linux-ohos/release/libbrewui_ui.so",
@@ -357,6 +358,8 @@ class BrewuiDesktop < Formula
     assert_includes ui_lib, "brewui-icons-v1"
     assert_includes ui_lib, "command-palette-results"
     assert_includes ui_lib, "cleanup-sheet-panel"
+    assert_includes ui_lib, "brewui-inventory-snapshot-v1.json"
+    assert_includes ui_lib, "/installed-info"
 
     assert_includes bytecode, "handleKeyboardShortcuts"
     assert_includes bytecode, "brewui-menubar-controls"
@@ -398,7 +401,7 @@ class BrewuiDesktop < Formula
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal module_json.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_operator descriptor.dig("artifact", "version_code"), :>, 4012
+    assert_operator descriptor.dig("artifact", "version_code"), :>, 4013
 
     overlay = JSON.parse((pkgshare/"module-acl.json").read)
     acl_permissions = overlay.fetch("module").fetch("requestPermissions").map { |permission| permission["name"] }

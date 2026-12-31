@@ -108,10 +108,20 @@ struct HttpResponse {
 }
 
 fn request(env: &HostEnv, method: &str, path: &str, body: Option<&str>) -> Result<String, String> {
+    request_with_timeout(env, method, path, body, Duration::from_secs(8))
+}
+
+fn request_with_timeout(
+    env: &HostEnv,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    timeout: Duration,
+) -> Result<String, String> {
     let mut stream = TcpStream::connect(HOST_ADDR)
         .map_err(|_| "无法连接 BrewUI 执行端（127.0.0.1:19877）。".to_string())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(8)));
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
     let body = body.unwrap_or("");
     let mut req = format!(
         "{method} {path} HTTP/1.1\r\nHost: {HOST_ADDR}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
@@ -470,11 +480,16 @@ pub fn export_console(
 }
 
 pub fn wait_for_host(env: &HostEnv) -> Result<(), String> {
-    for _ in 0..6 {
+    for attempt in 0..20 {
         if ready(env) {
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(350));
+        let delay = if attempt < 5 {
+            25
+        } else {
+            125
+        };
+        std::thread::sleep(Duration::from_millis(delay));
     }
     Err("无法连接 BrewUI 执行端（127.0.0.1:19877）。".to_string())
 }
@@ -556,7 +571,7 @@ pub struct BrewEnvData {
     pub content: String,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LivePkg {
     pub kind: String,
     pub name: String,
@@ -600,6 +615,82 @@ impl LivePkg {
     }
     pub fn source_url(&self) -> Option<String> {
         links::package_source_url(&self.kind, &self.tap, &self.ruby_source_path)
+    }
+}
+
+pub fn fetch_installed_info(env: &HostEnv, force: bool) -> Result<Vec<LivePkg>, String> {
+    let path = if force {
+        "/installed-info?refresh=1"
+    } else {
+        "/installed-info"
+    };
+    let body = request_with_timeout(env, "GET", path, None, Duration::from_secs(45))?;
+    parse_info_json(&body)
+}
+
+impl From<crate::inventory::LocalPackage> for LivePkg {
+    fn from(pkg: crate::inventory::LocalPackage) -> Self {
+        Self {
+            kind: pkg.kind,
+            name: pkg.name,
+            full_name: pkg.full_name,
+            tap: pkg.tap,
+            ruby_source_path: pkg.ruby_source_path,
+            desc: pkg.desc,
+            license: pkg.license,
+            homepage: pkg.homepage,
+            installed_version: pkg.installed_version,
+            latest_version: pkg.latest_version,
+            outdated: pkg.outdated,
+            poured: pkg.poured,
+            install_time: pkg.install_time,
+            installed_on_request: pkg.installed_on_request,
+            keg_only: pkg.keg_only,
+            pinned: pkg.pinned,
+            deprecated: pkg.deprecated,
+            installed_versions: pkg.installed_versions,
+            linked_keg: pkg.linked_keg,
+            caveats: pkg.caveats,
+            deps: pkg.deps,
+        }
+    }
+}
+
+const INVENTORY_SNAPSHOT_VERSION: u32 = 1;
+const INVENTORY_SNAPSHOT_FILE: &str = "brewui-inventory-snapshot-v1.json";
+
+#[derive(Serialize, Deserialize)]
+struct InventorySnapshot {
+    version: u32,
+    packages: Vec<LivePkg>,
+}
+
+pub fn load_inventory_snapshot(cache_dir: &Path) -> Option<Vec<LivePkg>> {
+    let raw = fs::read_to_string(cache_dir.join(INVENTORY_SNAPSHOT_FILE)).ok()?;
+    let snapshot: InventorySnapshot = serde_json::from_str(&raw).ok()?;
+    if snapshot.version == INVENTORY_SNAPSHOT_VERSION && !snapshot.packages.is_empty() {
+        Some(snapshot.packages)
+    } else {
+        None
+    }
+}
+
+pub fn save_inventory_snapshot(cache_dir: &Path, packages: &[LivePkg]) {
+    if packages.is_empty() {
+        return;
+    }
+    let snapshot = InventorySnapshot {
+        version: INVENTORY_SNAPSHOT_VERSION,
+        packages: packages.to_vec(),
+    };
+    let Ok(raw) = serde_json::to_string(&snapshot) else {
+        return;
+    };
+    let _ = fs::create_dir_all(cache_dir);
+    let tmp = cache_dir.join(format!("{INVENTORY_SNAPSHOT_FILE}.tmp"));
+    let dest = cache_dir.join(INVENTORY_SNAPSHOT_FILE);
+    if fs::write(&tmp, raw).is_ok() {
+        let _ = fs::rename(&tmp, &dest);
     }
 }
 
