@@ -1,6 +1,8 @@
 --- a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
+
+--- a/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
 +++ b/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp
-@@ -63,6 +63,9 @@
+@@ -65,6 +65,9 @@
  #include "pinnedwindowplatform.h"
  #include "screenshotpintoperfinstrumentation.h"
  #include "snow_shot/platform/physicalcursor.h"
@@ -10,7 +12,7 @@
  #include "snow_shot/presentation/components/icons/snowshoticons.h"
  #include "snow_shot/presentation/screenshotcanvasrenderer.h"
  #include "snow_shot/presentation/screenshotcanvastoolstyles.h"
-@@ -129,6 +132,7 @@
+@@ -133,6 +136,7 @@
  #include <QEnterEvent>
  #include <QFrame>
  #include <QFileDialog>
@@ -18,7 +20,7 @@
  #include <QFileInfo>
  #include <QGuiApplication>
  #include <QHBoxLayout>
-@@ -155,6 +159,7 @@
+@@ -158,6 +162,7 @@
  #include <QWheelEvent>
  #include <QWindow>
  #include <QUrl>
@@ -26,7 +28,7 @@
  #include <QUuid>
  
  #include <algorithm>
-@@ -167,6 +172,17 @@
+@@ -170,6 +175,17 @@
  #include <limits>
  
  namespace {
@@ -44,7 +46,7 @@
  QRectF contentViewport(const QRect& nativeContent, qreal scale) {
      if (!nativeContent.isValid())
          return {};
-@@ -978,7 +994,16 @@
+@@ -982,7 +998,16 @@
          reconcilePlatformEnvironment(layoutChanged);
      };
      livePinnedWindows().push_back(QPointer<ScreenshotPinnedWindow>(this));
@@ -62,7 +64,7 @@
      // Pins may overlap the macOS menu bar and notch band. Keep the layout-managed
      // canvas aligned with the full-window border and image coordinates there.
      setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
-@@ -1450,8 +1475,9 @@
+@@ -1478,8 +1503,9 @@
          {"close_other_windows", MenuCommand::CloseOtherWindows},
          {"close_all_windows", MenuCommand::CloseAllWindows},
      };
@@ -73,8 +75,8 @@
 +        const MenuCommand command = entry.command;
          ShortcutManager::Binding binding;
          binding.id = QStringLiteral("pinned.") + actionId;
-         binding.priority = ShortcutManager::StandardPriority::ContextualFallback;
-@@ -7734,30 +7760,151 @@
+         if (command == MenuCommand::CloseOtherWindows || command == MenuCommand::CloseAllWindows)
+@@ -7762,30 +7788,151 @@
  #if SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                     \
      SNOW_SHOT_ENABLE_QR_RECOGNITION || SNOW_SHOT_ENABLE_TABLE_RECOGNITION
  void ScreenshotPinnedWindow::saveRecognitionSnapshot(ScreenshotRecognitionFileSnapshot snapshot,
@@ -234,7 +236,7 @@
      // Table ZIP/XML expansion varies with cell text. Admit it exclusively until streaming
      // workbook serialization provides a tighter bound; text exports have bounded UTF-8 copies.
      const qint64 workingBytes =
-@@ -8635,6 +8782,78 @@
+@@ -8666,6 +8813,78 @@
                                                                timestamp),
                  QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(fileSnapshot->kind)));
          const QPointer<ScreenshotPinnedWindow> lifetime(this);
@@ -313,7 +315,7 @@
          setProperty("saveDialogOpen", true);
          QString selectedFilter;
          QString selectedPath = QFileDialog::getSaveFileName(
-@@ -8656,6 +8875,7 @@
+@@ -8687,6 +8906,7 @@
              return;
          saveRecognitionSnapshot(*fileSnapshot, primaryPath);
          return;
@@ -321,7 +323,7 @@
      }
  #endif
      requestImageOutputArtifact([receiver = QPointer(this)](auto artifact) {
-@@ -8706,6 +8926,60 @@
+@@ -8737,6 +8957,60 @@
      QString selectedFilter = defaults.selectedFilter;
      const QPointer<ScreenshotPinnedWindow> dialogLifetime(this);
      setProperty("saveDialogOpen", true);
@@ -382,7 +384,7 @@
      const QString selectedPath = QFileDialog::getSaveFileName(
          this, translatePinnedText("Save as file"), defaults.initialPath,
          ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
-@@ -8717,22 +8991,86 @@
+@@ -8748,22 +9022,86 @@
      if (selectedPath.isEmpty()) {
          return;
      }
@@ -471,7 +473,7 @@
                  m_exportArtifact.reset();
                  if (result.succeeded()) {
                      static_cast<void>(
-@@ -8749,6 +9087,10 @@
+@@ -8780,6 +9118,10 @@
                  }
              },
              pdf, {}, tasks.cloud.has_value())) {

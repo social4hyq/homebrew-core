@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp to suppor
 
 --- a/snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp
 +++ b/snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp
-@@ -86,7 +86,8 @@
+@@ -78,7 +78,8 @@
  }
  
  bool glyphsUseCffOutlines(const QTextLayout& layout) {
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp to suppor
          const QRawFont font = run.rawFont();
          return !font.fontTable("CFF ").isEmpty() || !font.fontTable("CFF2").isEmpty();
      });
-@@ -239,7 +240,7 @@
+@@ -229,7 +230,7 @@
  }
  
  bool hasVisibleCharacters(QStringView text) {
@@ -21,7 +21,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp to suppor
          return !character.isSpace() && character.category() != QChar::Other_Format;
      });
  }
-@@ -288,7 +289,8 @@
+@@ -278,7 +279,8 @@
  qreal medianByExtent(QVector<WeightedMetric>& samples) {
      if (samples.isEmpty())
          return 0;
@@ -31,7 +31,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp to suppor
      qreal total = 0;
      for (const auto& sample : samples)
          total += sample.extent;
-@@ -1305,7 +1307,11 @@
+@@ -1344,7 +1346,11 @@
                  const auto rect = verticalCell(static_cast<std::size_t>(column.start));
                  return std::abs(rect.center().x() - itemPosition.x());
              };
@@ -44,7 +44,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp to suppor
              const auto row =
                  static_cast<int>(std::clamp(std::round(itemPosition.y() / m_verticalCellAdvance),
                                              0.0, static_cast<qreal>(closest->length)));
-@@ -1325,8 +1331,12 @@
+@@ -1364,8 +1370,12 @@
              const qreal y = itemPosition.y();
              return std::abs(std::clamp(y, row.top(), row.bottom()) - y);
          };
@@ -59,7 +59,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrtextlayout.cpp to suppor
          return qBound(0, line.xToCursor(itemPosition.x(), QTextLine::CursorBetweenCharacters),
                        static_cast<int>(m_text.size()));
      }
-@@ -1829,7 +1839,8 @@
+@@ -1875,7 +1885,8 @@
          return line.fontSizeCapRatio && line.sourceTextMetrics &&
                 line.sourceTextMetrics->measuredFont == font;
      };

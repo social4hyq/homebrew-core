@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
 
 --- a/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingfolder.cpp
-@@ -4,6 +4,10 @@
+@@ -4,10 +4,15 @@
  #include "snow_shot/storage/exportfilename.h"
  #include "snow_shot/storage/timevariables.h"
  
@@ -13,13 +13,12 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
  #include <QDir>
  #include <QFile>
  #include <QFileInfo>
-@@ -10,4 +14,5 @@
  #include <QStandardPaths>
 +#include <QTemporaryFile>
  #include <QMutex>
  #include <QHash>
  #ifdef Q_OS_MACOS
-@@ -15,15 +20,20 @@
+@@ -15,19 +20,23 @@
  #endif
  
  namespace snow_shot::presentation::recording {
@@ -48,7 +47,6 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingfolder.cpp for O
      }
      return directories;
  }
-@@ -30,4 +40,3 @@
 -} // namespace
  
  QStringList screenRecordingDirectories(const QDateTime& timestamp,

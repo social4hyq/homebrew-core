@@ -10,7 +10,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
  #include "snow_shot/app/edition.h"
  #include "snow_shot/app/applicationcontroller.h"
  #ifdef Q_OS_WIN
-@@ -250,11 +254,16 @@
+@@ -256,11 +260,16 @@
                           [this]() { ensureMainWindow().showScreenshotSettings(); });
          QObject::connect(&systemTray, &presentation::SystemTrayController::openAboutRequested, &q,
                           [this]() { ensureMainWindow().showAbout(); });
@@ -50,7 +50,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
          if (applicationStorage.isInitialized() &&
              !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
              ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
-@@ -1177,8 +1198,10 @@
+@@ -1180,8 +1201,10 @@
      }
  
      void reconcileMcpConfiguration() {
@@ -63,7 +63,7 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
          if (!enabled)
              app.setProperty("snowShotMcpStartError", QVariant());
          if (mcpLifecycle)
-@@ -1506,7 +1529,11 @@
+@@ -1509,8 +1532,12 @@
                           &permissions, &presentation::AppPermissionService::refresh);
          permissions.refresh();
  #endif
@@ -71,11 +71,12 @@ OHOS: adapt snow_shot/src/app/applicationcontroller.cpp for OHOS.
 +        showMainWindow();
 +#else
          systemTray.show();
+         focusedInput.initialize();
 +#endif
          globalShortcutManager.initialize();
          globalMouseManager.setCaptureAvailable(ensureScreenshotController()->captureAvailable());
          globalMouseManager.setRadialMenuAvailable(actionsAvailable());
-@@ -2390,6 +2417,14 @@
+@@ -2391,6 +2418,14 @@
          if (storage::ApplicationStorage::instance().directoryChanging())
              return;
          ensureMainWindow().showAndActivate();

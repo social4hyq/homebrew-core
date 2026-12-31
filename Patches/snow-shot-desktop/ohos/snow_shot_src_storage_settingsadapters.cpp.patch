@@ -2,121 +2,15 @@ OHOS: adapt snow_shot/src/storage/settingsadapters.cpp to integrate the OHOS app
 
 --- a/snow_shot/src/storage/settingsadapters.cpp
 +++ b/snow_shot/src/storage/settingsadapters.cpp
-@@ -26,6 +26,7 @@
- #include <QKeySequence>
- #include <QSaveFile>
- #include <QSet>
-+#include <QStringView>
- 
- #include <algorithm>
- #include <array>
-@@ -231,29 +232,28 @@
- }
- 
- struct LocalShortcutGroup {
--    QString prefix;
--    const QStringList& ids;
-+    QLatin1StringView prefix;
-+    const QStringList* ids;
- };
- 
--const std::array<LocalShortcutGroup, 5>& localShortcutGroups() {
--    static const std::array<LocalShortcutGroup, 5> groups{{
--        {QStringLiteral("screenshot_shortcuts/"), screenshotShortcutActionIds()},
--        {QStringLiteral("drawing_shortcuts/"), drawingShortcutToolIds()},
--        {QStringLiteral("pin_to_screen_shortcuts/"), pinToScreenShortcutActionIds()},
--        {QStringLiteral("context_menu_shortcuts/"),
--         {QStringLiteral("pin_to_screen"), QStringLiteral("pin_to_screen_and_annotate"),
--          QStringLiteral("stitch_images"), QStringLiteral("split_images"),
--          QStringLiteral("edit_images"), QStringLiteral("compress_images")}},
--        {QStringLiteral("screen_recording_shortcuts/"), screenRecordingShortcutActionIds()},
--    }};
--    return groups;
-+std::array<LocalShortcutGroup, 5> localShortcutGroups() {
-+    static const QStringList contextMenuShortcutIds{
-+        QStringLiteral("pin_to_screen"), QStringLiteral("pin_to_screen_and_annotate"),
-+        QStringLiteral("stitch_images"), QStringLiteral("split_images"),
-+        QStringLiteral("edit_images"), QStringLiteral("compress_images")};
-+    return {{{QLatin1StringView("screenshot_shortcuts/"), &screenshotShortcutActionIds()},
-+             {QLatin1StringView("drawing_shortcuts/"), &drawingShortcutToolIds()},
-+             {QLatin1StringView("pin_to_screen_shortcuts/"), &pinToScreenShortcutActionIds()},
-+             {QLatin1StringView("context_menu_shortcuts/"), &contextMenuShortcutIds},
-+             {QLatin1StringView("screen_recording_shortcuts/"),
-+              &screenRecordingShortcutActionIds()}}};
- }
- 
- const LocalShortcutGroup* localShortcutGroup(const QString& key) {
--    for (const auto& group : localShortcutGroups()) {
--        if (key.startsWith(group.prefix) && group.ids.contains(key.mid(group.prefix.size()))) {
-+    static const auto groups = localShortcutGroups();
-+    for (const auto& group : groups) {
-+        if (key.startsWith(group.prefix) && group.ids->contains(key.mid(group.prefix.size())))
-             return &group;
--        }
-     }
-     return nullptr;
- }
-@@ -1726,7 +1726,7 @@
-                                                  QKeySequence(Qt::SHIFT | Qt::Key_Insert),
+@@ -534,8 +534,9 @@
+     if (key == window_memory::translationGeometry || key == window_memory::translationSize)
+         return true;
  #endif
-                                                  QKeySequence(Qt::Key_Paste)};
--    return std::ranges::any_of(paste, [&shortcut](const QKeySequence& sequence) {
-+    return std::any_of(paste.cbegin(), paste.cend(), [&shortcut](const QKeySequence& sequence) {
-         if (sequence.count() != 1)
-             return false;
-         const shortcuts::ShortcutBinding fixed{sequence.toString(QKeySequence::PortableText)};
-@@ -1745,7 +1745,7 @@
-         const auto* group = localShortcutGroup(it.key());
-         if (!group || !it.value().isArray())
-             return {Failure::Invalid, {}};
--        editedGroups.insert(group->prefix);
-+        editedGroups.insert(QString::fromLatin1(group->prefix));
-     }
-     if (editedGroups.isEmpty())
-         return {};
-@@ -1759,13 +1759,13 @@
-     };
-     QMultiHash<shortcuts::ResolvedShortcut, Assignment> owners;
-     for (const auto& group : localShortcutGroups()) {
--        const bool editedGroup = editedGroups.contains(group.prefix);
-+        const bool editedGroup = editedGroups.contains(QString::fromLatin1(group.prefix));
-         const bool validateGroup =
-             editedGroup && scope == LocalShortcutValidationScope::EditedGroups;
--        const bool canvas =
--            group.prefix == u"drawing_shortcuts/" || group.prefix == u"screenshot_shortcuts/";
--        for (const auto& id : group.ids) {
--            const QString key = group.prefix + id;
-+        const bool canvas = group.prefix == QLatin1StringView("drawing_shortcuts/") ||
-+                            group.prefix == QLatin1StringView("screenshot_shortcuts/");
-+        for (const auto& id : *group.ids) {
-+            const QString key = QString::fromLatin1(group.prefix) + id;
-             if (!editedGroup &&
-                 std::none_of(changes.keyBegin(), changes.keyEnd(), [&key](const auto& changed) {
-                     return shortcuts::localShortcutOverlap(key, changed) != Overlap::None;
-@@ -1788,14 +1788,14 @@
-                 if (!chord.valid()) {
-                     // A saved foreign position may not exist on this keyboard.
-                     if (edited && binding.physicalKeys.isEmpty() &&
--                        group.prefix != u"context_menu_shortcuts/")
-+                        group.prefix != QLatin1StringView("context_menu_shortcuts/"))
-                         return {Failure::Invalid, {}};
-                     continue;
-                 }
-                 if (validate && canvas && !shortcuts::canvasShortcutAllowed(key, chord))
-                     return {Failure::Invalid, {}};
-                 if (edited && isReservedLocalShortcut(key, binding))
--                    return {group.prefix == u"screenshot_shortcuts/" ? Failure::Invalid
-+                    return {group.prefix == QLatin1StringView("screenshot_shortcuts/") ? Failure::Invalid
-                                                                      : Failure::AlreadyInUse,
-                             {}};
+-    return std::ranges::any_of(window_memory::pinPreferences,
+-                               [key](const auto& pin) { return key == pin.key; });
++    return std::any_of(window_memory::pinPreferences.cbegin(),
++                       window_memory::pinPreferences.cend(),
++                       [key](const auto& pin) { return key == pin.key; });
+ }
  
-@@ -1804,7 +1804,8 @@
-                     if (!validate && !it->validate)
-                         continue;
-                     // Preserve unrelated explicit cross-scope assignments in older profiles.
--                    if (!edited && !it->edited && !it->key.startsWith(group.prefix))
-+                    if (!edited && !it->edited &&
-+                        !it->key.startsWith(QString::fromLatin1(group.prefix)))
-                         continue;
-                     if (shortcuts::conflictsOn(shortcuts::localShortcutOverlap(it->key, key),
-                                                chord))
+ bool WindowMemorySettings::alwaysOnTop(ToolWindowKind kind) const {

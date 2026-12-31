@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidge
 
 --- a/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
 +++ b/snow_shot/src/presentation/capture/screenshotscrollingthumbnailwidget.cpp
-@@ -94,8 +94,16 @@
+@@ -95,8 +95,16 @@
                           maximumExtent);
  }
  

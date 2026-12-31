@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
 
 --- a/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
 +++ b/snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp
-@@ -20,6 +20,9 @@
+@@ -21,6 +21,9 @@
  #include "snow_shot/platform/screenshotnative.h"
  #include <unistd.h>
  #endif
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  #include <QGuiApplication>
  #include <QImage>
  #include <QScreen>
-@@ -120,7 +123,16 @@
+@@ -121,7 +124,16 @@
  ScreenshotOverlayWindow::ScreenshotOverlayWindow(ScreenshotOverlayEventSink& eventSink,
                                                   SnowCanvasWidget* canvas, QWidget* parent)
      : QWidget(parent), m_eventSink(eventSink), m_canvas(canvas) {
@@ -30,7 +30,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  #ifdef Q_OS_MACOS
      setWindowFlag(Qt::NoDropShadowWindowHint);
      snow_shot::mouse::initializeNativeButtonInput();
-@@ -490,17 +502,50 @@
+@@ -491,18 +503,51 @@
      return {scrollingThumbnailPosition(mode, bounds, anchor, size) + display.topLeft(), size};
  }
  
@@ -59,7 +59,8 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
 +
  void ScreenshotOverlayWindow::beginScrollingThumbnail(const QRect& localSelection,
                                                        ScreenshotScrollingRecognitionMode mode,
-                                                       const QSize& captureViewportSize) {
+                                                       const QSize& captureViewportSize,
+                                                       ScreenshotScrollingCropMapper cropMapper) {
      clearScrollingResultPreview();
      if (m_scrollingThumbnail == nullptr) {
 +#if defined(Q_OS_OHOS) || defined(Q_OS_HARMONY)
@@ -81,7 +82,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
          m_scrollingThumbnail->setAttribute(Qt::WA_ShowWithoutActivating);
          m_scrollingThumbnail->setAttribute(Qt::WA_TranslucentBackground);
          m_scrollingThumbnail->hide();
-@@ -528,7 +573,12 @@
+@@ -530,7 +575,12 @@
      if (!preview.patch)
          return;
      layoutScrollingThumbnail();
@@ -95,7 +96,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  #ifdef Q_OS_MACOS
          snow_shot::platform::configureScreenshotToolbarWindow(m_scrollingThumbnail);
  #endif
-@@ -568,6 +618,12 @@
+@@ -570,6 +620,12 @@
      }
      m_scrollingResultPreviewCanvasRect = canvasRect.normalized();
      m_scrollingResultPreviewStatusVisible = showStatus;
@@ -108,7 +109,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
      updateScrollingResultPreviewReadout();
  }
  
-@@ -593,6 +649,11 @@
+@@ -595,6 +651,11 @@
          repaint(canvasDamage.translated(m_canvas->pos()));
          m_canvas->repaint(canvasDamage);
      }
@@ -120,7 +121,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  }
  
  void ScreenshotOverlayWindow::updateScrollingResultPreviewReadout() {
-@@ -633,6 +694,10 @@
+@@ -635,6 +696,10 @@
          snow_shot::platform::windows::setWindowInputTransparent(this, m_scrollingCaptureMode));
  #elif defined(Q_OS_MACOS)
      snow_shot::platform::setScreenshotInputTransparent(this, m_scrollingCaptureMode);
@@ -131,7 +132,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaywindow.cpp to su
  #endif
  }
  
-@@ -864,6 +929,10 @@
+@@ -866,6 +931,10 @@
  }
  
  void ScreenshotOverlayWindow::setVisible(bool visible) {

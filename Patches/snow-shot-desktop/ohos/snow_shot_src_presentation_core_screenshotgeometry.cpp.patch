@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp for OHOS.
  
  #include <QGuiApplication>
  #include <QScreen>
-@@ -8,6 +11,11 @@
+@@ -9,6 +12,11 @@
  #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
  #include <QtGui/qscreen_platform.h>
  #endif
@@ -24,7 +24,7 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp for OHOS.
  #ifdef Q_OS_MACOS
  #import <AppKit/AppKit.h>
  #endif
-@@ -574,7 +582,12 @@
+@@ -576,7 +584,12 @@
      if (display == nullptr) {
          return localPosition;
      }
@@ -37,7 +37,7 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp for OHOS.
  }
  } // namespace
  
-@@ -862,6 +875,70 @@
+@@ -889,6 +902,70 @@
      return geometry;
  }
  
@@ -108,7 +108,7 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp for OHOS.
  CapturedDisplayModel ScreenshotGeometryMapper::preCaptureDisplayModel(QScreen& screen) {
      CapturedDisplayModel display;
      display.name = screen.name();
-@@ -883,6 +960,12 @@
+@@ -910,6 +987,12 @@
          display.canvasUsesPoints = true;
          display.canvasRect = display.logicalRect;
      }
@@ -121,7 +121,7 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp for OHOS.
  #endif
      return display;
  }
-@@ -895,6 +978,17 @@
+@@ -922,6 +1005,17 @@
  #elif defined(Q_OS_WIN)
      if (auto* native = screen.nativeInterface<QNativeInterface::QWindowsScreen>())
          return reinterpret_cast<quintptr>(native->handle());
@@ -139,7 +139,7 @@ OHOS: adapt snow_shot/src/presentation/core/screenshotgeometry.cpp for OHOS.
  #else
      Q_UNUSED(screen);
  #endif
-@@ -910,6 +1004,10 @@
+@@ -937,6 +1031,10 @@
          return snow_shot::platform::windows::nativeMonitorRect(screen);
      }
  #endif

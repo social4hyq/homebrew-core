@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
 
 --- a/snow_shot/src/presentation/services/windowshortcutmanager.cpp
 +++ b/snow_shot/src/presentation/services/windowshortcutmanager.cpp
-@@ -18,6 +18,7 @@
+@@ -19,6 +19,7 @@
  #include <QWindow>
  #include <QtGui/private/qguiapplication_p.h>
  
@@ -10,29 +10,42 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
  #include <algorithm>
  #include <optional>
  #include <utility>
-@@ -427,7 +428,7 @@
-             } else {
-                 if (repeat && !binding.autoRepeat)
-                     continue;
--                if (!std::ranges::any_of(binding.shortcuts, [&](const auto& shortcut) {
-+                if (!std::any_of(binding.shortcuts.cbegin(), binding.shortcuts.cend(), [&](const auto& shortcut) {
-                         return shortcut.matches(input, binding.allowedAdditionalModifiers);
-                     }))
-                     continue;
-@@ -543,9 +544,9 @@
-     const auto rank = [](const Binding& item) {
-         return std::pair{!item.onlyIfUnbound, item.priority};
-     };
--    const auto position =
--        std::ranges::upper_bound(bindings, rank(binding), std::greater{},
--                                 [&](const auto& item) { return rank(item.binding); });
-+    const auto position = std::upper_bound(
-+        bindings.cbegin(), bindings.cend(), rank(binding),
-+        [&](const auto& value, const auto& item) { return value > rank(item.binding); });
-     bindings.insert(position,
-                     Impl::RegisteredBinding{handle, owner, std::move(binding), {}, connection});
-     return handle;
-@@ -610,9 +611,11 @@
+@@ -382,8 +383,8 @@
+         }
+         // Detach every hold before calling clients: cancellation can suspend
+         // again or unregister bindings. Each surviving client must still reset.
+-        std::ranges::sort(
+-            pending, [this](const auto& a, const auto& b) { return precedes(a.handle, b.handle); });
++        std::sort(pending.begin(), pending.end(),
++                  [this](const auto& a, const auto& b) { return precedes(a.handle, b.handle); });
+         for (const auto& item : pending) {
+             if (item.owner != nullptr && item.cancel) {
+                 item.cancel();
+@@ -430,7 +431,8 @@
+             }
+         }
+         for (auto& handles : m_keyIndex)
+-            std::ranges::sort(handles, [this](auto a, auto b) { return precedes(a, b); });
++            std::sort(handles.begin(), handles.end(),
++                      [this](auto a, auto b) { return precedes(a, b); });
+         m_keysChanged = false;
+     }
+ 
+@@ -470,9 +472,10 @@
+             if (repeat && !binding.autoRepeat && !registered->localAction)
+                 continue;
+             const auto allowed = binding.additionalModifiers();
+-            if (std::ranges::any_of(binding.shortcuts, [&](const auto& shortcut) {
+-                    return shortcut.matches(input, allowed);
+-                }))
++            if (std::any_of(binding.shortcuts.cbegin(), binding.shortcuts.cend(),
++                            [&](const auto& shortcut) {
++                                return shortcut.matches(input, allowed);
++                            }))
+                 result.append(handle);
+         }
+         return result;
+@@ -694,9 +697,11 @@
          event.key() >= Qt::Key_Escape)
          return false;
      // AltGr can appear as Ctrl+Alt on Windows and still insert a printable character.
@@ -47,7 +60,7 @@ OHOS: adapt snow_shot/src/presentation/services/windowshortcutmanager.cpp to int
  
      using enum QKeySequence::StandardKey;
      constexpr QKeySequence::StandardKey editingKeys[] = {
-@@ -661,7 +664,8 @@
+@@ -745,7 +750,8 @@
          SelectStartOfDocument,
          SelectEndOfDocument,
      };

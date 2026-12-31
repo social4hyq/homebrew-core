@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotcanvascolorsamplerwind
 
 --- a/snow_shot/src/presentation/services/screenshotcanvascolorsamplerwindow.cpp
 +++ b/snow_shot/src/presentation/services/screenshotcanvascolorsamplerwindow.cpp
-@@ -158,6 +158,10 @@
+@@ -159,6 +159,10 @@
  }
  
  QCursor ScreenshotCanvasColorSamplerWindow::samplingCursor() {
@@ -13,7 +13,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotcanvascolorsamplerwind
      QScreen* cursorScreen = QGuiApplication::screenAt(QCursor::pos());
      if (cursorScreen == nullptr) {
          cursorScreen = QGuiApplication::primaryScreen();
-@@ -192,6 +196,7 @@
+@@ -193,6 +197,7 @@
      painter.end();
  
      return QCursor(cursorPixmap, 5, 25);

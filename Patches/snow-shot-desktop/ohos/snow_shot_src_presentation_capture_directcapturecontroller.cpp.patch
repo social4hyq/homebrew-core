@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
 
 --- a/snow_shot/src/presentation/capture/directcapturecontroller.cpp
 +++ b/snow_shot/src/presentation/capture/directcapturecontroller.cpp
-@@ -45,6 +45,18 @@
+@@ -46,6 +46,18 @@
  #include <windows.h>
  #endif
  
@@ -21,7 +21,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
  namespace snow_shot::presentation {
  namespace {
  
-@@ -72,6 +84,11 @@
+@@ -73,6 +85,11 @@
      return {};
  }
  
@@ -33,7 +33,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
  void prepareCapture(DirectCaptureRequest& request, const storage::ScreenshotSettings& settings) {
      if (!request.capturesFocusedWindow())
          request.apiMode =
-@@ -94,6 +111,8 @@
+@@ -95,6 +112,8 @@
          }
  #elif defined(Q_OS_MACOS)
          request.window = platform::screenshotFocusedWindow();
@@ -42,7 +42,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
  #endif
          return;
      }
-@@ -123,6 +142,8 @@
+@@ -124,6 +143,8 @@
                                  : platform::screenshotDisplayAtCursor(&request.monitorCursor);
      if (id)
          request.monitorName = QStringLiteral("display:%1").arg(id);
@@ -51,7 +51,7 @@ OHOS: adapt snow_shot/src/presentation/capture/directcapturecontroller.cpp to su
  #endif
  }
  
-@@ -204,6 +225,50 @@
+@@ -205,6 +226,50 @@
          });
  }
  

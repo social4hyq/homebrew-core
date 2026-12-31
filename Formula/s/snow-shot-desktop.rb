@@ -1,8 +1,8 @@
 class SnowShotDesktop < Formula
   desc "Screenshot and annotation utility from Snow Apps, unsigned OHOS HAP"
   homepage "https://github.com/mg-chao/snow-shot"
-  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.10.0_snow-shot.tar.gz"
-  sha256 "6ea31e726196a247d8bb3d3f7297c806d9ba13923783638e7bb6f26a3c7fc1d3"
+  url "https://github.com/mg-chao/snow-shot/archive/refs/tags/v1.10.1_snow-shot.tar.gz"
+  sha256 "9cb486ed3e6be4a0be9a2233b4a7b2732526efcdfa362f9c0ae7d88c1e95fcf5"
   license "GPL-3.0-or-later"
 
   livecheck do
@@ -12,8 +12,8 @@ class SnowShotDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.10.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "81f0a9d07b39927468405ca07c923c54ba52e0f2227802d0ab8f66885c7f7b8e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/snow-shot-desktop-v1.10.1-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b46ac029ca6bd297091911051e1fe18870b072a92b4d962d55abd6a59fc4523a"
   end
 
   # libdeflate and openjph are referenced in the CMake args below; declare
@@ -118,8 +118,8 @@ class SnowShotDesktop < Formula
   end
 
   resource "snow_draw_qt" do
-    url "https://github.com/mg-chao/snow_draw_qt/archive/b5b97fe6f06c0f0372ded55f2907205c470980db.tar.gz"
-    sha256 "8556e4ea732e1f78d1080f2ef0d88c66014f5b9163dec8fc7d359346264d6762"
+    url "https://github.com/mg-chao/snow_draw_qt/archive/68faf259d3c9cb140c66b1892e16e583c404386e.tar.gz"
+    sha256 "7064cd8307e38df9a7502171273eaecf801d4914637906a538729f3a86b0f1ad"
 
     if OS.ohos?
       patch do
@@ -196,6 +196,7 @@ class SnowShotDesktop < Formula
     Resources/snow-shot-desktop/platform-source/snow_shot/include/snow_shot/platform/ohos/recordingfileexport.h
     Resources/snow-shot-desktop/platform-source/snow_shot/include/snow_shot/platform/ohos/userfileexportqueue.h
     Resources/snow-shot-desktop/platform-source/snow_shot/include/snow_shot/platform/ohos/userpaths.h
+    Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/applicationpicker.cpp
     Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/globalmousebackend.cpp
     Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/globalshortcutbackend.cpp
     Resources/snow-shot-desktop/platform-source/snow_shot/src/platform/ohos/livewindownative.cpp

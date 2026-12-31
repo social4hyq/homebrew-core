@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow
 
 --- a/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
 +++ b/snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow.cpp
-@@ -57,6 +57,10 @@
+@@ -83,6 +83,10 @@
      const ScreenshotToolPalette::Options& options, QWidget* parent,
      [[maybe_unused]] bool attachToMacOwner)
      : QWidget(parent, native::windowFlags()) {
@@ -13,7 +13,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshotfloatingtoolpalettewindow
  #ifdef Q_OS_MACOS
      snow_shot::platform::configureControlledWindowGeometry(this);
      // Qt's transient parent alone cannot keep equal-level Cocoa tools above
-@@ -1350,6 +1354,14 @@
+@@ -1419,6 +1423,14 @@
  }
  
  QSize ScreenshotFloatingToolPaletteWindow::fixedWindowSizeHint() const {

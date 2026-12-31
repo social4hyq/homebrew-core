@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
 
 --- a/snow_shot/src/storage/configurationschema.cpp
 +++ b/snow_shot/src/storage/configurationschema.cpp
-@@ -16,6 +16,9 @@
+@@ -19,6 +19,9 @@
  #include "snow_shot/customaimodelconfiguration.h"
  #include "snow_shot/texttranslationconfiguration.h"
  #endif
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
  
  #include "snow_shot/app/editionfeatures.h"
  
-@@ -38,6 +41,7 @@
+@@ -44,6 +47,7 @@
  #include <QRegularExpression>
  #include <QSet>
  #include <QHash>
@@ -20,7 +20,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
  #include <QStandardPaths>
  
  #include <algorithm>
-@@ -228,6 +232,22 @@
+@@ -234,6 +238,22 @@
  const QStringList kSkinPositions = schemaStrings(kSkinPositionsData);
  
  QString defaultOutputDirectory(QStandardPaths::StandardLocation primary) {
@@ -43,7 +43,7 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
      QString root = QStandardPaths::writableLocation(primary);
      if (root.isEmpty()) {
          root = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-@@ -309,9 +329,17 @@
+@@ -315,9 +335,17 @@
                                                    SchemaAllowedProvider::OcrPunctuation};
  constexpr SchemaString kSchemaStrings19[] = {u"blur", u"background_fill"};
  constexpr SchemaAllowedValues kSchemaAllowed19 = {kSchemaStrings19, std::size(kSchemaStrings19)};
@@ -59,9 +59,9 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
  constexpr SchemaString kSchemaStrings22[] = {u"F3"};
 +#endif
  constexpr SchemaString kSchemaStrings23[] = {u"Ctrl+F3"};
- constexpr SchemaString kSchemaStrings24[] = {u"all_windows", u"game_windows"};
+ constexpr SchemaString kFullscreenWindowFilters[] = {u"all_windows", u"game_windows", u"none"};
  constexpr SchemaString kScreenshotScenarios[] = {u"normal_screenshot", u"current_monitor",
-@@ -1884,6 +1912,21 @@
+@@ -1918,6 +1946,22 @@
      replaceDefault(QStringLiteral("global_shortcuts/pin_clipboard_content"),
                     macGlobalShortcutDefault(QStringLiteral("Meta+3"), 20));
  #endif
@@ -70,7 +70,8 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
 +        const auto found = std::find_if(result.begin(), result.end(),
 +                                        [&key](const auto& entry) { return entry.key == key; });
 +        if (found != result.end()) {
-+            found->defaultValue = shortcutDefaults(key, value);
++            found->defaultValue =
++                shortcuts::shortcutBindingsToJson(parseShortcutBindings(*found, value));
 +        }
 +    };
 +    // Keep recording defaults parallel to the OHOS screenshot pair
@@ -83,18 +84,15 @@ OHOS: adapt snow_shot/src/storage/configurationschema.cpp for OHOS.
      result.removeIf([](const ConfigurationSchemaEntry& entry) {
          return !app::editionConfigurationKeyAvailable(entry.key);
      });
-@@ -1987,10 +2030,11 @@
+@@ -2021,9 +2065,9 @@
      const auto bindings = ConfigurationSchema::shortcutBindings(key, value, &valid, &changed);
      if (!key.startsWith(u"global_shortcuts/") &&
          unmapped == ConfigurationSchema::UnmappedShortcuts::Reject &&
 -        std::ranges::any_of(bindings, shortcuts::isUnmappedPortableShortcut))
 +        std::any_of(bindings.cbegin(), bindings.cend(), shortcuts::isUnmappedPortableShortcut))
          return {};
--    if (std::ranges::any_of(
--            bindings, [&](const auto& binding) { return isReservedLocalShortcut(key, binding); }))
-+    if (std::any_of(
-+            bindings.cbegin(), bindings.cend(),
-+            [&](const auto& binding) { return isReservedLocalShortcut(key, binding); }))
+-    if (std::ranges::any_of(bindings, [&](const auto& binding) {
++    if (std::any_of(bindings.cbegin(), bindings.cend(), [&](const auto& binding) {
+             return shortcuts::isReservedPaste(key, binding);
+         }))
          return {};
-     return {shortcuts::shortcutBindingsToJson(bindings), valid, changed};
- }

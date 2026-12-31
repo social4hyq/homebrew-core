@@ -10,7 +10,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotcapturecommands.h
  #include <optional>
  
  namespace snow_shot::presentation {
-@@ -192,10 +193,11 @@
+@@ -204,10 +205,11 @@
  
  [[nodiscard]] inline bool captureActionBlockedByImage(QAnyStringView item,
                                                        ScreenshotImageAvailability availability) {

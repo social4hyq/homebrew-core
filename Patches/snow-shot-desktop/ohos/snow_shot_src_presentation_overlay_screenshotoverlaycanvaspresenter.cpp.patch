@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.
 
 --- a/snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.cpp
 +++ b/snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.cpp
-@@ -100,12 +100,24 @@
+@@ -102,12 +102,24 @@
                      *capturedSource);
              }
          }
@@ -30,7 +30,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.
          if (applyCapturedImage) {
              overlay->update();
          }
-@@ -594,6 +606,12 @@
+@@ -614,6 +626,12 @@
      if (canvas == nullptr)
          return;
      const qreal dpr = canvas->devicePixelRatioF();
@@ -43,7 +43,7 @@ OHOS: adapt snow_shot/src/presentation/overlay/screenshotoverlaycanvaspresenter.
      const QCursor cursor =
          handle == ScreenshotSelectionEffectHandle::Width
              ? adqt::icons::makeCursor(
-@@ -601,6 +619,7 @@
+@@ -621,6 +639,7 @@
                    QSize(32, 32), QPoint(14, 10), dpr)
              : snowCanvasCornerRadiusCursor(dpr);
      canvas->setCursorForLayer(SnowCanvasCursorLayer::Host, cursor);

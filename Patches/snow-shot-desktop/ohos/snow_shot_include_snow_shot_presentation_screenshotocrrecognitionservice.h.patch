@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotocrrecognitionser
 
 --- a/snow_shot/include/snow_shot/presentation/screenshotocrrecognitionservice.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotocrrecognitionservice.h
-@@ -155,6 +155,7 @@
+@@ -158,6 +158,7 @@
          // Packaged descriptor/offline payload and writable online component cache.
          QString offlineRoot;
          QString cacheRoot;

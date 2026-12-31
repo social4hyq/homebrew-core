@@ -1,14 +1,16 @@
 --- a/snow_shot/src/presentation/services/screenshotcontroller.cpp
+
+--- a/snow_shot/src/presentation/services/screenshotcontroller.cpp
 +++ b/snow_shot/src/presentation/services/screenshotcontroller.cpp
-@@ -16,6 +16,7 @@
- #include "snow_shot/presentation/screenshotsourceimagecomposer.h"
+@@ -17,6 +17,7 @@
  #include "snow_shot/presentation/screenshotcontroller.h"
+ #include "snow_shot/presentation/shortcutupdates.h"
  #include "snow_shot/presentation/globalmousedragkeys.h"
 +#include "snow_shot/app/distribution.h"
  #include "snow_shot/presentation/imagesplitwindow.h"
  #include "snow_shot/presentation/screenshotexporttasks.h"
  #ifdef SNOW_SHOT_CONTROLLER_LIFETIME_TESTS
-@@ -38,7 +39,12 @@
+@@ -39,7 +40,12 @@
  #include "snow_shot/app/mcp/screenshotmcpselection.h"
  #include "snow_shot/app/mcp/mcpstylepatch.h"
  #include "snow_shot/platform/screenshotnative.h"
@@ -21,7 +23,7 @@
  #include <QThread>
  #include <QSysInfo>
  #include <cmath>
-@@ -86,6 +92,10 @@
+@@ -88,6 +94,10 @@
  #include "snow_shot/presentation/screenshothidpiimagescaling.h"
  #include "snow_shot/presentation/screenshotclouduploadservice.h"
  #include "snow_shot/presentation/screenshotexportcoordinator.h"
@@ -32,7 +34,7 @@
  #include "snow_shot/presentation/screenshotimagefileservice.h"
  #include "snow_shot/presentation/screenshotrecognitionfileexport.h"
  #include "snow_shot/presentation/screenshotsaveasfiledialog.h"
-@@ -146,10 +156,12 @@
+@@ -149,10 +159,12 @@
  #include <QApplication>
  #include <QClipboard>
  #include <QCoreApplication>
@@ -45,7 +47,7 @@
  #include <QFileInfo>
  #include <QGuiApplication>
  #include <QProcessEnvironment>
-@@ -161,6 +173,7 @@
+@@ -164,6 +176,7 @@
  #include <QUrl>
  #include <QMimeData>
  #include <QTimer>
@@ -53,7 +55,7 @@
  #include <QWindow>
  
  #include <algorithm>
-@@ -180,6 +193,22 @@
+@@ -183,6 +196,22 @@
  #endif
  
  namespace {
@@ -76,7 +78,7 @@
  constexpr auto kCopyMessageKey = "screenshot-copy";
  constexpr auto kSaveMessageKey = "screenshot-save";
  constexpr auto kImageEditingMessageKey = "screenshot-image-editing";
-@@ -991,6 +1020,7 @@
+@@ -1023,6 +1052,7 @@
      ScreenshotExportJobHandle m_documentSaveJob;
  #endif
      std::vector<std::weak_ptr<ScreenshotExportArtifact>> m_saveArtifacts;
@@ -84,7 +86,7 @@
      QHash<quint64, ScreenshotExportJobHandle> m_recognitionSaveJobs;
      quint64 m_nextRecognitionSaveId = 0;
      ScreenshotClipboardCommitScope m_clipboardScope;
-@@ -1034,6 +1064,9 @@
+@@ -1066,6 +1096,9 @@
      std::optional<snow_shot::presentation::AppPermissionSnapshot> m_recordingPreviewPermissions;
  #endif
      std::unique_ptr<ScreenRecordingController> m_screenRecordingController;
@@ -94,7 +96,7 @@
      bool m_constructingRecognitionFeature = false;
      bool m_constructingScrollingFeature = false;
      bool m_constructingRecordingFeature = false;
-@@ -1655,6 +1688,18 @@
+@@ -1690,6 +1723,18 @@
              .toString());
      ocrOptions.offlineRoot =
          QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/ocr"));
@@ -113,7 +115,7 @@
      if (applicationStorage.isInitialized() &&
          !applicationStorage.configurationDirectory().trimmed().isEmpty()) {
          ocrOptions.cacheRoot = QDir(applicationStorage.configurationDirectory())
-@@ -1670,8 +1715,23 @@
+@@ -1708,8 +1753,23 @@
      }
  #if SNOW_SHOT_ENABLE_QR_RECOGNITION
      if (!m_qrRecognition)
@@ -137,7 +139,7 @@
  #if SNOW_SHOT_ENABLE_TABLE_RECOGNITION || SNOW_SHOT_ENABLE_LATEX_RECOGNITION ||                    \
      SNOW_SHOT_ENABLE_IMAGE_CONVERSION || SNOW_SHOT_ENABLE_TEXT_TRANSLATION
      if (m_tableRecognition == nullptr) {
-@@ -1834,6 +1894,10 @@
+@@ -1873,6 +1933,10 @@
      QObject::connect(m_screenRecordingController.get(),
                       &ScreenRecordingController::exportNotificationRequested, &owner,
                       &ScreenshotController::recordingExportNotificationRequested);
@@ -148,7 +150,7 @@
      QObject::connect(m_screenRecordingController.get(),
                       &ScreenRecordingController::captureActivityChanged, &owner,
                       [this](bool active) {
-@@ -3878,7 +3942,9 @@
+@@ -3940,7 +4004,9 @@
                                          {},
                                          feedback};
      if (const auto viewport = activeScrollingViewport()) {
@@ -159,7 +161,7 @@
          if (!targetScreen)
              return {};
          [[maybe_unused]] const QSize sourceSize = m_scrollingCaptureController->trimmedSize();
-@@ -4210,10 +4276,12 @@
+@@ -4273,10 +4339,12 @@
  }
  
  void ScreenshotController::Impl::setScrollingScreenshotAutoScroll(bool enabled) {
@@ -172,7 +174,7 @@
      if (m_scrollingCaptureController != nullptr) {
          m_scrollingCaptureController->setAutoScroll(enabled);
      }
-@@ -5719,8 +5787,14 @@
+@@ -5838,8 +5906,14 @@
          return;
      }
  #endif
@@ -189,7 +191,7 @@
          saveSelectionWithSnowDialog();
          return;
      }
-@@ -5809,6 +5883,59 @@
+@@ -5928,6 +6002,59 @@
      const auto defaults =
          screenshotManualSaveDefaults(QDateTime::currentDateTime(), names, formatOverride);
      QString selectedFilter = defaults.selectedFilter;
@@ -249,7 +251,7 @@
      const QString selectedPath = [&] {
  #ifdef SNOW_SHOT_CONTROLLER_LIFETIME_TESTS
          if (m_manualSaveDialogForTest)
-@@ -5819,6 +5946,7 @@
+@@ -5938,6 +6065,7 @@
              QCoreApplication::translate("ScreenshotController", "Save screenshot"),
              defaults.initialPath, ScreenshotImageFileService::saveDialogFilter(), &selectedFilter);
      }();
@@ -257,7 +259,7 @@
      if (!receiver || m_captureEpoch != epoch || selectedPath.isEmpty()) {
          return;
      }
-@@ -5888,6 +6016,185 @@
+@@ -6007,6 +6135,185 @@
          ScreenshotImageFileService::suggestedBaseName(settings.manualSaveFilenameFormat(),
                                                        timestamp, names),
          QLatin1Char('.') + ScreenshotRecognitionFileExport::extension(snapshot.kind)));
@@ -443,7 +445,7 @@
      QString selectedFilter;
      QString selectedPath = QFileDialog::getSaveFileName(
          dialogOwner.data(),
-@@ -5923,6 +6230,7 @@
+@@ -6042,6 +6349,7 @@
      }
      static_cast<void>(settings.setLastManualSaveDirectory(QFileInfo(result.path).absolutePath()));
      detachCaptureForExport(ScreenshotCaptureFocusDisposition::RestorePrevious);
@@ -451,7 +453,7 @@
  #else
      Q_UNUSED(snapshot)
  #endif
-@@ -6097,6 +6405,28 @@
+@@ -6216,6 +6524,28 @@
      ScreenshotImageEncodingOptions encoding, quint64 generation,
      std::shared_ptr<std::optional<ScreenshotHistoryEntry>> historyCandidate,
      ScreenshotExportTasks tasks) {
@@ -480,7 +482,7 @@
      auto artifact = std::move(output).makeArtifact(tasks);
      const QPointer<ScreenshotController> receiver(&owner);
      std::erase_if(m_saveArtifacts, [](const auto& weak) { return weak.expired(); });
-@@ -6112,8 +6442,67 @@
+@@ -6231,8 +6561,67 @@
                  std::move(result), generation, historyCandidate,
                  snow_shot::storage::CaptureHistorySource::SavedToFile, artifact);
      };
@@ -550,7 +552,7 @@
          complete(ScreenshotExportTaskResult::failure(
              ScreenshotExportFailureStage::Queue,
              QCoreApplication::translate("ScreenshotController",
-@@ -6143,9 +6532,17 @@
+@@ -6262,9 +6651,17 @@
      }
      if (result.succeeded()) {
          const snow_shot::storage::ScreenshotSettings settings;
@@ -571,7 +573,7 @@
          publishHistoryResult(std::move(historyCandidate), historySource, std::move(artifact));
      }
  }
-@@ -6319,7 +6716,9 @@
+@@ -6438,7 +6835,9 @@
              emit receiver->exportTaskFailed(error);
      };
      if (viewport && tasks.selected.testFlag(ExportTask::Pin)) {
@@ -582,7 +584,7 @@
          if (screen && fit.valid) {
              tasks.pin = [receiver, screen, fit](auto artifact, const ScreenshotPinTarget& target) {
                  return receiver && receiver->m_impl && !receiver->m_impl->m_shuttingDown &&
-@@ -7347,7 +7746,22 @@
+@@ -7467,7 +7866,22 @@
      cancelScheduledAutomaticQrRecognition();
      m_qrScannedSession = m_captureState.sessionId;
      if (!m_qrRecognition)
@@ -605,7 +607,7 @@
      if (!m_qrController) {
          m_qrController = std::make_unique<ScreenshotQrController>(
              *m_qrRecognition, ScreenshotQrController::Actions{{}, [this] { cancelCapture(); }},
-@@ -7976,6 +8390,39 @@
+@@ -8092,6 +8506,39 @@
                                                                 pendingDirectCapture);
  }
  

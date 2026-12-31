@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/components/settingscustomwidget.cpp for O
 
 --- a/snow_shot/src/presentation/components/settingscustomwidget.cpp
 +++ b/snow_shot/src/presentation/components/settingscustomwidget.cpp
-@@ -16,6 +16,9 @@
+@@ -17,6 +17,9 @@
  #endif
  
  #include "snow_shot/app/editionfeatures.h"
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/components/settingscustomwidget.cpp for O
  
  #include "snow_shot/presentation/components/toolbareditorsettingswidget.h"
  #include "snow_shot/presentation/components/storagestatussettingswidget.h"
-@@ -1359,10 +1362,25 @@
+@@ -1360,10 +1363,25 @@
              "Keep Snow Shot running while using MCP"));
  #endif
          updateCopyText();
@@ -38,7 +38,7 @@ OHOS: adapt snow_shot/src/presentation/components/settingscustomwidget.cpp for O
          QJsonObject server;
          server.insert(QStringLiteral("command"), executable);
          server.insert(QStringLiteral("args"), QJsonArray{});
-@@ -1371,8 +1389,6 @@
+@@ -1372,8 +1390,6 @@
          QJsonObject config;
          config.insert(QStringLiteral("mcpServers"), servers);
          m_config->setPlainText(QString::fromUtf8(QJsonDocument(config).toJson()));

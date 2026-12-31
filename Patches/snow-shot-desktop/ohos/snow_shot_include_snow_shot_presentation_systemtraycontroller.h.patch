@@ -5,7 +5,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/systemtraycontroller.h to i
 @@ -66,6 +66,10 @@
      [[nodiscard]] QStringList menuOptions() const;
      void setQuickActionChecked(GlobalShortcutAction action, bool checked);
-     void setFocusedFullscreenSuppressionActive(bool active);
+     void setFocusedWindowSuppressionActive(bool active);
 +#ifdef Q_OS_HARMONY
 +    Q_INVOKABLE void triggerOhosClick(const QString& clickType);
 +    Q_INVOKABLE void triggerOhosMenuAction(const QString& menuCode);

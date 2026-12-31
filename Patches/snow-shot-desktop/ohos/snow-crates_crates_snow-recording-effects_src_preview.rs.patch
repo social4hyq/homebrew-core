@@ -1,10 +1,8 @@
 OHOS: adapt snow-crates/crates/snow-recording-effects/src/preview.rs to support the OHOS Rust runtime and capture backend.
 
-diff --git a/snow-crates/crates/snow-recording-effects/src/preview.rs b/snow-crates/crates/snow-recording-effects/src/preview.rs
-index e29607c..5840a41 100644
 --- a/snow-crates/crates/snow-recording-effects/src/preview.rs
 +++ b/snow-crates/crates/snow-recording-effects/src/preview.rs
-@@ -477,6 +477,7 @@ fn initialize(config: &PreviewConfig) -> Result<(Input, EffectsPreview), String>
+@@ -477,6 +477,7 @@
      let rasterizer = config
          .keyboard
          .as_ref()
@@ -12,11 +10,10 @@ index e29607c..5840a41 100644
          .map(crate::keyboard_rasterizer::create)
          .transpose()?;
      let keyboard = config
-@@ -932,6 +933,27 @@ mod tests {
-         );
+@@ -942,6 +943,27 @@
          assert_eq!(preview.pending_keys.len(), pending);
      }
-+    #[test]
+     #[test]
 +    fn disabled_keyboard_preview_does_not_require_platform_rasterizer() {
 +        let mut cfg = config();
 +        cfg.show_keyboard = false;
@@ -37,6 +34,7 @@ index e29607c..5840a41 100644
 +        assert!(input.keyboard.is_none());
 +    }
 +
-     #[test]
++    #[test]
      fn webcam_session_keeps_presenting_during_live_layout_changes() {
          struct OneFrame(Option<snow_webcam::RawFrame>);
+         impl snow_webcam::CameraBackend for OneFrame {

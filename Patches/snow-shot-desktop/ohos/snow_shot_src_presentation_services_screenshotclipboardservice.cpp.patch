@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardservice.cpp t
 
 --- a/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
 +++ b/snow_shot/src/presentation/services/screenshotclipboardservice.cpp
-@@ -27,6 +27,14 @@
+@@ -29,6 +29,14 @@
  #include <QVarLengthArray>
  #include <QtEndian>
  
@@ -17,7 +17,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardservice.cpp t
  #include <algorithm>
  #include <array>
  #include <cstring>
-@@ -36,6 +44,39 @@
+@@ -38,6 +46,39 @@
  #include <utility>
  #include <vector>
  
@@ -57,7 +57,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardservice.cpp t
  struct ScreenshotClipboardCommitState {
      std::atomic_bool cancelled{false};
      std::atomic_bool finished{false};
-@@ -204,9 +245,33 @@
+@@ -218,9 +259,33 @@
  #endif
      const auto fileUrlRead =
          filePath.isEmpty() ? nullptr : std::make_shared<std::atomic_bool>(false);
