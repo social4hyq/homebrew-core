@@ -112,10 +112,12 @@ def stage(template, destination):
                  'runtime-paths.cjs', 'vendor.json', 'index.html', 'renderer.js',
                  'package.json'):
         shutil.copyfile(SOURCE / name, app / name)
-    for name in ('window-tray.cjs', 'system-theme.cjs'):
+    for name in ('window-tray.cjs', 'system-theme.cjs', 'window-chrome-main.cjs', 'window-chrome-preload.cjs'):
         shared = SOURCE / name
         if not shared.is_file():
             shared = SOURCE.parent / '_shared/hap-app' / name
+        if not shared.is_file():
+            shared = SOURCE.parent / '_shared/window-chrome' / name
         shutil.copyfile(shared, app / name)
     shutil.copyfile(SOURCE / 'assets/icon.png', app / 'app-icon.png')
     host = {'path': '/system/bin:/system/xbin:/usr/bin:/bin:/vendor/bin'}

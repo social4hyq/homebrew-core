@@ -6,7 +6,7 @@ class CodexDesktop < Formula
   sha256 "d4ff99652f15abe1568dbf296e83f65ed5098fdb70950005725a44de2df73965"
   license :cannot_represent # OpenAI service and software terms
 
-  revision 8
+  revision 9
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
@@ -412,6 +412,8 @@ class CodexDesktop < Formula
     system "node", "--check", app/"desktop.cjs"
     system "node", "--check", app/"runtime-paths.cjs"
     system "node", "--check", app/"system-theme.cjs"
+    system "node", "--check", app/"window-chrome-main.cjs"
+    system "node", "--check", app/"window-chrome-preload.cjs"
     importer = (app/"index.html").read
     assert_match "Hybrora GPT", importer
     assert_match "独立第三方兼容工具", importer
