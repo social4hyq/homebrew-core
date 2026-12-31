@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 18
+  revision 19
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,8 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "193358e99c20868cd59846c401af26bc6d49d99a96723a29a0d0a94649230a99"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2c775a9436b404ef1c1a301092b0f620c6ab3260dc4cd45d2f9ebff86e63f2d5"
   end
 
   depends_on "bun" => :build
@@ -36,6 +36,9 @@ class ZcodeDesktop < Formula
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/web-shell/tray.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/zcode-desktop/app-package.json
@@ -92,6 +95,8 @@ class ZcodeDesktop < Formula
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
            tap_root/"Resources/_shared/waiting-page/waiting.html.in",
            res/"app/waiting.json", app/"waiting.html"
@@ -364,6 +369,8 @@ class ZcodeDesktop < Formula
     ].each { |entry| assert_match entry, listing }
     assert_match "onQuitRequest", shell_output("unzip -p #{hap} resources/resfile/resources/app/tray.cjs")
     assert_includes listing, "resources/resfile/resources/app/quit-confirmation.cjs"
+    assert_includes listing, "resources/resfile/resources/app/window-chrome-main.cjs"
+    assert_includes listing, "resources/resfile/resources/app/window-chrome-preload.cjs"
     waiting_source = shell_output("unzip -p #{hap} resources/resfile/resources/app/waiting.html")
     assert_match "ohos-app install zcode-desktop", waiting_source
     refute_match "{{", waiting_source

@@ -80,6 +80,7 @@ function loadMain({ activeSessions, dialogResponse }) {
         return { create: (opts) => { trayOptions = opts; }, attach() {}, showWindow() {} };
       }
       if (name === './quit-confirmation.cjs') return { createQuitConfirmation };
+      if (name === './window-chrome-main.cjs') return { registerWindowChrome() {} };
       if (name === 'node:http') {
         return {
           get(opts, cb) {
