@@ -299,6 +299,31 @@ export default class EntryAbility extends NativeAbility {
     check();
   }
 
+  private hideWindowDecor(stage: window.WindowStage): void {
+    try {
+      const w = stage.getMainWindowSync();
+      w.setWindowDecorVisible(false);
+      w.setWindowTitleButtonVisible(false, false, false);
+      w.setWindowTitleMoveEnabled(false);
+    } catch (error) {
+      const failure = error as BusinessError;
+      hilog.warn(0x0000, TAG, 'hideWindowDecor failed: %{public}s',
+        failure.message ? failure.message : JSON.stringify(error));
+    }
+  }
+
+  override async loadWindowStageContent(windowStage: window.WindowStage): Promise<void> {
+    this.hideWindowDecor(windowStage);
+    try {
+      await windowStage.loadContent('pages/RuneMain', LocalStorage.getShared());
+    } catch (error) {
+      const failure = error as BusinessError;
+      throw new Error('Unable to load RuneMain content: ' + (failure.message ? failure.message : String(error)));
+    }
+    this.hideWindowDecor(windowStage);
+    setTimeout(() => this.hideWindowDecor(windowStage), 800);
+  }
+
   private activateNative(allowRestart: boolean): boolean {
     if (!this.ensureNativeCreated(allowRestart)) {
       return false;
@@ -336,7 +361,14 @@ export default class EntryAbility extends NativeAbility {
 
   override onWindowStageCreate(windowStage: window.WindowStage): void {
     this.windowStage = windowStage;
+    this.hideWindowDecor(windowStage);
     if (this.activateNative(false)) {
+      this.hideWindowDecor(windowStage);
+      setTimeout(() => {
+        if (this.windowStage !== null) {
+          this.hideWindowDecor(this.windowStage);
+        }
+      }, 800);
       return;
     }
     try {

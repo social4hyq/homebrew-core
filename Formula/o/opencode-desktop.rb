@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.7.0.tar.gz"
   sha256 "80e40681572056ebcd9e2edd1b28723935b49781c58af0b6734e77730503e344"
   license "MIT"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -13,8 +13,8 @@ class OpencodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.7.0-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "1d067e3aa574f20e34fa8582754ea44b06db0b35d21d857599af5645c780b4f4"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/opencode-desktop-v2.7.0-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "23f6705c1709e2b5762b423442446529a132e770916786d734ec2b44d60afefe"
   end
 
   depends_on "cmake" => :build
@@ -91,6 +91,7 @@ class OpencodeDesktop < Formula
     Resources/opencode-desktop/ohos/hap/entry/oh-package.json5
     Resources/opencode-desktop/ohos/hap/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/opencode-desktop/ohos/hap/entry/src/main/ets/pages/Index.ets
+    Resources/opencode-desktop/ohos/hap/entry/src/main/ets/pages/RuneMain.ets
     Resources/opencode-desktop/ohos/hap/entry/src/main/ets/types/libopencode_desktop_ohos/Index.d.ts
     Resources/opencode-desktop/ohos/hap/entry/src/main/ets/types/libopencode_desktop_ohos/oh-package.json5
     Resources/opencode-desktop/ohos/hap/entry/src/main/module.json5
@@ -442,6 +443,9 @@ class OpencodeDesktop < Formula
     assert_includes bytecode, "openPermissionOnSetting"
     assert_includes bytecode, "selfPermissionStateChange"
     assert_includes bytecode, "windowStageEvent"
+    assert_includes bytecode, "pages/RuneMain"
+    assert_includes bytecode, "opencode-uc-menu-"
+    assert_includes bytecode, "requestUcMenuModel"
 
     package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
@@ -459,6 +463,10 @@ class OpencodeDesktop < Formula
     assert_match "Box::leak", ohos_patch
     cli_patch_name = "packages_desktop_apps_desktop_src_workspace_servers_sidecar_cli.rs.patch"
     cli_patch = (tap_root/"Patches/opencode-desktop/ohos"/cli_patch_name).read
+    uc_menu_patch_name = "packages_desktop_apps_desktop_src_uc_menu_bar.rs.patch"
+    uc_menu_patch = (tap_root/"Patches/opencode-desktop/ohos"/uc_menu_patch_name).read
+    assert_match "ohos_menu_pick", uc_menu_patch
+    assert_match "ohos_menu_json", uc_menu_patch
     assert_match 'target_env = "ohos"', cli_patch
     assert_match "OPENCODE_DESKTOP_BUNDLED_CLI", cli_patch
     assert_match "opencode.bin", cli_patch

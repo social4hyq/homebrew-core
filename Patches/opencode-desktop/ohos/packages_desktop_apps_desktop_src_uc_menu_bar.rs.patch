@@ -1,0 +1,195 @@
+OHOS: Bridge unified ArkUI menu bar to Desktop app menu model and handle.
+diff --git a/packages/desktop/apps/desktop/src/lib.rs b/packages/desktop/apps/desktop/src/lib.rs
+--- a/packages/desktop/apps/desktop/src/lib.rs
++++ b/packages/desktop/apps/desktop/src/lib.rs
+@@ -262,6 +262,21 @@
+ pub(crate) use shell::diag::tab_profile;
+ pub use shell::nav::route::Route;
+ pub use shell::panels;
++
++#[cfg(target_env = "ohos")]
++pub fn ohos_menubar_handle() -> Option<rune::AppHandle<App>> {
++    shell::menus::menubar::ohos_handle()
++}
++
++#[cfg(target_env = "ohos")]
++pub fn ohos_menu_json(s: &App) -> String {
++    shell::menus::app_menu::ohos_menu_json(s)
++}
++
++#[cfg(target_env = "ohos")]
++pub fn ohos_menu_pick(s: &mut App, id: &str, tx: &mut rune::Tx) {
++    shell::menus::app_menu::ohos_run_pick(s, id, tx);
++}
+ pub use surfaces::automations;
+ pub use surfaces::code_view;
+ #[cfg(not(target_arch = "wasm32"))]
+diff --git a/packages/desktop/apps/desktop/src/shell/menus/app_menu.rs b/packages/desktop/apps/desktop/src/shell/menus/app_menu.rs
+--- a/packages/desktop/apps/desktop/src/shell/menus/app_menu.rs
++++ b/packages/desktop/apps/desktop/src/shell/menus/app_menu.rs
+@@ -518,3 +518,118 @@
+     };
+     KeyEvent { key, mods }
+ }
++
++#[cfg(target_env = "ohos")]
++fn ohos_json_str(s: &str) -> String {
++    let mut out = String::with_capacity(s.len() + 2);
++    out.push('"');
++    for ch in s.chars() {
++        match ch {
++            '"' => out.push_str("\\\""),
++            '\\' => out.push_str("\\\\"),
++            '\n' => out.push_str("\\n"),
++            '\r' => out.push_str("\\r"),
++            '\t' => out.push_str("\\t"),
++            c if (c as u32) < 0x20 => {
++                let code = c as u32;
++                out.push_str(&format!("\\u{code:04x}"));
++            }
++            c => out.push(c),
++        }
++    }
++    out.push('"');
++    out
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_json_item(id: &str, label: &str, shortcut: &str, enabled: bool, win: &str) -> String {
++    format!(
++        "{{\"id\":{},\"type\":\"item\",\"label\":{},\"shortcut\":{},\"enabled\":{},\"win\":{}}}",
++        ohos_json_str(id),
++        ohos_json_str(label),
++        ohos_json_str(shortcut),
++        if enabled { "true" } else { "false" },
++        ohos_json_str(win)
++    )
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_win_action(act: Act) -> &'static str {
++    match act {
++        Act::Minimize => "minimize",
++        Act::Maximize => "maximize",
++        Act::CloseWindow => "close",
++        Act::CloseAll => "close",
++        Act::FullScreen => "fullscreen",
++        Act::Quit => "quit",
++        _ => "",
++    }
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn ohos_menu_json(s: &App) -> String {
++    let plugin_items = crate::plugin_host::menubar_items_in(Some(s));
++    let mut out = String::from("[");
++    for (m, (name, title, rows)) in MENUS.iter().enumerate() {
++        if m > 0 {
++            out.push(',');
++        }
++        let mut parts: Vec<String> = Vec::new();
++        for (r, row) in rows.iter().enumerate() {
++            match row {
++                Some((row_title, act, keys)) => {
++                    let label_txt = opencode_i18n::I18N.text(*row_title).to_string();
++                    parts.push(ohos_json_item(&id(m, r), &label_txt, &label(*keys), enabled(s, *act), ohos_win_action(*act)));
++                }
++                None => parts.push("SEP".to_owned()),
++            }
++        }
++        for e in plugin_items.iter().filter(|e| e.menu.eq_ignore_ascii_case(name)) {
++            parts.push(ohos_json_item(&format!("{PLUGIN}{}", e.key), &e.title, "", e.enabled, ""));
++        }
++        while parts.first().is_some_and(|p| p == "SEP") {
++            parts.remove(0);
++        }
++        while parts.last().is_some_and(|p| p == "SEP") {
++            parts.pop();
++        }
++        let mut dedup: Vec<String> = Vec::new();
++        for p in parts {
++            if p == "SEP" && dedup.last().is_some_and(|q| q == "SEP") {
++                continue;
++            }
++            dedup.push(p);
++        }
++        let mut items_json = String::new();
++        for (i, p) in dedup.iter().enumerate() {
++            if i > 0 {
++                items_json.push(',');
++            }
++            if p == "SEP" {
++                items_json.push_str("{\"id\":\"sep\",\"type\":\"separator\",\"label\":\"\",\"shortcut\":\"\",\"enabled\":false,\"win\":\"\"}");
++            } else {
++                items_json.push_str(p);
++            }
++        }
++        out.push_str(&format!(
++            "{{\"key\":{},\"label\":{},\"items\":[{items_json}]}}",
++            ohos_json_str(&format!("m{m}")),
++            ohos_json_str(&opencode_i18n::I18N.text(*title).to_string())
++        ));
++    }
++    out.push(']');
++    out
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn ohos_run_pick(s: &mut App, item_id: &str, tx: &mut Tx) {
++    if let Some(key) = item_id.strip_prefix(PLUGIN) {
++        crate::plugin_host::run_menubar(s, key, tx);
++        return;
++    }
++    if let Some(act) = find(item_id) {
++        if enabled(s, act) {
++            run(s, act, tx);
++        }
++    }
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/menus/menubar.rs b/packages/desktop/apps/desktop/src/shell/menus/menubar.rs
+--- a/packages/desktop/apps/desktop/src/shell/menus/menubar.rs
++++ b/packages/desktop/apps/desktop/src/shell/menus/menubar.rs
+@@ -8,7 +8,7 @@
+ //! too. A language switch rebuilds it the same way, retitling these items and, through Rune's
+ //! labels (`language::label`), its menus and standard Edit items.
+ 
+-use std::sync::Mutex;
++use std::sync::{Mutex, OnceLock};
+ 
+ use opencode_i18n::t;
+ use rune::{AppHandle, MenuError, MenuItem, Tx};
+@@ -353,6 +353,10 @@
+ /// where the platform discards it while preserving macOS, Windows, Linux `dbus` global menus, and
+ /// `--inspect-socket` / `--native --script` dispatch by ID.
+ pub fn install(app: rune::App<App>) -> rune::App<App> {
++    #[cfg(target_env = "ohos")]
++    {
++        let _ = OHOS_HANDLE.set(app.handle());
++    }
+     if !needs_native_menu() {
+         return app;
+     }
+@@ -409,3 +413,11 @@
+ pub fn refresh() {
+     refresh_in(None);
+ }
++
++#[cfg(target_env = "ohos")]
++static OHOS_HANDLE: OnceLock<AppHandle<App>> = OnceLock::new();
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn ohos_handle() -> Option<AppHandle<App>> {
++    OHOS_HANDLE.get().cloned()
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/view/titlebar.rs b/packages/desktop/apps/desktop/src/shell/view/titlebar.rs
+--- a/packages/desktop/apps/desktop/src/shell/view/titlebar.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/titlebar.rs
+@@ -97,7 +97,7 @@
+         // (`titlebar.tsx:192`), as the traffic lights stay on the left.
+         .direction(ui_direction());
+     // Desktop's app menu is Windows' and Linux's (`windows-menu.tsx`); a browser has none.
+-    #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
++    #[cfg(not(any(target_os = "macos", target_env = "ohos", target_arch = "wasm32")))]
+     let bar = bar.leading(crate::app_menu::button(s, p).motion(GLIDE));
+     // A narrow window's row holds one trigger for the tabs' drawer, `px-2` (`titlebar.tsx:755`),
+     // and the titlebar items' row 6 after it (`gap-1.5`).
