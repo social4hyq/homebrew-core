@@ -6,15 +6,15 @@ class ClaudeCodeDesktop < Formula
   sha256 "6c78539db1566d2282727a2847f2619bd8dda26dc85a33342d65765a0cc9eb84"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
 
-  revision 3
+  revision 4
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/claude-desktop/claude-desktop_(\d+(?:\.\d+)+)_arm64\.deb$}i)
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.10192.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ee4492c56d469337e0c6e0e57921a7bd78c0d6cb5c963bc1f8d536da8e4ad901"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.10192.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5c504c61566f13758f8fa8e809f8f483dd443b78eb62d787f7a9de9dd65dce3c"
   end
 
   depends_on "gnu-tar" => :build
@@ -354,7 +354,7 @@ class ClaudeCodeDesktop < Formula
            encrypted_hap, embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "claude-code-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v3/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v4/embed-unified-chrome.py").to_s,
            (libexec/"claude-code-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "claude-code-desktop"
 
@@ -445,7 +445,7 @@ class ClaudeCodeDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v3"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v4"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
