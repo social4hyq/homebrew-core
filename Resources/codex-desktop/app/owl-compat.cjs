@@ -33,8 +33,11 @@ try {
 // Window chrome: hide the default Electron menu bar / OHOS ArkTS titlebar and
 // expose the real upstream Menu.getApplicationMenu() tree through the shared
 // window-chrome preload (hamburger menu + compact Windows/Linux controls).
-registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Codex' });
+registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Codex', mode: 'overlay' });
 const wcPreloadPath = require('node:path').join(__dirname, 'window-chrome-preload.cjs');
+const INLINE_CHROME_CSS =
+  'html body #ohos-wc-bar { height: 40px !important; padding: 0 8px !important; justify-content: flex-end !important; }\n' +
+  'html body #ohos-wc-bar .ohos-wc-left { display: none !important; }\n';
 const attachedChromeSessions = new WeakSet();
 const attachWindowChrome = (win) => {
   try {
@@ -45,6 +48,11 @@ const attachWindowChrome = (win) => {
       attachedChromeSessions.add(ses);
       const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
       if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
+    }
+    if (win.webContents && typeof win.webContents.on === 'function' && typeof win.webContents.insertCSS === 'function') {
+      win.webContents.on('dom-ready', () => {
+        try { win.webContents.insertCSS(INLINE_CHROME_CSS).catch(() => {}); } catch {}
+      });
     }
   } catch (error) {
     console.error('OWL_COMPAT window chrome failed: ' + (error && error.message));
