@@ -108,9 +108,10 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
 } else {
   app.whenReady().then(() => {
     const window = new BrowserWindow({
-      width: 680, height: 560, title: 'Hybrora CC',
+      width: 680, height: 560, title: 'Hybrora CC', autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, 'import-preload.cjs'), sandbox: true, contextIsolation: true },
     });
+    window.setMenuBarVisibility(false);
     let importing = false;
     function handle(channel, action) {
       ipcMain.handle(channel, async (event) => {
