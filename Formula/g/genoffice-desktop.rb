@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 15
+  revision 16
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r19"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7ddb194ab96e6a4607b7c9de3677e8f10b7430f61fcdace4f50eb6694777b588"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r20"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "261ff02adf97963d86dc31b2b84ab8a7d7eb35dd528740db41f81c09dee03a03"
   end
 
   depends_on "gnu-tar" => :build
@@ -284,9 +284,6 @@ class GenofficeDesktop < Formula
     # were previously baked into the private image.
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
-
-    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
 
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
