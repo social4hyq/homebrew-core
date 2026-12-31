@@ -19,6 +19,17 @@ interface UcTopMenuData {
   items: UcMenuItemData[];
 }
 
+interface UcThemeData {
+  dark: boolean;
+  bg: string;
+  menuBg: string;
+  fg: string;
+  muted: string;
+  border: string;
+  hover: string;
+  active: string;
+}
+
 @Entry
 @Component
 struct RuneMain {
@@ -28,6 +39,13 @@ struct RuneMain {
   @State private hoveredKey: string = '';
   @State private hoveredBtn: string = '';
   @State private maximized: boolean = false;
+  @State private themeBg: string = '#17191D';
+  @State private themeMenuBg: string = '#1F242B';
+  @State private themeFg: string = '#F1F5F9';
+  @State private themeMuted: string = '#94A3B8';
+  @State private themeBorder: string = '#2E3540';
+  @State private themeHover: string = '#252B33';
+  @State private themeActive: string = '#2E3540';
 
   private titleAreas: Map<string, Area> = new Map();
   private dropdownNodes: Map<string, FrameNode> = new Map();
@@ -37,11 +55,19 @@ struct RuneMain {
   private dismissedAt: number = 0;
   private menuPollTimer: number = -1;
   private refreshTimer: number = -1;
+  private themeTimer: number = -1;
+  private themePollTimer: number = -1;
   private winRef: window.Window | null = null;
 
   aboutToAppear(): void {
     this.syncWindowStatus();
     this.refreshMenus();
+    this.refreshTheme();
+    if (this.themeTimer < 0) {
+      this.themeTimer = setInterval(() => {
+        this.refreshTheme();
+      }, 1000);
+    }
   }
 
   aboutToDisappear(): void {
@@ -52,6 +78,14 @@ struct RuneMain {
     if (this.refreshTimer >= 0) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = -1;
+    }
+    if (this.themeTimer >= 0) {
+      clearInterval(this.themeTimer);
+      this.themeTimer = -1;
+    }
+    if (this.themePollTimer >= 0) {
+      clearTimeout(this.themePollTimer);
+      this.themePollTimer = -1;
     }
     this.releaseAllDropdownMice();
     this.titleAreas.clear();
@@ -147,6 +181,61 @@ struct RuneMain {
       this.refreshTimer = -1;
       this.refreshMenus();
     }, delayMs);
+  }
+
+  private refreshTheme(): void {
+    try {
+      if (!nativeModule.requestUcTheme()) {
+        return;
+      }
+    } catch (_) {
+      return;
+    }
+    let attempts = 0;
+    const poll = (): void => {
+      attempts += 1;
+      let json = '';
+      try {
+        json = nativeModule.takeUcTheme();
+      } catch (_) {
+        json = '';
+      }
+      if (json.length > 0) {
+        this.applyThemeJson(json);
+        return;
+      }
+      if (attempts < 12) {
+        this.themePollTimer = setTimeout(poll, 25);
+      }
+    };
+    this.themePollTimer = setTimeout(poll, 25);
+  }
+
+  private applyThemeJson(json: string): void {
+    try {
+      const t = JSON.parse(json) as UcThemeData;
+      if (typeof t.bg === 'string' && t.bg.length > 0 && this.themeBg !== t.bg) {
+        this.themeBg = t.bg;
+      }
+      if (typeof t.menuBg === 'string' && t.menuBg.length > 0 && this.themeMenuBg !== t.menuBg) {
+        this.themeMenuBg = t.menuBg;
+      }
+      if (typeof t.fg === 'string' && t.fg.length > 0 && this.themeFg !== t.fg) {
+        this.themeFg = t.fg;
+      }
+      if (typeof t.muted === 'string' && t.muted.length > 0 && this.themeMuted !== t.muted) {
+        this.themeMuted = t.muted;
+      }
+      if (typeof t.border === 'string' && t.border.length > 0 && this.themeBorder !== t.border) {
+        this.themeBorder = t.border;
+      }
+      if (typeof t.hover === 'string' && t.hover.length > 0 && this.themeHover !== t.hover) {
+        this.themeHover = t.hover;
+      }
+      if (typeof t.active === 'string' && t.active.length > 0 && this.themeActive !== t.active) {
+        this.themeActive = t.active;
+      }
+    } catch (_) {}
   }
 
   private getMenuItems(menuId: string): UcMenuItemData[] {
@@ -340,13 +429,13 @@ struct RuneMain {
   @Builder
   BtnContent(btnKey: string) {
     if (btnKey === 'min') {
-      Row().width(10).height(1.6).backgroundColor($r('app.color.text_primary')).borderRadius(1)
+      Row().width(10).height(1.6).backgroundColor(this.themeFg).borderRadius(1)
     } else if (btnKey === 'max') {
-      Column().width(10).height(10).border({ width: 1.5, color: $r('app.color.text_primary'), radius: 1.2 })
+      Column().width(10).height(10).border({ width: 1.5, color: this.themeFg, radius: 1.2 })
     } else if (btnKey === 'restore') {
       Stack() {
-        Column().width(9).height(9).border({ width: 1.4, color: $r('app.color.text_primary'), radius: 1 }).offset({ x: -1.5, y: 1.5 })
-        Column().width(9).height(9).border({ width: 1.4, color: $r('app.color.text_primary'), radius: 1 }).offset({ x: 1.5, y: -1.5 })
+        Column().width(9).height(9).border({ width: 1.4, color: this.themeFg, radius: 1 }).offset({ x: -1.5, y: 1.5 })
+        Column().width(9).height(9).border({ width: 1.4, color: this.themeFg, radius: 1 }).offset({ x: 1.5, y: -1.5 })
       }.width(16).height(16).alignContent(Alignment.Center)
     } else {
       Stack() {
@@ -360,24 +449,26 @@ struct RuneMain {
     if (this.hoveredBtn !== key) {
       return Color.Transparent;
     }
-    return key === 'close' ? '#E81123' : '#2E3540';
+    return key === 'close' ? '#E81123' : this.themeHover;
   }
 
   private closeIconColor(): ResourceColor {
-    return (this.hoveredBtn === 'close') ? '#FFFFFF' : $r('app.color.text_primary');
+    return (this.hoveredBtn === 'close') ? '#FFFFFF' : this.themeFg;
   }
 
   @Builder
   SubMenuItems(items: UcMenuItemData[]) {
     ForEach(items, (it: UcMenuItemData, rIdx: number) => {
       if (it.type === 'separator') {
-        Divider().margin({ left: 8, right: 8 }).color('#3A424E')
+        Divider().margin({ left: 8, right: 8 }).color(this.themeBorder)
       } else {
         MenuItem({
           content: it.label,
           labelInfo: it.shortcut.length > 0 ? it.shortcut : undefined,
         })
           .enabled(it.enabled)
+          .contentFontColor(this.themeFg)
+          .labelFontColor(this.themeMuted)
           .focusable(false)
           .onClick(() => this.pickMenuItem(it))
       }
@@ -390,8 +481,8 @@ struct RuneMain {
       this.SubMenuItems(this.getMenuItems(menuId))
     }
     .id(this.dropdownNodeId(menuId))
-    .backgroundColor($r('app.color.surface'))
-    .fontColor($r('app.color.text_primary'))
+    .backgroundColor(this.themeMenuBg)
+    .fontColor(this.themeFg)
     .fontSize(13)
     .focusable(true)
   }
@@ -405,10 +496,10 @@ struct RuneMain {
               .height(28)
               .padding({ left: 10, right: 10 })
               .fontSize(13)
-              .fontColor($r('app.color.text_primary'))
+              .fontColor(this.themeFg)
               .borderRadius(5)
               .backgroundColor(this.activeShown && this.activeId === item.key
-                ? '#2E3540' : (this.hoveredKey === item.key ? '#252B33' : Color.Transparent))
+                ? this.themeActive : (this.hoveredKey === item.key ? this.themeHover : Color.Transparent))
               .margin({ left: index === 0 ? 4 : 0 })
               .focusable(false)
               .onAreaChange((_old: Area, area: Area) => {
@@ -487,12 +578,12 @@ struct RuneMain {
       .width('100%')
       .height(34)
       .alignItems(VerticalAlign.Center)
-      .backgroundColor($r('app.color.window_base'))
+      .backgroundColor(this.themeBg)
 
       Row()
         .width('100%')
         .height(1)
-        .backgroundColor($r('app.color.border_default'))
+        .backgroundColor(this.themeBorder)
 
       Row() {
         Column() {
@@ -507,7 +598,7 @@ struct RuneMain {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor($r('app.color.window_base'))
+    .backgroundColor(this.themeBg)
     .focusable(false)
   }
 }

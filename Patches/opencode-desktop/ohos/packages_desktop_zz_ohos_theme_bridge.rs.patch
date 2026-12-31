@@ -1,0 +1,46 @@
+--- a/packages/desktop/apps/desktop/src/lib.rs
++++ b/packages/desktop/apps/desktop/src/lib.rs
+@@ -815,3 +815,8 @@
+ #[cfg(target_arch = "wasm32")]
+ #[path = "shell/web_api.rs"]
+ pub mod web_api;
++
++#[cfg(target_env = "ohos")]
++pub fn ohos_theme_json(s: &App) -> String {
++    shell::menus::app_menu::ohos_theme_json(s)
++}
+--- a/packages/desktop/apps/desktop/src/shell/menus/app_menu.rs
++++ b/packages/desktop/apps/desktop/src/shell/menus/app_menu.rs
+@@ -633,3 +633,32 @@
+         }
+     }
+ }
++
++#[cfg(target_env = "ohos")]
++fn ohos_solid_hex(c: rune::Color, base: rune::Color) -> String {
++    let cp = c.premul_srgb(1.0);
++    let bp = base.premul_srgb(1.0);
++    let a = cp[3].clamp(0.0, 1.0);
++    let ch = |i: usize| ((cp[i] + bp[i] * (1.0 - a)).clamp(0.0, 1.0) * 255.0).round() as u8;
++    format!("#{:02x}{:02x}{:02x}", ch(0), ch(1), ch(2))
++}
++
++#[cfg(target_env = "ohos")]
++pub(crate) fn ohos_theme_json(s: &App) -> String {
++    let system_dark = rune::runtime::system_settings::RUNTIME_SYSTEM_DARK
++        .load(std::sync::atomic::Ordering::Relaxed);
++    let dark = s.settings.is_dark(None, system_dark);
++    let p = crate::palette::pal(dark);
++    let bar_bg = ohos_solid_hex(p.bg_deep, p.bg_base);
++    let menu_bg = ohos_solid_hex(p.layer2, p.bg_base);
++    let fg = ohos_solid_hex(p.text, p.bg_base);
++    let muted = ohos_solid_hex(p.muted, p.bg_base);
++    let border = ohos_solid_hex(p.border_muted, p.bg_base);
++    let hover = ohos_solid_hex(p.hover, p.bg_deep);
++    let active = ohos_solid_hex(p.hover, p.layer2);
++    format!(
++        "{{\"dark\":{},\"bg\":\"{}\",\"menuBg\":\"{}\",\"fg\":\"{}\",\"muted\":\"{}\",\"border\":\"{}\",\"hover\":\"{}\",\"active\":\"{}\"}}",
++        if dark { "true" } else { "false" },
++        bar_bg, menu_bg, fg, muted, border, hover, active
++    )
++}

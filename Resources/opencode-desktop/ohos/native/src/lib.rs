@@ -299,3 +299,31 @@ pub fn run_uc_menu_item(item_id: String) -> bool {
     handle.wake();
     true
 }
+
+static UC_THEME_JSON: std::sync::LazyLock<std::sync::Arc<std::sync::Mutex<Option<String>>>> =
+    std::sync::LazyLock::new(|| std::sync::Arc::new(std::sync::Mutex::new(None)));
+
+#[napi_derive_ohos::napi]
+pub fn request_uc_theme() -> bool {
+    let Some(handle) = opencode_desktop::ohos_menubar_handle() else {
+        return false;
+    };
+    let slot = std::sync::Arc::clone(&UC_THEME_JSON);
+    handle.update(move |s, _tx| {
+        let json = opencode_desktop::ohos_theme_json(s);
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(json);
+        }
+    });
+    handle.wake();
+    true
+}
+
+#[napi_derive_ohos::napi]
+pub fn take_uc_theme() -> String {
+    UC_THEME_JSON
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+        .unwrap_or_default()
+}

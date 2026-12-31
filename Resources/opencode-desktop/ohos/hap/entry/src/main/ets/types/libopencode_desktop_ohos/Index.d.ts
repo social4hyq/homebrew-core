@@ -13,3 +13,5 @@ export declare function disposeAllRenders(): void
 export declare function requestUcMenuModel(): boolean
 export declare function takeUcMenuModel(): string
 export declare function runUcMenuItem(id: string): boolean
+export declare function requestUcTheme(): boolean
+export declare function takeUcTheme(): string
