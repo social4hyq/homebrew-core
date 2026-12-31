@@ -1,0 +1,10 @@
+OHOS: override winit-ohos and openharmony-ability with vendored patched crates
+
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -454,3 +454,5 @@
+ wgpu-naga-bridge = { git = "https://github.com/storytold/wgpu", rev = "d8d7971acc8cf7b42f2f45c0bbea5b089b00274e" }
+ naga = { git = "https://github.com/storytold/wgpu", rev = "d8d7971acc8cf7b42f2f45c0bbea5b089b00274e" }
+ naga-types = { git = "https://github.com/storytold/wgpu", rev = "d8d7971acc8cf7b42f2f45c0bbea5b089b00274e" }
++winit-ohos = { path = "vendor/winit-ohos" }
++openharmony-ability = { path = "vendor/openharmony-ability" }

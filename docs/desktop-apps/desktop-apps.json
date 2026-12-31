@@ -299,6 +299,23 @@
       "icon_terms_url": "https://github.com/ghostty-org/ghostty/blob/main/LICENSE"
     },
     {
+      "formula": "photocraft-desktop",
+      "title": "PhotoCraft",
+      "category": "oss",
+      "description": "基于 PhotoCraft 开源项目构建的 HarmonyOS PC 社区移植版，提供原生图层图像编辑界面（启用 HEIF 解码与 Craft 多语言翻译），采用 Linux/Windows 样式窗口内菜单栏并开放 Language 子菜单。",
+      "homepage": "https://github.com/storytold/photocraft",
+      "homepage_label": "项目仓库",
+      "features": [
+        "基于上游 PhotoCraft v0.25.0 开源项目的社区构建",
+        "启用 HEIF 解码与 Craft 多语言翻译（CRAFT_I18N_REQUIRED=1）",
+        "采用 Linux/Windows 样式窗口内菜单栏并开放 Language 子菜单"
+      ],
+      "license": "MIT OR Apache-2.0（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/storytold/photocraft/blob/v0.25.0/assets/app-icon/hicolor/256x256/apps/ai.storyteller.photocraft.png",
+      "icon_terms": "上游应用图标（MIT OR Apache-2.0，未修改）",
+      "icon_terms_url": "https://github.com/storytold/photocraft/blob/v0.25.0/LICENSE-MIT"
+    },
+    {
       "formula": "harbor-desktop",
       "title": "Harbor",
       "category": "self",

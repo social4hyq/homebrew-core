@@ -1,0 +1,41 @@
+[package]
+name = "photocraft_ohos"
+version = "0.25.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "photocraft_ohos"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[features]
+default = ["heif"]
+heif = ["photocraft-codecs/heif"]
+
+[dependencies]
+craft = { workspace = true, features = ["agent", "ui", "ui-app", "menu", "automation-agents", "control-agents", "platform-trash", "platform-clipboard-system"] }
+eframe = { workspace = true, features = ["wgpu", "accesskit", "clipboard"] }
+egui = { workspace = true }
+log = { workspace = true }
+napi-derive-ohos = "1.2"
+napi-ohos = "1.2"
+ohos-arkui-binding = "=0.6.7"
+ohos-hilog-binding = { version = "0.2.6", features = ["log"] }
+ohos-xcomponent-binding = "=0.6.3"
+openharmony-ability = { version = "=1.0.0-beta.6", features = ["keyboard", "mouse", "drag", "stylus", "api-26"] }
+openharmony-ability-derive = "=1.0.0-beta.5"
+photocraft-codecs = { workspace = true }
+photocraft-doc = { workspace = true }
+photocraft-engine = { workspace = true }
+photocraft-format = { workspace = true }
+photocraft-io = { workspace = true }
+photocraft-ui-egui = { workspace = true }
+pollster = "1"
+raw-window-handle = "0.6"
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "vulkan", "gles"] }
+winit-core = "=0.31.0-beta.5"
+winit-ohos = "=0.31.0-beta.5"
+
+[build-dependencies]
+napi-build-ohos = "1.2"

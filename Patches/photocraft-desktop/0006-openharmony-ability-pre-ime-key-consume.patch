@@ -1,0 +1,208 @@
+--- a/src/input/ime.rs
++++ b/src/input/ime.rs
+@@ -1,7 +1,12 @@
+-use std::sync::{Arc, RwLock};
++use std::sync::{
++    atomic::{AtomicBool, Ordering},
++    Arc, RwLock,
++};
+ 
+ use napi_ohos::{Error, Result};
+ use ohos_ime_binding::{AttachOptions, IME};
++#[cfg(feature = "keyboard")]
++use ohos_xcomponent_binding::KeyCode;
+ 
+ use crate::{waker::InputWake, Event, OpenHarmonyApp};
+ 
+@@ -23,6 +28,7 @@
+     queue: Arc<InputQueue<InputEvent>>,
+     waker: Arc<RwLock<Option<Arc<InputWake>>>>,
+     owner: InputOwner,
++    composing: Arc<AtomicBool>,
+ }
+ 
+ impl InputCallback {
+@@ -43,7 +49,25 @@
+         }
+     }
+ 
++    #[cfg(feature = "keyboard")]
++    pub(crate) fn should_consume_key(&self, data: &crate::KeyboardEventData) -> bool {
++        should_consume_pre_ime_key(
++            data.code,
++            data.pressed_keys.as_deref(),
++            self.composing.load(Ordering::Relaxed),
++        )
++    }
++
+     fn ime(&self, event: ImeEvent) {
++        match &event {
++            ImeEvent::PreviewTextEvent { text, .. } => {
++                self.composing.store(!text.is_empty(), Ordering::Relaxed);
++            }
++            ImeEvent::TextInputEvent(_) | ImeEvent::FinishPreviewEvent => {
++                self.composing.store(false, Ordering::Relaxed);
++            }
++            _ => {}
++        }
+         #[cfg(feature = "keyboard")]
+         if !matches!(event, ImeEvent::ImeStatusEvent(_)) {
+             if let Err(error) = self.queue.ime_edit(&self.owner) {
+@@ -162,6 +186,7 @@
+                     .input_queue
+                     .activate(owner)
+                     .map_err(Error::from_reason)?,
++                composing: Arc::new(AtomicBool::new(false)),
+             },
+             ready: true,
+         };
+@@ -290,3 +315,92 @@
+         }
+     }
+ }
++
++#[cfg(feature = "keyboard")]
++fn has_direct_modifier(pressed: &[KeyCode]) -> bool {
++    pressed.iter().any(|key| {
++        matches!(
++            key,
++            KeyCode::CtrlLeft
++                | KeyCode::CtrlRight
++                | KeyCode::AltLeft
++                | KeyCode::AltRight
++                | KeyCode::MetaLeft
++                | KeyCode::MetaRight
++        )
++    })
++}
++
++#[cfg(feature = "keyboard")]
++fn should_consume_pre_ime_key(
++    code: KeyCode,
++    pressed_keys: Option<&[KeyCode]>,
++    composing: bool,
++) -> bool {
++    // Leave Shift to the IME so the Chinese/English Shift toggle keeps working;
++    // Shift state is synchronized from pressed_keys on the next key event.
++    if matches!(code, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
++        return false;
++    }
++    if matches!(
++        code,
++        KeyCode::CtrlLeft
++            | KeyCode::CtrlRight
++            | KeyCode::AltLeft
++            | KeyCode::AltRight
++            | KeyCode::MetaLeft
++            | KeyCode::MetaRight
++    ) || pressed_keys.is_some_and(has_direct_modifier)
++    {
++        return true;
++    }
++    if composing {
++        // Candidate navigation, Backspace edit, and Enter/Space confirm belong to the IME.
++        return false;
++    }
++    // Idle IME: control/navigation keys must reach the app directly without IMF dispatch.
++    // Printable keys and Space still go to the IME so both Chinese and English text input work.
++    matches!(
++        code,
++        KeyCode::Enter
++            | KeyCode::NumpadEnter
++            | KeyCode::Tab
++            | KeyCode::Escape
++            | KeyCode::Del
++            | KeyCode::ForwardDel
++            | KeyCode::DpadUp
++            | KeyCode::DpadDown
++            | KeyCode::DpadLeft
++            | KeyCode::DpadRight
++    )
++}
++
++#[cfg(all(test, feature = "keyboard"))]
++mod pre_ime_key_tests {
++    use super::*;
++
++    #[test]
++    fn enter_and_navigation_depend_on_composing_state() {
++        assert!(should_consume_pre_ime_key(KeyCode::Enter, None, false));
++        assert!(!should_consume_pre_ime_key(KeyCode::Enter, None, true));
++        assert!(should_consume_pre_ime_key(KeyCode::DpadDown, None, false));
++        assert!(!should_consume_pre_ime_key(KeyCode::DpadDown, None, true));
++        assert!(should_consume_pre_ime_key(KeyCode::Del, None, false));
++        assert!(!should_consume_pre_ime_key(KeyCode::Del, None, true));
++    }
++
++    #[test]
++    fn text_keys_reach_ime_while_modifier_chords_bypass_it() {
++        assert!(!should_consume_pre_ime_key(KeyCode::A, None, false));
++        assert!(!should_consume_pre_ime_key(KeyCode::A, None, true));
++        assert!(!should_consume_pre_ime_key(KeyCode::Space, None, false));
++        assert!(!should_consume_pre_ime_key(KeyCode::ShiftLeft, None, false));
++        assert!(!should_consume_pre_ime_key(KeyCode::ShiftLeft, None, true));
++        assert!(should_consume_pre_ime_key(
++            KeyCode::A,
++            Some(&[KeyCode::CtrlLeft, KeyCode::A]),
++            true
++        ));
++        assert!(should_consume_pre_ime_key(KeyCode::CtrlLeft, None, true));
++    }
++}
+--- a/src/render/xcomponent.rs
++++ b/src/render/xcomponent.rs
+@@ -533,29 +533,41 @@
+     match app.keyboard_input_delivery() {
+         #[cfg(feature = "keyboard")]
+         KeyboardInputDelivery::ArkUi => {
++            // Deliver control/navigation keys directly before IME only when the IME is
++            // not composing text; other keys go to the IME and any unconsumed ones arrive post-IME.
++            log::info!("OHOS pre-IME key delivery: hardware keys consumed before IME");
+             let pre_ime_app = app.clone();
+             let pre_ime_owner = render_owner.clone();
+-            let pending_response = Rc::new(RefCell::new(None));
+-            let pre_ime_response = pending_response.clone();
+             xcomponent_native.on_key_pre_ime(move |event| {
+                 if let Some(data) = KeyboardEventData::from_node_callback(event) {
+                     if let Some(callback) = pre_ime_app.input_callback(&pre_ime_owner) {
+-                        *pre_ime_response.borrow_mut() = Some(data.response.clone());
+-                        callback.key(data);
++                        if callback.should_consume_key(&data) {
++                            callback.send_on_ui_thread(
++                                &pre_ime_app,
++                                InputEvent::ArkUi(ArkUiInputEvent::Key(data)),
++                            );
++                            if let Some(input) = event.key_event() {
++                                input.set_consumed(true);
++                                input.stop_propagation(true);
++                            }
++                            return Some(true);
++                        }
+                     }
+                 }
+                 None
+             });
++            // Keys not consumed pre-IME may still be rejected by the IME (e.g. English-mode
++            // letters). Forward those post-IME native keys to winit when IME did not consume them.
++            let post_ime_app = app.clone();
++            let post_ime_owner = render_owner.clone();
+             xcomponent_native.on_key_event(move |event| {
+-                if let Some(input) = event.key_event() {
+-                    if let Some(callback) = on_key_event_app.input_callback(&on_key_event_owner) {
+-                        callback.after_ime();
+-                        on_key_event_app.drain_input();
+-                        if pending_response
+-                            .borrow_mut()
+-                            .take()
+-                            .is_some_and(|response| response.is_consumed())
+-                        {
++                if let Some(data) = KeyboardEventData::from_node_callback(event) {
++                    if let Some(callback) = post_ime_app.input_callback(&post_ime_owner) {
++                        callback.send_on_ui_thread(
++                            &post_ime_app,
++                            InputEvent::ArkUi(ArkUiInputEvent::Key(data)),
++                        );
++                        if let Some(input) = event.key_event() {
+                             input.set_consumed(true);
+                             input.stop_propagation(true);
+                         }

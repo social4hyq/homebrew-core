@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "ai.storyteller.photocraft",
+    "vendor": "storytold",
+    "versionCode": 25000,
+    "versionName": "0.25.0",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

@@ -1,0 +1,25 @@
+OHOS: expose the Language submenu in the in-window menu bar (matching macOS features with Linux/Windows menu layout)
+
+--- a/crates/ui-egui/src/menus/items.rs
++++ b/crates/ui-egui/src/menus/items.rs
+@@ -1,7 +1,7 @@
+ use craft::i18n::Words;
+ use craft::keymap::{Chord, CommandRef, Mods};
+ use craft::menu::{
+-    Alternate, Customization, ItemKind, ItemRole, LanguageChoice, LanguageLabels, LanguageMenu, LayoutOptions, MenuBar, MenuRole, Node, Platforms, Row, Target,
++    Alternate, Customization, ItemKind, ItemRole, LanguageChoice, LanguageLabels, LanguageMenu, LayoutOptions, MenuBar, MenuRole, Node, Row, Target,
+     ThemeLabels, from_items, layout,
+ };
+ use std::collections::HashMap;
+@@ -964,10 +964,9 @@
+     let words = Words::from_i18n(i18n.clone(), i18n.from_code(lang.code()).unwrap_or_else(|| i18n.system_lang()));
+     let themes = |labels: &ThemeLabels| crate::prefs_ui::theme_submenu(app, labels);
+     put_in_window(&mut bar, with_english(themes(&words.set::<ThemeLabels>()), &themes(&Words::english().set::<ThemeLabels>())));
+-    // Production shows Language only in the macOS app menu.
+     let pref = &app.session.prefs().interface.language;
+     let choice = if pref == "auto" { LanguageChoice::Automatic } else { LanguageChoice::Code(pref.clone()) };
+-    let language = LanguageMenu::from_i18n(i18n, choice).submenu(&words.set::<LanguageLabels>()).platforms(Platforms::MAC);
++    let language = LanguageMenu::from_i18n(i18n, choice).submenu(&words.set::<LanguageLabels>());
+     put_in_window(&mut bar, language);
+     let label = |s: &'static str| crate::i18n::tr(lang, s).to_string();
+     let keys = |chord: &Chord| craft::ui::runtime::commands::holder(app.ctx(), chord);
