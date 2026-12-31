@@ -1,0 +1,21 @@
+--- a/crates/rune-runtime/src/runtime/system_settings.rs
++++ b/crates/rune-runtime/src/runtime/system_settings.rs
+@@ -362,6 +362,10 @@
+         true
+     }
+ }
++
++#[doc(hidden)]
++pub static RUNTIME_SYSTEM_DARK: std::sync::atomic::AtomicBool =
++    std::sync::atomic::AtomicBool::new(true);
+ 
+ impl RuntimeCore {
+     core_host_settings! { @call
+@@ -618,6 +622,7 @@
+     }
+ 
+     pub fn set_system_dark(&mut self, dark: bool) {
++        RUNTIME_SYSTEM_DARK.store(dark, std::sync::atomic::Ordering::Relaxed);
+         if dark != self.env.system_dark {
+             self.env.system_dark = dark;
+             self.commit.dirty = true;
