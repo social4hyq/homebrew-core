@@ -5,15 +5,15 @@ class MulticaDesktop < Formula
   sha256 "b13158b76ddd03b42c02d747391cb6c865ded29b01839dd8aaf69f15233b4939"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
-  revision 3
+  revision 4
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r4"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3f0c7688c802d9950fbce62b66fa7b160a0449150ab3da0da54dd91a6e38568d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r5"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "45d51dc458cb2f99a1faf0eed5b1b8eb892d40b61b2bccfbe206db3bf0a4690b"
   end
 
   depends_on "gnu-tar" => :build
@@ -246,7 +246,7 @@ class MulticaDesktop < Formula
            "--spec", embed_spec
     libexec.install embedded_hap
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v3/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v4/embed-unified-chrome.py").to_s,
            (libexec/"multica-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "multica-desktop"
 
@@ -323,7 +323,7 @@ class MulticaDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v3"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v4"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
