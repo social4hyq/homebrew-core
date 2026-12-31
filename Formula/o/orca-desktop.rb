@@ -9,7 +9,7 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 8
+  revision 9
 
   livecheck do
     url :stable
@@ -17,8 +17,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.326-r11"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d6e5be8a04709b4f57cf943fe5f2f6a9ce90ddc865bb984bbcde7d4ffbbc5058"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.326-r12"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "39cdf64400e5012b262cf6aec09dc02552431464fdc3c16e4356b394f4cdbe48"
   end
 
   depends_on "gnu-tar" => :build
@@ -256,7 +256,7 @@ class OrcaDesktop < Formula
            embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "orca-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v3/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v4/embed-unified-chrome.py").to_s,
            (libexec/"orca-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "orca-desktop"
 
@@ -342,7 +342,7 @@ class OrcaDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v3"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v4"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
