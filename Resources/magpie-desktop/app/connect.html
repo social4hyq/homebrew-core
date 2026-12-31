@@ -13,15 +13,23 @@
   </form>
 </section>
 <script>
-  const plain = location.hash.slice(1);
-  const hash = new URLSearchParams(plain);
-  const mode = hash.get('state') || plain;
-  if (mode === 'manual') {
-    document.getElementById('status').textContent = 'Connect to the host CLI';
-    document.getElementById('manual').hidden = false;
-  } else if (mode === 'failed' || mode === 'spawn-failed') {
-    document.getElementById('status').textContent = hash.get('message') ||
-      'Could not start Magpie. Check the CLI, or install with --variant basic and connect to an existing magpie web session.';
+  function render() {
+    const plain = location.hash.slice(1);
+    const hash = new URLSearchParams(plain);
+    const mode = hash.get('state') || plain;
+    const manual = document.getElementById('manual');
+    const status = document.getElementById('status');
+    manual.hidden = true;
+    status.textContent = 'Starting Magpie\u2026';
+    if (mode === 'manual') {
+      status.textContent = 'Connect to the host CLI';
+      manual.hidden = false;
+    } else if (mode === 'failed' || mode === 'spawn-failed') {
+      status.textContent = hash.get('message') ||
+        'Could not start Magpie. Check the CLI, or install with --variant basic and connect to an existing magpie web session.';
+    }
   }
+  window.addEventListener('hashchange', render);
+  render();
 </script>
 </html>

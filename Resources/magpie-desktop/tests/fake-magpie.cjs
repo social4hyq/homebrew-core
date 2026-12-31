@@ -30,7 +30,8 @@ if (args[0] === 'web') {
   const wanted = Number((args.find((arg) => arg.startsWith('--web=')) || '--web=127.0.0.1:0').split(':').pop());
   server.on('error', () => process.exit(1));
   server.listen(wanted, '127.0.0.1', () => {
-    process.stdout.write(`magpie web on http://127.0.0.1:${server.address().port}/?k=${key}\n`);
+    const suffix = process.env.FAKE_MAGPIE_PLAIN_URL ? '/' : `/?k=${key}`;
+    process.stdout.write(`\u25cf magpie web on http://127.0.0.1:${server.address().port}${suffix}\n`);
   });
 } else {
   process.stdout.write('fake-magpie ' + args.join(' ') + '\n');
