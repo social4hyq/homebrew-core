@@ -259,3 +259,43 @@ pub fn dispose_all_renders() {
         drop(root);
     }
 }
+
+static UC_MENU_JSON: std::sync::LazyLock<std::sync::Arc<std::sync::Mutex<Option<String>>>> =
+    std::sync::LazyLock::new(|| std::sync::Arc::new(std::sync::Mutex::new(None)));
+
+#[napi_derive_ohos::napi]
+pub fn request_uc_menu_model() -> bool {
+    let Some(handle) = opencode_desktop::ohos_menubar_handle() else {
+        return false;
+    };
+    let slot = std::sync::Arc::clone(&UC_MENU_JSON);
+    handle.update(move |s, _tx| {
+        let json = opencode_desktop::ohos_menu_json(s);
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(json);
+        }
+    });
+    handle.wake();
+    true
+}
+
+#[napi_derive_ohos::napi]
+pub fn take_uc_menu_model() -> String {
+    UC_MENU_JSON
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+        .unwrap_or_default()
+}
+
+#[napi_derive_ohos::napi]
+pub fn run_uc_menu_item(item_id: String) -> bool {
+    let Some(handle) = opencode_desktop::ohos_menubar_handle() else {
+        return false;
+    };
+    handle.update(move |s, tx| {
+        opencode_desktop::ohos_menu_pick(s, &item_id, tx);
+    });
+    handle.wake();
+    true
+}

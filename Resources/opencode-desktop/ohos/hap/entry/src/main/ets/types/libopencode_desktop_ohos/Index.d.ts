@@ -10,3 +10,6 @@ export declare function renderWindow(slot: NodeContent, renderOwner: string, win
 export declare function notifyNativeWindowClose(windowId: number): void
 export declare function disposeRender(renderOwner: string): void
 export declare function disposeAllRenders(): void
+export declare function requestUcMenuModel(): boolean
+export declare function takeUcMenuModel(): string
+export declare function runUcMenuItem(id: string): boolean
