@@ -9,7 +9,7 @@ class OrcaDesktop < Formula
   # MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 11
+  revision 12
 
   livecheck do
     url :stable
@@ -17,8 +17,8 @@ class OrcaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.326-r14"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "cc06c999ee226c9e27709ad7a91e3bdf39c9c37edb2844c56543c6cc272dca64"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/orca-desktop-v1.4.326-r15"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8f9af2fcd757ad27bbcffde375cda0f1c3c2c8d35a92b746790514281e8ce9ea"
   end
 
   depends_on "gnu-tar" => :build
@@ -216,9 +216,6 @@ class OrcaDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
-
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -255,10 +252,6 @@ class OrcaDesktop < Formula
            shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
            embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "orca-desktop-unsigned.hap"
-    system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
-           (libexec/"orca-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
-           "--formula", "orca-desktop"
 
     # ACL variant runs the bundled Orca runtime; the kernel ACLs keep WebAssembly
     # working and READ_PASTEBOARD makes paste work. Drop the manual full-disk permission
@@ -338,13 +331,9 @@ class OrcaDesktop < Formula
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/orca-desktop", descriptor["id"]
     hap = libexec/"orca-desktop-unsigned.hap"
-    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
-    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
-           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
+    app_pkg_json = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "main.cjs", app_pkg_json.fetch("main")
+    refute_includes app_pkg_json.fetch("main"), "unified-chrome"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.orca", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
@@ -398,7 +387,7 @@ class OrcaDesktop < Formula
     assert_match "resources/resfile/resources/app/cloud-auth-client.cjs", listing
     main_cjs = Utils.safe_popen_read("unzip", "-p", hap, "resources/resfile/resources/app/main.cjs")
     assert_match "titleBarStyle: 'hidden'", main_cjs
-    assert_match "unified-chrome-preload.cjs", main_cjs
+    assert_match "window-chrome.cjs", main_cjs
     assert_match "orca-shell:window-chrome", main_cjs
     assert_match "'--bind', '0.0.0.0'", main_cjs
     assert_match "cloudAuth.CLOUD_IPC_CHANNEL", main_cjs
