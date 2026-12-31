@@ -6,15 +6,15 @@ class T3CodeDesktop < Formula
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
 
-  revision 5
+  revision 6
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.18-r6"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3638f5679afde2d9e7e973dad1d0500173e201a2953becced5d891e8d4a4c977"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/t3-code-desktop-v0.1.18-r7"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "aa98230b5d8a5be42025964d135eade4899203e4873ce20d8740477ae67579b9"
   end
 
   depends_on "gnu-tar" => :build
@@ -218,7 +218,7 @@ class T3CodeDesktop < Formula
     end
     libexec.install hap => "t3-code-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v5/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
            (libexec/"t3-code-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "t3-code-desktop"
     manifest_json = Utils.safe_popen_read("unzip", "-p", libexec/"t3-code-desktop-unsigned.hap", "module.json")
@@ -290,7 +290,7 @@ class T3CodeDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v5"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
