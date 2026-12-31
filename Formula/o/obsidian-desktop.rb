@@ -7,10 +7,10 @@ class ObsidianDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 6
+  revision 7
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.16.2-r7"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "bf802da87c68a88e16c2b7c9c4d464bc4273d6c633ac3a96781d508af9286378"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.16.2-r8"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "2ac17749a6c47131a91f75ef9fcc10618804e6fa10e335de25c4559b88f741b9"
   end
 
   depends_on "gnu-tar" => :build
@@ -273,10 +273,6 @@ class ObsidianDesktop < Formula
 
     libexec.install shell/"electron/build/default/outputs/default/electron-default-unsigned.hap" =>
                     "obsidian-desktop-unsigned.hap"
-    system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
-           (libexec/"obsidian-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
-           "--formula", "obsidian-desktop"
 
     # Host-side CLI wrapper: the running app exposes the official Obsidian CLI
     # protocol over a token-authenticated loopback bridge (the sandbox's own
@@ -421,13 +417,9 @@ class ObsidianDesktop < Formula
     assert_equal "social4hyq/core/obsidian-desktop", descriptor["id"]
     assert_equal "hybrora-obs", descriptor["signing_profile"]
     hap = libexec/"obsidian-desktop-unsigned.hap"
-    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
-    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
-           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
+    app_pkg_json = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "shell.cjs", app_pkg_json.fetch("main")
+    refute_includes app_pkg_json.fetch("main"), "unified-chrome"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.hybrora.obs", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
