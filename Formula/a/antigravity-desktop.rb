@@ -6,7 +6,7 @@ class AntigravityDesktop < Formula
   sha256 "78a736776174209c47cc000b524e0adf69bf3eb577178630a58adcfc170bd311"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
 
-  revision 6
+  revision 7
   livecheck do
     url :homepage
     regex(%r{antigravity-hub/(\d+(?:\.\d+)+)-\d+/linux-arm/}i)
