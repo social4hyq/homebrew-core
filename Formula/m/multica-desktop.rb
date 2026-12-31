@@ -12,8 +12,8 @@ class MulticaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "dcf800e66afdd3a56c4aaa99e242035e7e49638b4146a9eaf06ed35f961af22a"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "48927a46476ade717fe26bcf0baffe0448be5f784d534148f2f7ed6ef7e1cefa"
   end
 
   depends_on "gnu-tar" => :build
