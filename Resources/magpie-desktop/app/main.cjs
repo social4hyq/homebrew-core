@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
@@ -10,6 +10,7 @@ const { pathToFileURL } = require('node:url');
 const { ensureKey, preferredPort, probe, readTarget, register, unregister } = require('./shared-web.cjs');
 const { activeSessionCount } = require('./active-sessions.cjs');
 const tray = require('./tray.cjs');
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 
 const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
 const binary = path.join(path.dirname(process.execPath), 'magpie.bin');
@@ -162,9 +163,19 @@ if (!app.requestSingleInstanceLock()) {
       tray.destroy();
       console.error('Magpie tray unavailable:', error.message);
     }
+    registerWindowChrome({
+      app, BrowserWindow, dialog, ipcMain, Menu,
+      appName: 'Magpie',
+      getWindow: () => win,
+      onQuit: quit.confirmQuit,
+    });
     win = new BrowserWindow({
       title: 'Magpie', width: 1100, height: 760,
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+      titleBarStyle: 'hidden', autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'window-chrome-preload.cjs'),
+        nodeIntegration: false, contextIsolation: true, sandbox: true,
+      },
     });
     tray.attach(win, quit.guard);
     const session = win.webContents.session;

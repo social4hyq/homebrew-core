@@ -22,7 +22,11 @@ function setup(t, { backend = true, embedded = false, trayFails = false, plainUr
   fs.mkdirSync(app);
   for (const name of fs.readdirSync(appFiles)) fs.copyFileSync(path.join(appFiles, name), path.join(app, name));
   fs.copyFileSync(path.join(__dirname, '../../_shared/hap-app/quit-confirmation.cjs'), path.join(app, 'quit-confirmation.cjs'));
-  for (const [source, target] of [['magpie-web/shared-web.cjs', 'shared-web.cjs'], ['web-shell/tray.cjs', 'tray.cjs']]) {
+  for (const [source, target] of [
+    ['magpie-web/shared-web.cjs', 'shared-web.cjs'],
+    ['web-shell/tray.cjs', 'tray.cjs'],
+    ['window-chrome/window-chrome-main.cjs', 'window-chrome-main.cjs'],
+  ]) {
     fs.copyFileSync(path.join(__dirname, '../../_shared', source), path.join(app, target));
   }
   const home = path.join(dir, 'home');
