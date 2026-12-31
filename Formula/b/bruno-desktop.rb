@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 26
+  revision 27
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r36"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "40c5d3acb9ef374e77e4b518e15cf57c47c0c00fc50750bf0f1cdef3cc0e4d33"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r37"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0783af2bf8c3c7bfe5d9ddda1e51fe1c39ec2f3e322967d7605bb363d03bd61c"
   end
 
   depends_on "gnu-tar" => :build
@@ -202,9 +202,6 @@ class BrunoDesktop < Formula
     ENV["LD_LIBRARY_PATH"] = "#{clt}/lib:#{clang_lib}"
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
-
-    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
 
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
