@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 20
+  revision 21
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class BrunoDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r30"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3dbf1eb46d6f2363ed850c872158ba93629245ac9976bead7b0e98c45098b366"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/bruno-desktop-v4.4.0-r31"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7566767129f599f30b0f3ff8d25e032fd2d10587544ca2d39f703ba68fe84354"
   end
 
   depends_on "gnu-tar" => :build
@@ -218,7 +218,7 @@ class BrunoDesktop < Formula
 
     libexec.install encrypted_hap => "bruno-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v2/embed-unified-chrome.py").to_s,
            (libexec/"bruno-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "bruno-desktop"
     pkgshare.mkpath
@@ -293,7 +293,7 @@ class BrunoDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v2"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
 
