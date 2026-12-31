@@ -7,7 +7,7 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 55
+  revision 56
 
   livecheck do
     skip "Source lives in this tap"
@@ -361,9 +361,10 @@ class BrewuiDesktop < Formula
     assert_includes ui_lib, "/installed-info"
 
     assert_includes bytecode, "handleKeyboardShortcuts"
-    assert_includes bytecode, "brewui-menubar-controls"
-    assert_includes bytecode, "gpui-window-minimize"
-    assert_includes bytecode, "gpui-window-zoom"
+    assert_includes ui_lib, "brewui-gpui-menubar"
+    assert_includes ui_lib, "brewui-win-min"
+    assert_includes ui_lib, "brewui-win-zoom"
+    assert_includes ui_lib, "brewui-win-close"
 
     host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")

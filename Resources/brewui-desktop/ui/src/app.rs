@@ -368,6 +368,18 @@ impl From<CommandAction> for UiMenuAction {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GpuiMenuEntry {
+    Separator,
+    Item {
+        action: UiMenuAction,
+        label: &'static str,
+        shortcut: &'static str,
+        checked: bool,
+        disabled: bool,
+    },
+}
+
 pub struct BrewUi {
     pub env: Option<HostEnv>,
     pub env_error: String,
@@ -493,6 +505,7 @@ pub struct BrewUi {
     pub command_search_focus: FocusHandle,
     pub command_query: String,
     pub menu_signature: String,
+    pub open_menu: Option<usize>,
     pub root_focus: FocusHandle,
 
     pub window_bounds_observer: Option<Subscription>,
@@ -681,6 +694,7 @@ impl BrewUi {
             command_search_focus: cx.focus_handle(),
             command_query: String::new(),
             menu_signature: String::new(),
+            open_menu: None,
             root_focus: cx.focus_handle(),
             window_bounds_observer: None,
             activation_observer: None,
@@ -2732,6 +2746,11 @@ impl BrewUi {
     }
 
     fn modal_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.open_menu.is_some() {
+            self.open_menu = None;
+            cx.notify();
+            return true;
+        }
         if self.command_palette_open {
             self.close_command_palette(window, cx);
             return true;
@@ -3053,6 +3072,93 @@ impl BrewUi {
             ));
         }
         out
+    }
+
+    pub fn gpui_menu_sections(&self) -> Vec<(&'static str, Vec<GpuiMenuEntry>)> {
+        let task_running = self.task_phase.is_running();
+        let item = |action: UiMenuAction,
+                    label: &'static str,
+                    shortcut: &'static str,
+                    checked: bool,
+                    disabled: bool| {
+            GpuiMenuEntry::Item {
+                action,
+                label,
+                shortcut,
+                checked,
+                disabled,
+            }
+        };
+
+        let file = vec![
+            item(UiMenuAction::SaveBrewfile, CommandAction::Brewfile.label(), CommandAction::Brewfile.shortcut(), false, task_running),
+            item(UiMenuAction::ImportBrewfile, CommandAction::ImportBrewfile.label(), CommandAction::ImportBrewfile.shortcut(), false, task_running),
+            GpuiMenuEntry::Separator,
+            item(UiMenuAction::SaveConsole, CommandAction::SaveConsole.label(), CommandAction::SaveConsole.shortcut(), false, self.console_text.is_empty()),
+        ];
+
+        let edit = vec![
+            item(UiMenuAction::Find, CommandAction::Find.label(), CommandAction::Find.shortcut(), false, self.page.search_placeholder().is_none()),
+            GpuiMenuEntry::Separator,
+            item(UiMenuAction::Undo, CommandAction::Undo.label(), CommandAction::Undo.shortcut(), false, false),
+            item(UiMenuAction::Redo, CommandAction::Redo.label(), CommandAction::Redo.shortcut(), false, false),
+            GpuiMenuEntry::Separator,
+            item(UiMenuAction::Cut, CommandAction::Cut.label(), CommandAction::Cut.shortcut(), false, false),
+            item(UiMenuAction::Copy, CommandAction::Copy.label(), CommandAction::Copy.shortcut(), false, false),
+            item(UiMenuAction::Paste, CommandAction::Paste.label(), CommandAction::Paste.shortcut(), false, false),
+            item(UiMenuAction::SelectAll, CommandAction::SelectAll.label(), CommandAction::SelectAll.shortcut(), false, false),
+        ];
+
+        let mut view = Vec::new();
+        for (action, page, cmd) in [
+            (UiMenuAction::GoInstalled, Page::Installed, CommandAction::GoInstalled),
+            (UiMenuAction::GoUpgrades, Page::Upgrades, CommandAction::GoUpgrades),
+            (UiMenuAction::GoDiscover, Page::Discover, CommandAction::GoDiscover),
+            (UiMenuAction::GoDesktopApps, Page::DesktopApps, CommandAction::GoDesktopApps),
+            (UiMenuAction::GoServices, Page::Services, CommandAction::GoServices),
+            (UiMenuAction::GoDoctor, Page::Doctor, CommandAction::GoDoctor),
+            (UiMenuAction::GoConfig, Page::Configuration, CommandAction::GoConfig),
+        ] {
+            view.push(item(action, page.title(), cmd.shortcut(), self.page == page, false));
+        }
+        view.extend([
+            GpuiMenuEntry::Separator,
+            item(UiMenuAction::Refresh, CommandAction::Refresh.label(), CommandAction::Refresh.shortcut(), false, false),
+            item(UiMenuAction::CommandPalette, l10n::text("命令面板…", "Command Palette…"), "Ctrl+K", false, false),
+            item(
+                UiMenuAction::ToggleConsole,
+                if self.console_expanded { l10n::text("隐藏控制台", "Hide Console") } else { l10n::text("显示控制台", "Show Console") },
+                CommandAction::Console.shortcut(),
+                false,
+                false,
+            ),
+            item(UiMenuAction::AutoExpandConsole, CommandAction::AutoExpandConsole.label(), CommandAction::AutoExpandConsole.shortcut(), self.console_auto_expand, false),
+            GpuiMenuEntry::Separator,
+            item(UiMenuAction::FontBigger, CommandAction::FontBigger.label(), CommandAction::FontBigger.shortcut(), false, self.font_scale >= MAX_FONT_SCALE - 0.001),
+            item(UiMenuAction::FontSmaller, CommandAction::FontSmaller.label(), CommandAction::FontSmaller.shortcut(), false, self.font_scale <= MIN_FONT_SCALE + 0.001),
+            item(UiMenuAction::FontReset, CommandAction::FontReset.label(), CommandAction::FontReset.shortcut(), false, (self.font_scale - 1.0).abs() < 0.01),
+        ]);
+
+        let tools = vec![
+            item(UiMenuAction::CleanupSheet, CommandAction::CleanupPreview.label(), CommandAction::CleanupPreview.shortcut(), false, false),
+            GpuiMenuEntry::Separator,
+            item(UiMenuAction::CancelTask, CommandAction::CancelTask.label(), CommandAction::CancelTask.shortcut(), false, !task_running || self.write_job.is_none()),
+        ];
+
+        let help = vec![
+            item(UiMenuAction::Documentation, CommandAction::Documentation.label(), CommandAction::Documentation.shortcut(), false, false),
+            item(UiMenuAction::Feedback, CommandAction::Feedback.label(), CommandAction::Feedback.shortcut(), false, false),
+            GpuiMenuEntry::Separator,
+            item(UiMenuAction::Shortcuts, CommandAction::Shortcuts.label(), "Ctrl+/", false, false),
+        ];
+
+        vec![
+            (l10n::text("文件", "File"), file),
+            (l10n::text("编辑", "Edit"), edit),
+            (l10n::text("视图", "View"), view),
+            (l10n::text("工具", "Tools"), tools),
+            (l10n::text("帮助", "Help"), help),
+        ]
     }
 
     pub fn sync_native_menus(&mut self, cx: &mut Context<Self>) {

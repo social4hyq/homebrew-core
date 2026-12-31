@@ -1,6 +1,6 @@
 //! Shell rendering: sidebar, top bar, banner, console and shared widgets.
 
-use crate::app::{BrewUi, InputTarget, Page, TaskPhase, UiMenuAction};
+use crate::app::{BrewUi, GpuiMenuEntry, InputTarget, Page, TaskPhase, UiMenuAction};
 use crate::commands::{CommandAction, filter_commands};
 use crate::console::highlight_boundaries;
 use crate::edit::TextEditState;
@@ -1070,6 +1070,282 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 }
 
 impl BrewUi {
+    pub(crate) fn render_gpui_menubar(
+        &self,
+        this: &Entity<BrewUi>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        p: &Palette,
+    ) -> AnyElement {
+        let sections = self.gpui_menu_sections();
+        let mut left = div().flex().items_center().gap(px(2.0));
+        for (idx, (title, _)) in sections.iter().enumerate() {
+            let active = self.open_menu == Some(idx);
+            let hover_bg = p.hover;
+            let this_click = this.clone();
+            let this_hover = this.clone();
+            left = left.child(
+                div()
+                    .id(("brewui-menu-trigger", idx))
+                    .px(px(10.0))
+                    .py(px(4.0))
+                    .rounded(px(5.0))
+                    .text_size(theme::scaled(12.5))
+                    .text_color(p.text)
+                    .when(active, |s| s.bg(p.hover))
+                    .hover(move |s| s.bg(hover_bg))
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                        this_click.update(cx, |ui, cx| {
+                            ui.open_menu = if ui.open_menu == Some(idx) {
+                                None
+                            } else {
+                                Some(idx)
+                            };
+                            cx.notify();
+                        });
+                        cx.stop_propagation();
+                    })
+                    .on_hover(move |hovered, _window, cx| {
+                        if *hovered {
+                            this_hover.update(cx, |ui, cx| {
+                                if ui.open_menu.is_some() && ui.open_menu != Some(idx) {
+                                    ui.open_menu = Some(idx);
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    })
+                    .child(*title),
+            );
+        }
+
+        let drag_spacer = div()
+            .id("brewui-menubar-drag")
+            .flex_1()
+            .h_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if this.open_menu.is_some() {
+                        this.open_menu = None;
+                        cx.notify();
+                    }
+                    this.on_titlebar_mouse_down(event, window, cx);
+                }),
+            );
+
+        let hover_bg = p.hover;
+        let controls = div()
+            .id("brewui-gpui-controls")
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .id("brewui-win-min")
+                    .w(px(34.0))
+                    .h(px(26.0))
+                    .rounded(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(p.text)
+                    .hover(move |s| s.bg(hover_bg))
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, |_event, window, cx| {
+                        window.minimize_window();
+                        cx.stop_propagation();
+                    })
+                    .child(icons::icon(icons::WINDOW_MINIMIZE, 12.0, p.text)),
+            )
+            .child(
+                div()
+                    .id("brewui-win-zoom")
+                    .w(px(34.0))
+                    .h(px(26.0))
+                    .rounded(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(p.text)
+                    .hover(move |s| s.bg(hover_bg))
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, |_event, window, cx| {
+                        window.zoom_window();
+                        cx.stop_propagation();
+                    })
+                    .child(icons::icon(icons::WINDOW_MAXIMIZE, 12.0, p.text)),
+            )
+            .child(
+                div()
+                    .id("brewui-win-close")
+                    .group("brewui-close")
+                    .w(px(34.0))
+                    .h(px(26.0))
+                    .rounded(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(p.text)
+                    .hover(|s| s.bg(rgb(0xe81123)).text_color(rgb(0xffffff)))
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                        cx.quit();
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        icons::icon(icons::WINDOW_CLOSE, 12.0, p.text)
+                            .group_hover("brewui-close", |s| s.text_color(rgb(0xffffff))),
+                    ),
+            );
+
+        div()
+            .id("brewui-gpui-menubar")
+            .w_full()
+            .h(px(34.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(6.0))
+            .bg(p.sidebar)
+            .border_b_1()
+            .border_color(p.border_soft)
+            .child(left)
+            .child(drag_spacer)
+            .child(controls)
+            .into_any_element()
+    }
+
+    pub(crate) fn render_gpui_menu_overlay(
+        &self,
+        this: &Entity<BrewUi>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+        p: &Palette,
+    ) -> Option<AnyElement> {
+        let idx = self.open_menu?;
+        let sections = self.gpui_menu_sections();
+        let (_, entries) = sections.get(idx)?;
+
+        let mut panel = div()
+            .id("brewui-gpui-menu-panel")
+            .absolute()
+            .top(px(36.0))
+            .left(px(6.0 + (idx as f32) * 48.0))
+            .min_w(px(228.0))
+            .p(px(5.0))
+            .rounded(px(9.0))
+            .bg(p.elevated)
+            .border_1()
+            .border_color(p.border)
+            .shadow(vec![
+                BoxShadow::new(px(0.0), px(10.0), p.shadow.into()).blur_radius(px(28.0)),
+            ])
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            });
+
+        let hover_bg = p.hover;
+        for (item_idx, entry) in entries.iter().enumerate() {
+            match *entry {
+                GpuiMenuEntry::Separator => {
+                    panel = panel.child(
+                        div()
+                            .my(px(4.0))
+                            .mx(px(6.0))
+                            .h(px(1.0))
+                            .bg(p.border_soft),
+                    );
+                }
+                GpuiMenuEntry::Item {
+                    action,
+                    label,
+                    shortcut,
+                    checked,
+                    disabled,
+                } => {
+                    let check_slot = if checked {
+                        div()
+                            .w(px(14.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icons::icon(icons::CHECK, 12.0, p.accent_text))
+                    } else {
+                        div().w(px(14.0)).flex_none()
+                    };
+                    let mut row = div()
+                        .id(("brewui-menu-item", idx * 100 + item_idx))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(18.0))
+                        .px(px(8.0))
+                        .py(px(5.5))
+                        .rounded(px(6.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(check_slot)
+                                .child(
+                                    div()
+                                        .text_size(theme::scaled(12.5))
+                                        .text_color(if disabled { p.dim } else { p.text })
+                                        .child(label),
+                                ),
+                        );
+                    if !shortcut.is_empty() {
+                        row = row.child(
+                            div()
+                                .text_size(theme::scaled(11.0))
+                                .text_color(if disabled { p.dim } else { p.muted })
+                                .child(shortcut),
+                        );
+                    }
+                    if !disabled {
+                        let this_item = this.clone();
+                        row = row
+                            .hover(move |s| s.bg(hover_bg))
+                            .cursor_pointer()
+                            .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                                this_item.update(cx, |ui, cx| {
+                                    ui.open_menu = None;
+                                    ui.run_menu_action(action, window, cx);
+                                });
+                                cx.stop_propagation();
+                            });
+                    }
+                    panel = panel.child(row);
+                }
+            }
+        }
+
+        let this_bg = this.clone();
+        Some(
+            div()
+                .id("brewui-gpui-menu-backdrop")
+                .absolute()
+                .inset_0()
+                .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                    this_bg.update(cx, |ui, cx| {
+                        ui.open_menu = None;
+                        cx.notify();
+                    });
+                })
+                .child(panel)
+                .into_any_element(),
+        )
+    }
+
     pub(crate) fn render_sidebar(&self, this: &Entity<BrewUi>, p: &Palette) -> AnyElement {
         let mut side = div()
             .id("main-navigation")
@@ -2692,16 +2968,34 @@ impl Render for BrewUi {
             .child(body)
             .child(self.render_console(&this, window, &p));
         self.sync_native_menus(cx);
+        let menu_bar = self.render_gpui_menubar(&this, window, cx, &p);
+        let menu_overlay = self.render_gpui_menu_overlay(&this, window, cx, &p);
         let command_palette = self.render_command_palette(&this, window, cx, &p);
         let save_dialog = self.render_save_dialog(&this, window, cx, &p);
         let import_dialog = self.render_import_dialog(&this, window, cx, &p);
         let cleanup_sheet = self.render_cleanup_sheet(&this, window, cx, &p);
+
+        let workspace = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .child(self.render_sidebar(&this, &p))
+            .child(panel_resize_handle(
+                this.clone(),
+                "sidebar-resize-handle",
+                PanelKind::Sidebar,
+                p,
+            ))
+            .child(main_col);
 
         let mut root = div()
             .size_full()
             .tab_group()
             .track_focus(&self.root_focus)
             .flex()
+            .flex_col()
             .bg(p.bg)
             .text_color(p.text)
             .text_size(theme::scaled(13.0))
@@ -2724,14 +3018,11 @@ impl Render for BrewUi {
                 }),
             )
             .overflow_hidden()
-            .child(self.render_sidebar(&this, &p))
-            .child(panel_resize_handle(
-                this.clone(),
-                "sidebar-resize-handle",
-                PanelKind::Sidebar,
-                p,
-            ))
-            .child(main_col);
+            .child(menu_bar)
+            .child(workspace);
+        if let Some(menu_overlay) = menu_overlay {
+            root = root.child(menu_overlay);
+        }
         if let Some(command_palette) = command_palette {
             root = root.child(command_palette);
         }
