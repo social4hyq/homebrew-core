@@ -14,6 +14,7 @@ import { LazyPlugin, NativeAbility } from '@ohos-rs/ability';
 import { AppControlPlugin } from '@ohos-rs/ability-plugin-app-control';
 import { ClipboardPlugin } from '@ohos-rs/ability-plugin-clipboard';
 import { FilesPlugin } from '@ohos-rs/ability-plugin-files';
+import { HmsFilesProvider } from '@ohos-rs/ability-plugin-files-hms';
 import { NotificationPlugin } from '@ohos-rs/ability-plugin-notification';
 import { PermissionPlugin } from '@ohos-rs/ability-plugin-permission';
 import { SystemStatePlugin } from '@ohos-rs/ability-plugin-system-state';
@@ -54,7 +55,7 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new AppControlPlugin()),
     new LazyPlugin(() => new ClipboardPlugin()),
     new LazyPlugin(() => new PermissionPlugin()),
-    new LazyPlugin(() => new FilesPlugin()),
+    new LazyPlugin(() => new FilesPlugin(new HmsFilesProvider())),
     new LazyPlugin(() => new BrewUiMenuPlugin({ showMenuBar: false, handleKeyboardShortcuts: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: 'brewui' })),
     new LazyPlugin(() => new SystemStatePlugin()),
