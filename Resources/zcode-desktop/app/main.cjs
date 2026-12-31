@@ -1,7 +1,7 @@
 'use strict';
 // ZCode desktop shell. The embedded package stages Bun and the CLI alongside
 // the same app files; the base HAP uses install-time host connection settings.
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -12,6 +12,7 @@ const lifecycle = require('./lifecycle.cjs');
 const serverAuth = require('./server-auth.cjs');
 const startup = require('./startup.cjs');
 const tray = require('./tray.cjs');
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 
 const libs = path.dirname(process.execPath || '');
 const runtimePath = path.join(libs, 'bun.bin');
@@ -296,12 +297,22 @@ app.whenReady().then(() => {
     }
   }
 
+  registerWindowChrome({
+    app, BrowserWindow, dialog, ipcMain, Menu,
+    appName: 'ZCode',
+    getWindow: () => shellWindow,
+    onQuit: () => void quit.confirmQuit(),
+  });
   shellWindow = new BrowserWindow({
     backgroundColor: "#11141b",
     width: 1280,
     height: 800,
+    titleBarStyle: 'hidden',
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      preload: path.join(__dirname, 'window-chrome-preload.cjs'),
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+    },
   });
   // The OHOS shell provides the system window buttons itself.
   // Links the workbench opens in a new window: loopback stays in the shell,
