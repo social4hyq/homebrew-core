@@ -16,7 +16,7 @@ const fakeMagpie = path.join(__dirname, 'fake-magpie.cjs');
 const KEY = 'c'.repeat(64);
 
 // A copy of the app files with a config that starts the fake magpie, and a HOME.
-function setup(t, { backend = true, embedded = false, trayFails = false } = {}) {
+function setup(t, { backend = true, embedded = false, trayFails = false, plainUrl = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magpie-shell-'));
   const app = path.join(dir, 'app');
   fs.mkdirSync(app);
@@ -35,6 +35,7 @@ function setup(t, { backend = true, embedded = false, trayFails = false } = {}) 
   if (embedded && backend) fs.copyFileSync(bin, path.join(app, 'magpie.bin'));
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: dir, FAKE_MAGPIE_LOG: log };
   if (embedded) env.SHELL_EMBEDDED = '1';
+  if (plainUrl) env.FAKE_MAGPIE_PLAIN_URL = '1';
   if (trayFails) env.SHELL_TRAY_FAIL = '1';
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return {
@@ -226,6 +227,42 @@ test('embedded mode starts in the sandbox and leaves the host registration alone
     assert.ok(fs.statSync(path.join(ctx.app, '../userData', dir)).isDirectory());
   }
   assert.equal((await after()).registration.pid, 1);
+});
+
+test('embedded mode accepts a ready URL printed without a key query', async (t) => {
+  const ctx = setup(t, { embedded: true, plainUrl: true });
+  const { result, after } = await ctx.hold();
+  const url = new URL(result.loaded.at(-1));
+  assert.equal(url.protocol, 'http:');
+  assert.equal(url.hostname, '127.0.0.1');
+  assert.match(url.searchParams.get('k') || '', /^[0-9a-f]{64}$/);
+  await after();
+});
+
+test('connect page re-renders status when location.hash changes', () => {
+  const vm = require('node:vm');
+  const elements = {
+    status: { textContent: 'Starting Magpie\u2026' },
+    manual: { hidden: true },
+  };
+  const listeners = {};
+  const sandbox = {
+    location: { hash: '' },
+    document: { getElementById: (id) => elements[id] },
+    window: { addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); } },
+    URLSearchParams,
+  };
+  const html = fs.readFileSync(path.join(appFiles, 'connect.html'), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  vm.runInNewContext(script, sandbox);
+  assert.equal(elements.manual.hidden, true);
+  assert.match(elements.status.textContent, /Starting Magpie/);
+  sandbox.location.hash = '#state=spawn-failed&message=' + encodeURIComponent('backend exited');
+  for (const fn of listeners.hashchange || []) fn();
+  assert.equal(elements.status.textContent, 'backend exited');
+  sandbox.location.hash = '#manual';
+  for (const fn of listeners.hashchange || []) fn();
+  assert.equal(elements.manual.hidden, false);
 });
 
 test('embedded mode reports a missing binary on the connect page', async (t) => {
