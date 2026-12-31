@@ -145,16 +145,30 @@ static unsigned long agy_find_engine_base(const char *exe, unsigned long exe_len
 static void agy_patch_go_fork_sigset(const char *exe, unsigned long exe_len) {
   unsigned long base = agy_find_engine_base(exe, exe_len);
   if (!base) return;
-  /* Pinned engine 2.42.0 runtime.sigset_all virtual address. Before fork,
-   * Go's syscall_runtime_BeforeFork blocks all signals with sigset_all. If
-   * SIGSYS is blocked, a HarmonyOS seccomp TRAP kills the process without
-   * invoking our handler, so leave SIGSYS unblocked during fork. */
-  volatile unsigned char *sigset_all = (volatile unsigned char *)(base + 0xd153e60UL);
-  if (sigset_all[3] == 0xbf) return;
-  for (int i = 0; i < 8; i++) {
-    if (sigset_all[i] != 0xff) return;
+  /* Pinned engine runtime.sigset_all virtual addresses: 2.43.1 first, then
+   * 2.42.0. Both offsets lie in mapped data segments on either build, and only
+   * the real 8-byte all-0xff mask is rewritten. Before fork, Go's
+   * syscall_runtime_BeforeFork blocks all signals with sigset_all. If SIGSYS is
+   * blocked, a HarmonyOS seccomp TRAP kills the process without invoking our
+   * handler, so leave SIGSYS unblocked during fork. */
+  static const unsigned long offsets[] = { 0xd4e6ca0UL, 0xd153e60UL };
+  for (unsigned long k = 0; k < sizeof(offsets) / sizeof(offsets[0]); k++) {
+    volatile unsigned char *sigset_all = (volatile unsigned char *)(base + offsets[k]);
+    if (sigset_all[3] == 0xbf) {
+      int ok = 1;
+      for (int i = 0; i < 8; i++) {
+        if (i != 3 && sigset_all[i] != 0xff) ok = 0;
+      }
+      if (ok) return;
+    }
+    int match = 1;
+    for (int i = 0; i < 8; i++) {
+      if (sigset_all[i] != 0xff) match = 0;
+    }
+    if (!match) continue;
+    sigset_all[3] = 0xbf;
+    return;
   }
-  sigset_all[3] = 0xbf;
 }
 
 static void agy_sigsys_handler(int signal_number, void *info, void *context) {

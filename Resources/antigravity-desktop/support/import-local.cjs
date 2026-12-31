@@ -31,12 +31,12 @@ const GLIBC_FILES = [
 // Patch the pinned binaries to take their existing fallback paths.
 const RUNTIME_PATCHES = {
   engine: [
-    { name: 'clone3 clone fallback', offset: 0x6934b54, before: '400100b4', after: '0a000014' },
-    { name: 'close_range fallback', offset: 0xa983a0c, before: '010000d4', after: 'a0048092' },
-    { name: 'close_range fallback', offset: 0xa987320, before: '010000d4', after: 'a0048092' },
-    { name: 'close_range fallback', offset: 0xa98738c, before: '010000d4', after: 'a0048092' },
-    { name: 'close_range fallback', offset: 0xa9873e4, before: '010000d4', after: 'a0048092' },
-    { name: 'fchmodat2 fchmodat fallback', offset: 0x693a99c, before: '803880d2', after: 'a00680d2' },
+    { name: 'clone3 clone fallback', offset: 0x6affc04, before: '400100b4', after: '0a000014' },
+    { name: 'close_range fallback', offset: 0xacafc2c, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range fallback', offset: 0xacb3580, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range fallback', offset: 0xacb35ec, before: '010000d4', after: 'a0048092' },
+    { name: 'close_range fallback', offset: 0xacb3644, before: '010000d4', after: 'a0048092' },
+    { name: 'fchmodat2 fchmodat fallback', offset: 0x6b05a4c, before: '803880d2', after: 'a00680d2' },
   ],
   libc: [
     { name: 'rseq ENOSYS', offset: 0x82d54, before: '010000d4', after: 'a0048092' },
