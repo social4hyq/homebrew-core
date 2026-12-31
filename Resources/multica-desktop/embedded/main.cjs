@@ -1,10 +1,40 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { app } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = electron;
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 require('./system-theme.cjs').installSystemThemeBridge({
   log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
 });
+
+registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Multica' });
+const wcPreloadPath = typeof __dirname === 'string' ? path.join(__dirname, 'window-chrome-preload.cjs') : '';
+const attachedChromeSessions = new WeakSet();
+const OrigBrowserWindow = BrowserWindow;
+if (typeof OrigBrowserWindow === 'function') {
+  const PatchedBrowserWindow = new Proxy(OrigBrowserWindow, {
+    construct(target, args, newTarget) {
+      const opts = args[0] && typeof args[0] === 'object' ? { ...args[0] } : {};
+      if (opts.frame !== false && !opts.titleBarStyle) opts.titleBarStyle = 'hidden';
+      if (opts.autoHideMenuBar === undefined) opts.autoHideMenuBar = true;
+      const win = Reflect.construct(target, [opts, ...args.slice(1)], newTarget);
+      try {
+        if (typeof win.setMenuBarVisibility === 'function') win.setMenuBarVisibility(false);
+        const ses = win.webContents && win.webContents.session;
+        if (ses && !attachedChromeSessions.has(ses) && typeof ses.setPreloads === 'function') {
+          attachedChromeSessions.add(ses);
+          const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
+          if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
+        }
+      } catch {}
+      return win;
+    },
+  });
+  try {
+    Object.defineProperty(electron, 'BrowserWindow', { value: PatchedBrowserWindow, configurable: true });
+  } catch {}
+}
 
 // Use the same sandbox profile directory as previous embedded releases.
 const home = app.getPath('userData');
