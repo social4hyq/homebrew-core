@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, systemPreferences } = require('electron');
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 require('./system-theme.cjs').installSystemThemeBridge({
   log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
 });
@@ -97,6 +98,19 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
         setTimeout(applyOfficialChrome, 200).unref();
       });
     });
+    registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Claude' });
+    const wcPreloadPath = path.join(__dirname, 'window-chrome-preload.cjs');
+    const attachedChromeSessions = new WeakSet();
+    app.on('browser-window-created', (_event, win) => {
+      try {
+        const ses = win.webContents && win.webContents.session;
+        if (ses && !attachedChromeSessions.has(ses) && typeof ses.setPreloads === 'function') {
+          attachedChromeSessions.add(ses);
+          const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
+          if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
+        }
+      } catch {}
+    });
     Object.defineProperty(process, 'resourcesPath', { value: payload, configurable: true });
     require('./claude-bootstrap.cjs');
   } catch (error) {
@@ -107,11 +121,22 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
   }
 } else {
   app.whenReady().then(() => {
+    registerWindowChrome({
+      app, BrowserWindow, dialog, ipcMain, Menu,
+      appName: 'Hybrora CC',
+      getWindow: () => window,
+    });
     const window = new BrowserWindow({
-      width: 680, height: 560, title: 'Hybrora CC', autoHideMenuBar: true,
+      width: 680, height: 560, title: 'Hybrora CC', titleBarStyle: 'hidden', autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, 'import-preload.cjs'), sandbox: true, contextIsolation: true },
     });
     window.setMenuBarVisibility(false);
+    const ses = window.webContents && window.webContents.session;
+    const wcPreloadPath = path.join(__dirname, 'window-chrome-preload.cjs');
+    if (ses && typeof ses.setPreloads === 'function') {
+      const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
+      if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
+    }
     let importing = false;
     function handle(channel, action) {
       ipcMain.handle(channel, async (event) => {

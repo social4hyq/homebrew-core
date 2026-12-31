@@ -5,15 +5,15 @@ class ClaudeCodeDesktop < Formula
   version "20.10192.1"
   sha256 "742553fe4c8b27408a54ab02e5e0366e8a3e135188966396da9e48cf98f4273e"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 4
+  revision 5
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/claude-desktop/claude-desktop_(\d+(?:\.\d+)+)_arm64\.deb$}i)
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.10192.1-r5"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9d29d6b00bfad4db2b209cd4f9d0740dc736a181d8db57c30ce14de9be72e3c5"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.10192.1-r6"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "78d9064c5bfcf18c871cf613f8d1e94b17915e3b2f8a4545640fb2e0cfcd0597"
   end
 
   depends_on "gnu-tar" => :build
@@ -78,6 +78,9 @@ class ClaudeCodeDesktop < Formula
     Resources/_shared/hybrora-import/import.css
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/claude-code-desktop/README.md
     Resources/claude-code-desktop/assets/icon.png
     Resources/claude-code-desktop/ohos/EntryAbility.ets
@@ -289,6 +292,8 @@ class ClaudeCodeDesktop < Formula
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app/File.basename(file) }
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     cp tap_root/"Resources/_shared/hybrora-import/import.css", app
     cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", app
     # In-app importers run with Electron's Node and these JavaScript modules.
