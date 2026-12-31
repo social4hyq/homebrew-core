@@ -6,7 +6,7 @@ class T3CodeDesktop < Formula
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
 
-  revision 6
+  revision 7
   livecheck do
     url :stable
     strategy :github_latest
@@ -185,9 +185,6 @@ class T3CodeDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
-
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -217,10 +214,6 @@ class T3CodeDesktop < Formula
              "libs/arm64-v8a/ffi-rs.openharmony-arm64.node", "module.json"
     end
     libexec.install hap => "t3-code-desktop-unsigned.hap"
-    system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
-           (libexec/"t3-code-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
-           "--formula", "t3-code-desktop"
     manifest_json = Utils.safe_popen_read("unzip", "-p", libexec/"t3-code-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(manifest_json)
     app_manifest = module_json.fetch("app")
@@ -286,13 +279,9 @@ class T3CodeDesktop < Formula
     refute_path_exists bin/"t3-code-desktop"
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     hap = libexec/"t3-code-desktop-unsigned.hap"
-    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
-    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
-           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
+    app_pkg_json = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "main.cjs", app_pkg_json.fetch("main")
+    refute_includes app_pkg_json.fetch("main"), "unified-chrome"
     module_json = JSON.parse(shell_output("unzip -p #{hap} module.json"))
 
     assert_equal "social4hyq/core/t3-code-desktop", descriptor["id"]
