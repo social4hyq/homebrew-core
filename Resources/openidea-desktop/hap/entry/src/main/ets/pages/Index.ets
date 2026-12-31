@@ -607,6 +607,12 @@ function buildHelper(
           case 'maximize':
             win.maximize(window.MaximizePresentation.FOLLOW_APP_IMMERSIVE_SETTING).catch(onErr);
             break;
+          case 'startDrag':
+            win.startMoving().catch(onErr);
+            break;
+          case 'close':
+            context.terminateSelf().catch(onErr);
+            break;
           case 'fullscreenOn':
             win.maximize(window.MaximizePresentation.ENTER_IMMERSIVE).catch(onErr);
             break;

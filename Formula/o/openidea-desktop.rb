@@ -4,7 +4,7 @@ class OpenideaDesktop < Formula
   url "https://github.com/l0ng-ai/openidea/archive/refs/tags/v0.1.63.tar.gz"
   sha256 "d879399e74cff9d3f451c3f645f83da98d9adcb328f0297b6a894140a274c9b8"
   license "Apache-2.0"
-  revision 6
+  revision 7
 
   livecheck do
     url :stable
@@ -491,6 +491,13 @@ class OpenideaDesktop < Formula
     assert_match "ets/modules.abc", listing
     assert_match "libs/arm64-v8a/libopenharmony_ability.so", listing
     assert_match "libs/arm64-v8a/libc++_shared.so", listing
+
+    entry_ability = (tap_root/"Resources/openidea-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets").read
+    assert_includes entry_ability, "setWindowDecorVisible(false)"
+    index_ets = (tap_root/"Resources/openidea-desktop/hap/entry/src/main/ets/pages/Index.ets").read
+    assert_includes index_ets, "case 'startDrag':"
+    assert_includes index_ets, "context.terminateSelf()"
+    assert (tap_root/"Patches/openidea-desktop/ohos/0011-unified-chrome.patch").file?
 
     native_lib = Utils.safe_popen_read("unzip", "-p", hap.to_s, "libs/arm64-v8a/libopenharmony_ability.so")
     refute_includes native_lib, "libgtk-3.so"
