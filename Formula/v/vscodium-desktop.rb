@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 12
+  revision 13
 
   livecheck do
     url :stable
@@ -267,9 +267,6 @@ class VscodiumDesktop < Formula
     ENV.delete("NODE_OPTIONS")
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
-
-    system "patch", "--fuzz=0", "-p1", "-d", shell_dir.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
 
     cd shell_dir do
       retrying { system formula_opt_bin("node@24")/"node", (clt/"ohpm/bin/pm-cli.js").to_s, "install" }
