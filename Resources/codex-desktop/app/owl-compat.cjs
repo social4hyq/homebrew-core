@@ -11,7 +11,8 @@
 
 require('./owl-sqlite-shim.cjs');
 const crypto = require('node:crypto');
-const { app, BrowserWindow, dialog, screen, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, screen, session } = require('electron');
+const { registerWindowChrome } = require('../window-chrome-main.cjs');
 const { performance } = require('node:perf_hooks');
 
 // ~/Documents is not creatable by the HAP (EPERM on mkdir below it), but the
@@ -28,13 +29,22 @@ try {
   console.error('OWL_COMPAT documents override failed: ' + (error && error.message));
 }
 
-// Window chrome: the official app only hides the native menu bar on win32/linux
-// (autoHideMenuBar), but this runtime reports 'openharmony', so the default
-// Electron menu bar shows.  Hide it on every window (accelerators stay active).
+// Window chrome: hide the default Electron menu bar and expose the real
+// upstream Menu.getApplicationMenu() tree through the shared frameless
+// window-chrome preload (hamburger menu + compact Windows/Linux controls).
+registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Codex' });
+const wcPreloadPath = require('node:path').join(__dirname, '..', 'window-chrome-preload.cjs');
+const attachedChromeSessions = new WeakSet();
 app.on('browser-window-created', (_event, win) => {
   try {
     win.setAutoHideMenuBar(true);
     win.setMenuBarVisibility(false);
+    const ses = win.webContents && win.webContents.session;
+    if (ses && !attachedChromeSessions.has(ses) && typeof ses.setPreloads === 'function') {
+      attachedChromeSessions.add(ses);
+      const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
+      if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
+    }
   } catch (error) {
     console.error('OWL_COMPAT window chrome failed: ' + (error && error.message));
   }
