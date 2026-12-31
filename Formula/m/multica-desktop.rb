@@ -5,15 +5,15 @@ class MulticaDesktop < Formula
   sha256 "b13158b76ddd03b42c02d747391cb6c865ded29b01839dd8aaf69f15233b4939"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
-  revision 8
+  revision 9
   livecheck do
     url :stable
     strategy :github_latest
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "87b7d69e0765c507860243a848157ca012d39e57049df7ce5885bda4a668183e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-desktop-v0.18.0-r10"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "dcf800e66afdd3a56c4aaa99e242035e7e49638b4146a9eaf06ed35f961af22a"
   end
 
   depends_on "gnu-tar" => :build

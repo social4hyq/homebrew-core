@@ -32,7 +32,18 @@ if (typeof OrigBrowserWindow === 'function') {
     },
   });
   try {
-    Object.defineProperty(electron, 'BrowserWindow', { value: PatchedBrowserWindow, configurable: true });
+    const Module = require('node:module');
+    const origLoad = Module._load;
+    const wrappedElectron = new Proxy(electron, {
+      get(target, prop, receiver) {
+        if (prop === 'BrowserWindow') return PatchedBrowserWindow;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    Module._load = function (request, parent, isMain) {
+      if (request === 'electron') return wrappedElectron;
+      return origLoad.call(this, request, parent, isMain);
+    };
   } catch {}
 }
 
