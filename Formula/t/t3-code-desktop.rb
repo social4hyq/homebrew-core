@@ -6,7 +6,7 @@ class T3CodeDesktop < Formula
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
 
-  revision 7
+  revision 8
   livecheck do
     url :stable
     strategy :github_latest
@@ -31,6 +31,9 @@ class T3CodeDesktop < Formula
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/t3-code-desktop/app-package.json
     Resources/t3-code-desktop/app/backend.cjs
     Resources/t3-code-desktop/app/main.cjs
@@ -81,6 +84,8 @@ class T3CodeDesktop < Formula
     cp buildpath/"apps/web/public/icon-512x512.png", app/"app-icon.png"
     cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     cp res/"embedded/native-preload.cjs", app/"native-preload.cjs"
 
     # Bundle the production CLI tree and native runtime inside the HAP so the
@@ -314,6 +319,8 @@ class T3CodeDesktop < Formula
       resources/resfile/resources/app/app-icon.png
       resources/resfile/resources/app/window-tray.cjs
       resources/resfile/resources/app/quit-confirmation.cjs
+      resources/resfile/resources/app/window-chrome-main.cjs
+      resources/resfile/resources/app/window-chrome-preload.cjs
       resources/resfile/resources/app/native-preload.cjs
       resources/resfile/resources/app/t3/dist/bin.mjs
       resources/resfile/resources/app/t3/dist/client/index.html

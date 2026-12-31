@@ -2,10 +2,11 @@
 
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const path = require('node:path');
 const { createBackendController } = require('./backend.cjs');
 const { attachWindowTray } = require('./window-tray.cjs');
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 
 // The CLI tree and native preload are embedded in the HAP package; an
 // incomplete payload never falls back to an external host CLI.
@@ -181,12 +182,20 @@ async function connect(window) {
 }
 
 app.whenReady().then(async () => {
+  registerWindowChrome({
+    app, BrowserWindow, dialog, ipcMain, Menu,
+    appName: 'T3 Code',
+    getWindow: () => mainWindow,
+    onQuit: () => void quit.confirmQuit(),
+  });
   const window = new BrowserWindow({
     backgroundColor: '#11141b',
     width: 1280,
     height: 800,
+    titleBarStyle: 'hidden',
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'window-chrome-preload.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -196,7 +205,6 @@ app.whenReady().then(async () => {
   const config = configured ? embeddedConfig() : null;
   if (config) backendController = createBackendController(config, { spawn: spawnLogged });
 
-  window.setWindowButtonVisibility(true);
   const hasTray = attachWindowTray(window, 'T3 Code', () => void quit.confirmQuit());
   if (!hasTray) window.on('close', quit.guard);
   await showWaiting(window);
