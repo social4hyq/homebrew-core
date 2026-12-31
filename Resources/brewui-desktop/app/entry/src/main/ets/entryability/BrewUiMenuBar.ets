@@ -15,7 +15,6 @@ const TAG = 'BrewUI';
 struct MenuBarControlButton {
   kind: string = '';
   command: string = '';
-  icon: Resource = $r('sys.symbol.minus');
   isClose: boolean = false;
   menuKey: string = '';
   windowId: number = 0;
@@ -25,17 +24,17 @@ struct MenuBarControlButton {
 
   private iconColor(): ResourceColor {
     if (this.isClose && (this.hovered || this.pressed)) {
-      return '#E84026';
+      return '#FFFFFF';
     }
     return $r('sys.color.icon_primary');
   }
 
   private bgColor(): ResourceColor {
     if (this.pressed) {
-      return this.isClose ? '#40E84026' : $r('sys.color.interactive_pressed');
+      return this.isClose ? '#C80E1E' : $r('sys.color.interactive_pressed');
     }
     if (this.hovered) {
-      return this.isClose ? '#26E84026' : $r('sys.color.interactive_hover');
+      return this.isClose ? '#E81123' : $r('sys.color.interactive_hover');
     }
     return Color.Transparent;
   }
@@ -62,15 +61,40 @@ struct MenuBarControlButton {
 
   build() {
     Row() {
-      SymbolGlyph(this.icon)
-        .fontSize(14)
-        .fontColor([this.iconColor()])
-        .hitTestBehavior(HitTestMode.None)
+      Shape() {
+        if (this.kind === 'minimize') {
+          Path()
+            .commands('M1.5 5 L8.5 5')
+            .stroke(this.iconColor())
+            .strokeWidth(1.15)
+            .strokeLineCap(LineCapStyle.Round)
+            .fill(Color.Transparent)
+        } else if (this.kind === 'zoom') {
+          Rect({ width: 6.5, height: 6.5, radius: 1 })
+            .offset({ x: 1.75, y: 1.75 })
+            .stroke(this.iconColor())
+            .strokeWidth(1.15)
+            .strokeLineJoin(LineJoinStyle.Round)
+            .fill(Color.Transparent)
+        } else {
+          Path()
+            .commands('M2 2 L8 8 M8 2 L2 8')
+            .stroke(this.iconColor())
+            .strokeWidth(1.2)
+            .strokeLineCap(LineCapStyle.Round)
+            .fill(Color.Transparent)
+        }
+      }
+      .viewPort({ x: 0, y: 0, width: 10, height: 10 })
+      .width(11)
+      .height(11)
+      .opacity(this.hovered || this.pressed ? 1.0 : 0.82)
+      .hitTestBehavior(HitTestMode.None)
     }
     .id(this.kind === 'minimize' ? 'brewui-win-min' : (this.kind === 'zoom' ? 'brewui-win-zoom' : 'brewui-win-close'))
     .accessibilityText(this.kind === 'minimize' ? '最小化' : (this.kind === 'zoom' ? '最大化或还原' : '关闭'))
-    .width(38)
-    .height(28)
+    .width(34)
+    .height(26)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .borderRadius(6)
@@ -112,32 +136,31 @@ struct BrewUiMenuBarSlot {
           MenuBarControlButton({
             kind: 'minimize',
             command: 'gpui-window-minimize',
-            icon: $r('sys.symbol.minus'),
             menuKey: this.menuKey,
             windowId: this.windowId,
           })
           MenuBarControlButton({
             kind: 'zoom',
             command: 'gpui-window-zoom',
-            icon: $r('sys.symbol.square'),
             menuKey: this.menuKey,
             windowId: this.windowId,
           })
           MenuBarControlButton({
             kind: 'close',
             isClose: true,
-            icon: $r('sys.symbol.xmark'),
             menuKey: this.menuKey,
             windowId: this.windowId,
           })
         }
         .id('brewui-menubar-controls')
         .height(this.barHeight)
-        .padding({ right: 8 })
+        .padding({ right: 6 })
         .alignItems(VerticalAlign.Center)
       }
     }
     .width('100%')
+    .backgroundColor($r('app.color.menubar_bg'))
+    .border({ width: { bottom: 0.5 }, color: $r('app.color.menubar_border') })
   }
 }
 
