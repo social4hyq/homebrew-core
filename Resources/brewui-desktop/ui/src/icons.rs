@@ -56,6 +56,13 @@ pub const ALERT_TRIANGLE: &[u8] = icon_svg!(
 );
 pub const INFO: &[u8] =
     icon_svg!("<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v5M12 8h.01\"/>");
+pub const CHECK: &[u8] = icon_svg!("<path d=\"m5 12.5 4.5 4.5 9.5-9.5\"/>");
+pub const WINDOW_MINIMIZE: &[u8] =
+    b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"1.8\" stroke-linecap=\"round\"><path d=\"M5 12h14\"/></svg>";
+pub const WINDOW_MAXIMIZE: &[u8] =
+    b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"1.8\" stroke-linejoin=\"round\"><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\" rx=\"2\"/></svg>";
+pub const WINDOW_CLOSE: &[u8] =
+    b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"1.8\" stroke-linecap=\"round\"><path d=\"m6 6 12 12M18 6 6 18\"/></svg>";
 
 pub fn icon(data: &'static [u8], size: f32, color: Rgba) -> Svg {
     svg()

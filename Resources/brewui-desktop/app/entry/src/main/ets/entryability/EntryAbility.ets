@@ -55,7 +55,7 @@ export default class EntryAbility extends NativeAbility {
     new LazyPlugin(() => new ClipboardPlugin()),
     new LazyPlugin(() => new PermissionPlugin()),
     new LazyPlugin(() => new FilesPlugin()),
-    new LazyPlugin(() => new BrewUiMenuPlugin({ showMenuBar: true, handleKeyboardShortcuts: false })),
+    new LazyPlugin(() => new BrewUiMenuPlugin({ showMenuBar: false, handleKeyboardShortcuts: false })),
     new LazyPlugin(() => new NotificationPlugin({ scheme: 'brewui' })),
     new LazyPlugin(() => new SystemStatePlugin()),
     new LazyPlugin(() => new UrlPlugin()),

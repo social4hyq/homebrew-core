@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 55
+  revision 56
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r59"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "891d2193af96f4f3c9c6732c7cf4a6da54e8ba55cce034682661b74286b4b7a1"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r60"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "ec88cc81d488462c325ee555b09393389e4deed53cc8cb1066c7518ad9fa201d"
   end
 
   depends_on "node" => :build
@@ -361,9 +361,10 @@ class BrewuiDesktop < Formula
     assert_includes ui_lib, "/installed-info"
 
     assert_includes bytecode, "handleKeyboardShortcuts"
-    assert_includes bytecode, "brewui-menubar-controls"
-    assert_includes bytecode, "gpui-window-minimize"
-    assert_includes bytecode, "gpui-window-zoom"
+    assert_includes ui_lib, "brewui-gpui-menubar"
+    assert_includes ui_lib, "brewui-win-min"
+    assert_includes ui_lib, "brewui-win-zoom"
+    assert_includes ui_lib, "brewui-win-close"
 
     host = bin/"brewui-host"
     host_help = shell_output("#{host} --help")
