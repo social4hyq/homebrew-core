@@ -1,4 +1,3 @@
-diff --git a/src/platform_impl/ohos/mod.rs b/src/platform_impl/ohos/mod.rs
 --- a/src/platform_impl/ohos/mod.rs
 +++ b/src/platform_impl/ohos/mod.rs
 @@ -558,6 +558,32 @@
@@ -88,3 +87,15 @@ diff --git a/src/platform_impl/ohos/mod.rs b/src/platform_impl/ohos/mod.rs
    }
  
    pub fn is_resizable(&self) -> bool {
+@@ -746,9 +779,8 @@
+ 
+   pub fn set_cursor_visible(&self, _: bool) {}
+   pub fn drag_window(&self) -> Result<(), error::ExternalError> {
+-    Err(error::ExternalError::NotSupported(
+-      error::NotSupportedError::new(),
+-    ))
++    helper_window_action("startDrag");
++    Ok(())
+   }
+ 
+   pub fn drag_resize_window(

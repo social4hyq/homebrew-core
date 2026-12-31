@@ -112,6 +112,7 @@ export default class EntryAbility extends UIAbility {
     try {
       lc?.windowStageEventCallback?.onWindowStageCreate?.();
       windowStage.on('windowStageEvent', (event: window.WindowStageEventType) => {
+        this.hideWindowChrome(windowStage);
         lc?.windowStageEventCallback?.onWindowStageEvent?.(event as number);
       });
     } catch (e) {
@@ -120,6 +121,8 @@ export default class EntryAbility extends UIAbility {
     try {
       const win = windowStage.getMainWindowSync();
       win.setWindowLayoutFullScreen(false);
+      this.hideWindowChrome(windowStage);
+      setTimeout(() => this.hideWindowChrome(windowStage), 800);
       win.on('windowSizeChange', (size: window.Size) => {
         lc?.windowStageEventCallback?.onWindowSizeChange?.(size);
       });
@@ -138,6 +141,17 @@ export default class EntryAbility extends UIAbility {
     windowStage.loadContent('pages/Index').catch((err: Error) => {
       logErr('loadContent', err);
     });
+  }
+
+  private hideWindowChrome(windowStage: window.WindowStage): void {
+    try {
+      const w = windowStage.getMainWindowSync();
+      w.setWindowDecorVisible(false);
+      w.setWindowTitleButtonVisible(false, false, false);
+      w.setWindowTitleMoveEnabled(false);
+    } catch (e) {
+      logErr('hideWindowChrome', e as Error);
+    }
   }
 
   onWindowStageDestroy(): void {

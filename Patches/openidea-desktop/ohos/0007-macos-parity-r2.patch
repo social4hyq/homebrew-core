@@ -553,17 +553,3 @@ index 6316b8a9de053c5a0238bb60a9d21d836e08a2d1..ae03c3f17342eb3f2213659d79b378d7
      init(app);
      if !STATE.ready.load(Ordering::Acquire) {
          return;
-diff --git a/src/workbench/WindowControls.tsx b/src/workbench/WindowControls.tsx
-index f84cdd0a98c46b263c66c29e2de865b11ec78498..db9c48ab408ed2ba7a76e3531a4911add63c4356 100644
---- a/src/workbench/WindowControls.tsx
-+++ b/src/workbench/WindowControls.tsx
-@@ -107,7 +107,8 @@ export function WindowControls({
-   maximize?: boolean;
- }) {
-   const layout = usePlatform((s) => s.windowButtons);
--  const buttons = captionButtons(layout, side, dialog, maximize);
-+  const nativeCaptions = !dialog && typeof navigator !== "undefined" && navigator.userAgent.includes("OpenHarmony");
-+  const buttons = nativeCaptions ? [] : captionButtons(layout, side, dialog, maximize);
-   if (buttons.length === 0) return null;
-   return (
-     <div className={clsx(styles.captions, side === "left" && styles.captionsLeft)}>

@@ -1,0 +1,155 @@
+diff --git a/src/workbench/MainMenu.tsx b/src/workbench/MainMenu.tsx
+--- a/src/workbench/MainMenu.tsx
++++ b/src/workbench/MainMenu.tsx
+@@ -162,7 +162,7 @@
+ };
+ 
+ export function MainMenu({ row = false, ...props }: MainMenuProps) {
+-  const merged = useProject((s) => s.settings?.appearance?.mainMenuStyle === "merged");
++  const merged = useProject((s) => s.settings?.appearance?.mainMenuStyle === "merged") || (typeof navigator !== "undefined" && navigator.userAgent.includes("OpenHarmony"));
+   return <MainMenuBar key={`${merged}:${row}`} merged={merged} row={row} {...props} />;
+ }
+ 
+diff --git a/src/workbench/TitleBar.tsx b/src/workbench/TitleBar.tsx
+--- a/src/workbench/TitleBar.tsx
++++ b/src/workbench/TitleBar.tsx
+@@ -359,6 +359,7 @@
+ }) {
+   const overlay = usePlatform((s) => s.overlayTitleBar);
+   const frameless = usePlatform((s) => s.framelessTitleBar);
++  const ohosChrome = typeof navigator !== "undefined" && navigator.userAgent.includes("OpenHarmony");
+   const showMainMenu = frameless || isWebMode();
+   const windowButtons = usePlatform((s) => s.windowButtons);
+   const { map, shown, menu } = useToolbar();
+@@ -416,7 +417,7 @@
+       }}
+     >
+       {frameless && !menuRow && <WindowControls side="left" dialog={dialog} maximize={maximize} />}
+-      {showMainMenu && !minimal && !separateMenu && <MainMenu onExpandedChange={setMenuExpanded} />}
++      {showMainMenu && (!minimal || (ohosChrome && !dialog)) && !separateMenu && <MainMenu onExpandedChange={setMenuExpanded} />}
+       {title && (
+         <span className={styles.windowTitle} {...windowDragRegion}>
+           {typeof title === "string" ? <T>{title}</T> : title}
+diff --git a/src/workbench/WindowControls.tsx b/src/workbench/WindowControls.tsx
+--- a/src/workbench/WindowControls.tsx
++++ b/src/workbench/WindowControls.tsx
+@@ -19,16 +19,22 @@
+   void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => run(getCurrentWindow()));
+ }
+ 
+-function CloseButton() {
++function CloseButton({ dialog = false }: { dialog?: boolean }) {
+   return (
+     <button
+       type="button"
+       className={clsx(styles.caption, styles.captionClose)}
+       aria-label={t("window.caption.close")}
+       title={t("window.caption.close")}
+-      onClick={() => withWindow((w) => w.close())}
++      onClick={() => {
++        if (!dialog && typeof navigator !== "undefined" && navigator.userAgent.includes("OpenHarmony")) {
++          void import("@/features/app/closeGuard").then(({ quitApp }) => quitApp());
++          return;
++        }
++        withWindow((w) => w.close());
++      }}
+     >
+-      <Icon name="window-close" size={16} />
++      <Icon name="window-close" size={14} />
+     </button>
+   );
+ }
+@@ -42,7 +48,7 @@
+       title={t("window.caption.minimize")}
+       onClick={() => withWindow((w) => w.minimize())}
+     >
+-      <Icon name="window-minimize" size={16} />
++      <Icon name="window-minimize" size={14} />
+     </button>
+   );
+ }
+@@ -86,12 +92,12 @@
+           : withWindow((w) => w.toggleMaximize())
+       }
+     >
+-      <Icon name={restore ? "window-restore" : "window-maximize"} size={16} />
++      <Icon name={restore ? "window-restore" : "window-maximize"} size={14} />
+     </button>
+   );
+ }
+ 
+-const BUTTONS: Record<WindowButton, ComponentType> = {
++const BUTTONS: Record<WindowButton, ComponentType<{ dialog?: boolean }>> = {
+   minimize: MinimizeButton,
+   maximize: MaximizeButton,
+   close: CloseButton,
+@@ -113,7 +119,7 @@
+     <div className={clsx(styles.captions, side === "left" && styles.captionsLeft)}>
+       {buttons.map((button) => {
+         const Button = BUTTONS[button];
+-        return <Button key={button} />;
++        return <Button key={button} dialog={button === "close" ? dialog : undefined} />;
+       })}
+     </div>
+   );
+diff --git a/src/workbench/TitleBar.module.css b/src/workbench/TitleBar.module.css
+--- a/src/workbench/TitleBar.module.css
++++ b/src/workbench/TitleBar.module.css
+@@ -295,22 +295,24 @@
+   flex: none;
+   align-self: stretch;
+   display: flex;
+-  /* Flush with the window's top edge, above the toolbar's top inset. */
+-  margin-top: calc(-1 * var(--titlebar-pad-top));
+-  margin-left: 8px;
++  margin-top: 0;
++  margin-left: 4px;
++  margin-right: 6px;
++  align-self: center;
++  height: 28px;
+ }
+ .captionsLeft {
+   margin-left: 0;
+   margin-right: 8px;
+ }
+ .caption {
+-  width: 46px;
++  width: 30px;
+   height: 100%;
+   padding: 0;
+   display: inline-flex;
+   align-items: center;
+   justify-content: center;
+-  border-radius: 0;
++  border-radius: 5px;
+   background: transparent;
+   color: var(--fg-strong);
+ }
+diff --git a/src-tauri/src/commands/window.rs b/src-tauri/src/commands/window.rs
+--- a/src-tauri/src/commands/window.rs
++++ b/src-tauri/src/commands/window.rs
+@@ -474,11 +474,19 @@
+ #[tauri::command]
+ #[specta::specta]
+ pub fn app_quit(app: AppHandle, windows: State<'_, WindowsState>) {
+-    if windows.quitting() {
+-        return;
+-    }
+-    windows.set_quitting(true);
+-    windows::start_quit(&app);
++    #[cfg(target_env = "ohos")]
++    {
++        let _ = (app, windows);
++        let _ = crate::ohos_bridge::call_helper_sync("ohosWindowAction", Some("{\"action\":\"close\"}".to_string()), 5);
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
++        if windows.quitting() {
++            return;
++        }
++        windows.set_quitting(true);
++        windows::start_quit(&app);
++    }
+ }
+ 
+ /// A window vetoed the quit (user cancelled its unsaved-changes prompt).
