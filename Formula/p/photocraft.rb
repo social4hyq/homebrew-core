@@ -10,6 +10,11 @@ class Photocraft < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/photocraft-v0.25.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "90ec3e7ab46a41b5fa13df69ec23a02f55dfcaf53e65b1c040d3233e972abd7f"
+  end
+
   depends_on "rust" => :build
 
   def install
