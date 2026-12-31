@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell, systemPreferences } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, systemPreferences } = electron;
 const { registerWindowChrome } = require('./window-chrome-main.cjs');
 require('./system-theme.cjs').installSystemThemeBridge({
   log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
@@ -101,16 +102,40 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
     registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Claude' });
     const wcPreloadPath = path.join(__dirname, 'window-chrome-preload.cjs');
     const attachedChromeSessions = new WeakSet();
-    app.on('browser-window-created', (_event, win) => {
-      try {
-        const ses = win.webContents && win.webContents.session;
-        if (ses && !attachedChromeSessions.has(ses) && typeof ses.setPreloads === 'function') {
-          attachedChromeSessions.add(ses);
-          const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
-          if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
-        }
-      } catch {}
-    });
+    const OrigBrowserWindow = BrowserWindow;
+    if (typeof OrigBrowserWindow === 'function') {
+      const PatchedBrowserWindow = new Proxy(OrigBrowserWindow, {
+        construct(target, args, newTarget) {
+          const opts = args[0] && typeof args[0] === 'object' ? { ...args[0] } : {};
+          opts.titleBarStyle = 'hidden';
+          delete opts.frame;
+          if (opts.autoHideMenuBar === undefined) opts.autoHideMenuBar = true;
+          const win = Reflect.construct(target, [opts, ...args.slice(1)], newTarget);
+          try {
+            if (typeof win.setMenuBarVisibility === 'function') win.setMenuBarVisibility(false);
+            const ses = win.webContents && win.webContents.session;
+            if (ses && !attachedChromeSessions.has(ses) && typeof ses.setPreloads === 'function') {
+              attachedChromeSessions.add(ses);
+              const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
+              if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
+            }
+          } catch {}
+          return win;
+        },
+      });
+      const Module = require('node:module');
+      const origLoad = Module._load;
+      const wrappedElectron = new Proxy(electron, {
+        get(target, prop, receiver) {
+          if (prop === 'BrowserWindow') return PatchedBrowserWindow;
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      Module._load = function (request, parent, isMain) {
+        if (request === 'electron') return wrappedElectron;
+        return origLoad.call(this, request, parent, isMain);
+      };
+    }
     Object.defineProperty(process, 'resourcesPath', { value: payload, configurable: true });
     require('./claude-bootstrap.cjs');
   } catch (error) {
