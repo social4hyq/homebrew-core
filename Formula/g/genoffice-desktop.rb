@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 10
+  revision 11
 
   livecheck do
     url :stable
@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r14"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4e8c19c096ac67bf4148360da17f519aa23ac99bb8859306e14cc7303c4378bb"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r15"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "af659565e30843c2f0be340c5e05bbdada5d417e66b114ffb128e5b714d49ceb"
   end
 
   depends_on "genoffice" => :build
@@ -311,7 +311,7 @@ class GenofficeDesktop < Formula
            built_hap, embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v2/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v3/embed-unified-chrome.py").to_s,
            (libexec/"genoffice-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "genoffice-desktop"
 
@@ -391,7 +391,7 @@ class GenofficeDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v2"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v3"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
