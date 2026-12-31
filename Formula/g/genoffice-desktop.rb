@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 13
+  revision 14
 
   livecheck do
     url :stable
@@ -19,7 +19,6 @@ class GenofficeDesktop < Formula
     sha256 cellar: :any_skip_relocation, arm64_ohos: "7001d58a14f2e6111c2261e10c426472eb109728790507a8c4ed26982ac6e73d"
   end
 
-  depends_on "genoffice" => :build
   depends_on "gnu-tar" => :build
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
@@ -29,6 +28,13 @@ class GenofficeDesktop < Formula
   resource "electron-ohos" do
     url "https://gitcode.com/CPF-Electron/Electron/releases/download/v40.0.1/v40.0.1.20261028.2-release.zip"
     sha256 "5268fe3c994ec2ce48a999fd6b5029d9cb0e409b07c0395e2a6072e50cb3e1ac"
+  end
+
+  # Pin the embedded xlsx sidecar to the matching genoffice release bottle so an
+  # independent `genoffice` CLI formula bump cannot break desktop source builds.
+  resource "genoffice-sidecar" do
+    url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-v0.15.893-r1/genoffice-0.15.893.arm64_ohos.bottle.tar.gz"
+    sha256 "4a2a53fa8ff06a959678198d291905fda2983f37b974743306de96f5e2b9ab7a"
   end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
@@ -55,13 +61,6 @@ class GenofficeDesktop < Formula
   def install
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     RESOURCE_FILES.each { |file| odie "missing tap resource: #{file}" unless (tap_root/file).exist? }
-
-    # The xlsx sidecar comes from the `genoffice` formula (same release); keep
-    # the two in sync.
-    genoffice_version = Formula["genoffice"].version.to_s
-    if genoffice_version != version.to_s
-      odie "genoffice #{genoffice_version} does not match genoffice-desktop #{version}"
-    end
 
     # OHOS: styles for the caption buttons the tab strip paints itself:
     # full-height hit areas staying out of the strip's drag region, a
@@ -300,8 +299,13 @@ class GenofficeDesktop < Formula
     # suffix and stored entry keep it out of the native-library strip pipeline.
     built_hap = shell/"electron/build/default/outputs/default/electron-default-unsigned.hap"
     embed_spec = buildpath/"genoffice-sidecar-embed.json"
+    sidecar_dir = buildpath/"sidecar-pin"
+    sidecar_dir.mkpath
+    resource("genoffice-sidecar").stage sidecar_dir
+    sidecar_bin = Dir[sidecar_dir/"**/libexec/native/xlsx-sidecar"].find { |p| File.file?(p) }
+    odie "pinned xlsx-sidecar binary missing" if sidecar_bin.nil?
     embed_spec.write JSON.generate("files" => [
-      { "source" => (formula_opt_prefix("genoffice")/"libexec/native/xlsx-sidecar").to_s,
+      { "source" => sidecar_bin.to_s,
         "target" => "libs/arm64-v8a/xlsx-sidecar.bin", "mode" => 0755,
         "stored" => true, "executable" => true },
     ])
@@ -311,7 +315,7 @@ class GenofficeDesktop < Formula
            built_hap, embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v5/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
            (libexec/"genoffice-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "genoffice-desktop"
 
@@ -391,7 +395,7 @@ class GenofficeDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v5"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
