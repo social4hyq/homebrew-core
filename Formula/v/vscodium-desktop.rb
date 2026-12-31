@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 7
+  revision 8
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class VscodiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r18"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "4789ee587ab6b45ca880971bf0b5b0f7b3e5bec746888f840bee0c1fe143cfbf"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r19"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a51e16e8d59067ba783b2d55abb2899c18ec0477de61684d80a7e89f2346ab12"
   end
 
   depends_on "bash" => :build
@@ -281,7 +281,7 @@ class VscodiumDesktop < Formula
     odie "hvigor did not produce #{hap_built}" unless hap_built.file?
     libexec.install hap_built => "vscodium-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v2/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v3/embed-unified-chrome.py").to_s,
            (libexec/"vscodium-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node@24")/"node").to_s,
            "--formula", "vscodium-desktop"
     hap_file = libexec/"vscodium-desktop-unsigned.hap"
@@ -376,7 +376,7 @@ class VscodiumDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v2"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v3"
     system formula_opt_bin("node@24")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
