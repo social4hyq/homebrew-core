@@ -191,6 +191,80 @@ class TestAutobumpCustom(unittest.TestCase):
         self.assertIsNone(ac.evaluate_bump_policy("snow-shot-desktop", "1.8.3", "1.9.0", force=True))
         self.assertIsNone(ac.evaluate_bump_policy("magpie-desktop", "0.233.0", "0.234.0"))
 
+    def test_rewrite_opencv_formula(self) -> None:
+        opencv_text = (REPO_ROOT / "Formula/o/opencv.rb").read_text(encoding="utf-8")
+        out = ac.rewrite_opencv_formula(
+            opencv_text,
+            "https://github.com/opencv/opencv/archive/refs/tags/5.2.0.tar.gz",
+            "a" * 64,
+            "https://github.com/opencv/opencv_contrib/archive/refs/tags/5.2.0.tar.gz",
+            "b" * 64,
+        )
+        self.assertIn("opencv/archive/refs/tags/5.2.0.tar.gz", out)
+        self.assertIn("opencv_contrib/archive/refs/tags/5.2.0.tar.gz", out)
+        self.assertIn(f'sha256 "{"a" * 64}"', out)
+        self.assertIn(f'sha256 "{"b" * 64}"', out)
+        self.assertNotIn("\n  revision ", out)
+
+        ss_text = (REPO_ROOT / "Formula/s/snow-shot-opencv.rb").read_text(encoding="utf-8")
+        ss_out = ac.rewrite_opencv_formula(
+            ss_text,
+            "https://github.com/opencv/opencv/archive/refs/tags/4.15.0.tar.gz",
+            "c" * 64,
+            "https://github.com/opencv/opencv_contrib/archive/refs/tags/4.15.0.tar.gz",
+            "d" * 64,
+        )
+        self.assertIn("opencv/archive/refs/tags/4.15.0.tar.gz", ss_out)
+        self.assertIn("opencv_contrib/archive/refs/tags/4.15.0.tar.gz", ss_out)
+        self.assertNotIn("\n  revision ", ss_out)
+
+    def test_rewrite_genoffice_desktop_and_parse_bottle(self) -> None:
+        go_text = (REPO_ROOT / "Formula/g/genoffice.rb").read_text(encoding="utf-8")
+        parsed = ac.parse_formula_bottle("genoffice", go_text)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        ver, burl, bsha = parsed
+        self.assertTrue(ver)
+        self.assertTrue(burl.endswith(".arm64_ohos.bottle.tar.gz"))
+        self.assertEqual(len(bsha), 64)
+
+        gd_text = (REPO_ROOT / "Formula/g/genoffice-desktop.rb").read_text(encoding="utf-8")
+        out = ac.rewrite_genoffice_desktop(
+            gd_text,
+            "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.16.0.tar.gz",
+            "e" * 64,
+            burl,
+            bsha,
+        )
+        self.assertIn("genoffice/archive/refs/tags/v0.16.0.tar.gz", out)
+        self.assertIn(burl, out)
+        self.assertNotIn("\n  revision ", out)
+
+    def test_extract_and_rewrite_opencode_desktop(self) -> None:
+        import io
+        import tarfile
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            cargo = b'[workspace.dependencies]\nrune = { git = "https://github.com/anomalyco/rune", rev = "1234567890abcdef1234567890abcdef12345678" }\n'
+            info = tarfile.TarInfo("opencode-2.8.0/packages/desktop/Cargo.toml")
+            info.size = len(cargo)
+            tf.addfile(info, io.BytesIO(cargo))
+        rev = ac.extract_opencode_rune_rev(buf.getvalue())
+        self.assertEqual(rev, "1234567890abcdef1234567890abcdef12345678")
+
+        oc_text = (REPO_ROOT / "Formula/o/opencode-desktop.rb").read_text(encoding="utf-8")
+        out = ac.rewrite_opencode_desktop(
+            oc_text,
+            "https://github.com/anomalyco/opencode/archive/refs/tags/v2.8.0.tar.gz",
+            "1" * 64,
+            f"https://github.com/anomalyco/rune/archive/{rev}.tar.gz",
+            "2" * 64,
+        )
+        self.assertIn("opencode/archive/refs/tags/v2.8.0.tar.gz", out)
+        self.assertIn(f"rune/archive/{rev}.tar.gz", out)
+        self.assertNotIn("\n  revision ", out)
+
 
 if __name__ == "__main__":
     unittest.main()
