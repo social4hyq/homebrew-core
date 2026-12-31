@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 54
+  revision 55
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r58"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d5e486f7ee8f48b3ed20e7d2e5d1f81a18877d376526ff9959b374bdc5c9ce00"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r59"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "891d2193af96f4f3c9c6732c7cf4a6da54e8ba55cce034682661b74286b4b7a1"
   end
 
   depends_on "node" => :build

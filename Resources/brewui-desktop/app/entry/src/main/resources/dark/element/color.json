@@ -28,6 +28,8 @@
     { "name": "status_error", "value": "#F87171" },
     { "name": "status_error_subtle", "value": "#450A0A" },
     { "name": "border_default", "value": "#1F2937" },
-    { "name": "border_separator", "value": "#1A2332" }
+    { "name": "border_separator", "value": "#1A2332" },
+    { "name": "menubar_bg", "value": "#222222" },
+    { "name": "menubar_border", "value": "#303030" }
   ]
 }
