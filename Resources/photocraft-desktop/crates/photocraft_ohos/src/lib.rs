@@ -174,14 +174,12 @@ impl PhotocraftOhosApp {
 
         let config_dir = self.config_dir();
         let saved_prefs = photocraft_engine::prefs::read_saved(config_dir.as_deref());
+        // HarmonyOS PC already draws the native window title bar and controls,
+        // so always use TitleBarPref::System to avoid a duplicate caption row.
         let decision = window_policy::decide_for(
             Prefix::new("PHOTOCRAFT"),
             Backend::from_env(),
-            if saved_prefs.prefs.interface.system_title_bar {
-                TitleBarPref::System
-            } else {
-                TitleBarPref::Integrated
-            },
+            TitleBarPref::System,
         );
         let services = self.build_services(config_dir.as_deref());
         let mut session = Session::new();

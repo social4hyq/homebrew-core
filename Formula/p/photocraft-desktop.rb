@@ -4,6 +4,7 @@ class PhotocraftDesktop < Formula
   url "https://github.com/storytold/photocraft/archive/refs/tags/v0.25.0.tar.gz"
   sha256 "7e19198dbe861d37eab1e6db35108c2bedc435091d3cf21a90c3b317886935d5"
   license any_of: ["MIT", "Apache-2.0"]
+  revision 1
 
   livecheck do
     url :stable
@@ -11,8 +12,8 @@ class PhotocraftDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/photocraft-desktop-v0.25.0-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "e9dda8a16753f9f1cae062a3e0438a8699dea056133caa9e2c1f1aebb3e0bc86"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/photocraft-desktop-v0.25.0-r2"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0e9c2e8cdffdb5376a4746d86bb38e79c1549d60d0a315ecfb2a8bfb21b289e8"
   end
 
   depends_on "node" => :build
