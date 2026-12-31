@@ -5,7 +5,7 @@ class MulticaDesktop < Formula
   sha256 "b13158b76ddd03b42c02d747391cb6c865ded29b01839dd8aaf69f15233b4939"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
-  revision 8
+  revision 9
   livecheck do
     url :stable
     strategy :github_latest
