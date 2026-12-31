@@ -235,7 +235,7 @@ for line in "${CANDIDATES[@]}"; do
     "cd \"$TAP_IN_CONTAINER\" && git checkout -q main && git reset --hard -q main && git clean -fdq"
 
   case "$FORMULA" in
-    antigravity-cli|antigravity-desktop|zed-desktop|rscode-desktop|avalonia-openharmony|ghostty-desktop|libghostty-vt|qt-ohos-sdk|warp-desktop|warp-tui|dotnet|dotnet@11)
+    antigravity-cli|antigravity-desktop|zed-desktop|rscode-desktop|avalonia-openharmony|ghostty-desktop|libghostty-vt|qt-ohos-sdk|warp-desktop|warp-tui|dotnet|dotnet@11|opencv|snow-shot-opencv|genoffice-desktop|opencode-desktop)
       CUSTOM_META=""
       CUSTOM_RC=0
       CUSTOM_META=$(python3 "$(dirname "$0")/autobump_custom.py" update "$FORMULA" "$LATEST") || CUSTOM_RC=$?

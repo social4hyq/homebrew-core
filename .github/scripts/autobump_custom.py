@@ -49,6 +49,10 @@ CUSTOM_UPDATE = frozenset({
     "warp-tui",
     "dotnet",
     "dotnet@11",
+    "opencv",
+    "snow-shot-opencv",
+    "genoffice-desktop",
+    "opencode-desktop",
 })
 
 ANTIGRAVITY_CLI_MANIFEST = (
@@ -308,9 +312,9 @@ def _increment_revision_stanza(text: str) -> tuple[str, int]:
 
 def _replace_resource_url_sha(text: str, resource_name: str, new_url: str, new_sha: str) -> str:
     pattern = re.compile(
-        r'(  resource "' + re.escape(resource_name) + r'" do\n'
-        r'    url )"[^"]+"(\n'
-        r'    sha256 )"[^"]+"',
+        r'([ ]+resource "' + re.escape(resource_name) + r'" do\n'
+        r'[ ]+url )"[^"]+"(\n'
+        r'[ ]+sha256 )"[^"]+"',
         re.M,
     )
     if not pattern.search(text):
@@ -817,6 +821,150 @@ def update_dotnet(path: Path, latest_sha: str) -> dict[str, str]:
     }
 
 
+def rewrite_opencv_formula(
+    text: str,
+    new_url: str,
+    new_sha: str,
+    contrib_url: str,
+    contrib_sha: str,
+) -> str:
+    stable_re = re.compile(
+        r'(^  stable do\n    url )"[^"]+"(\n    sha256 )"[0-9a-f]{64}"',
+        re.M,
+    )
+    if stable_re.search(text):
+        text = stable_re.sub(rf'\g<1>"{new_url}"\g<2>"{new_sha}"', text, count=1)
+    else:
+        text = _replace_top_url_sha(text, new_url, new_sha)
+    text = _replace_resource_url_sha(text, "contrib", contrib_url, contrib_sha)
+    return _drop_revision_stanza(text)
+
+
+def parse_formula_bottle(formula_name: str, formula_text: str) -> tuple[str, str, str] | None:
+    """Return (version, bottle_url, bottle_sha256) from a formula's bottle block."""
+    m_url = re.search(r'^  url "([^"]+)"', formula_text, re.M)
+    m_ver = re.search(r'^  version "([^"]+)"', formula_text, re.M)
+    ver = m_ver.group(1) if m_ver else ""
+    if not ver and m_url:
+        m_num = re.search(r"(\d+(?:\.\d+)+)", m_url.group(1).rsplit("/", 1)[-1])
+        if m_num:
+            ver = m_num.group(1)
+    m_rev = re.search(r'^  revision (\d+)', formula_text, re.M)
+    rev_suffix = f"_{m_rev.group(1)}" if m_rev else ""
+    m_root = re.search(r'^\s+root_url "([^"]+)"', formula_text, re.M)
+    m_sha = re.search(r'^\s+sha256 .*arm64_ohos:\s*"([0-9a-f]{64})"', formula_text, re.M)
+    if not (ver and m_root and m_sha):
+        return None
+    bottle_url = f"{m_root.group(1).rstrip('/')}/{formula_name}-{ver}{rev_suffix}.arm64_ohos.bottle.tar.gz"
+    return ver, bottle_url, m_sha.group(1)
+
+
+def rewrite_genoffice_desktop(
+    text: str,
+    new_url: str,
+    new_sha: str,
+    sidecar_url: str,
+    sidecar_sha: str,
+) -> str:
+    text = _replace_top_url_sha(text, new_url, new_sha)
+    text = _replace_resource_url_sha(text, "genoffice-sidecar", sidecar_url, sidecar_sha)
+    return _drop_revision_stanza(text)
+
+
+def extract_opencode_rune_rev(tar_bytes: bytes) -> str | None:
+    """Read the pinned anomalyco/rune commit SHA from opencode's packages/desktop/Cargo.toml."""
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:*") as tf:
+        for member in tf.getmembers():
+            if member.isfile() and member.name.endswith("packages/desktop/Cargo.toml"):
+                f = tf.extractfile(member)
+                if f is None:
+                    continue
+                cargo = f.read().decode("utf-8", errors="replace")
+                m = re.search(
+                    r'git\s*=\s*"https://github\.com/anomalyco/rune(?:\.git)?"[^\n}]*rev\s*=\s*"([0-9a-f]{7,40})"',
+                    cargo,
+                )
+                if m:
+                    return m.group(1)
+    return None
+
+
+def rewrite_opencode_desktop(
+    text: str,
+    new_url: str,
+    new_sha: str,
+    rune_url: str | None = None,
+    rune_sha: str | None = None,
+) -> str:
+    text = _replace_top_url_sha(text, new_url, new_sha)
+    if rune_url and rune_sha:
+        text = _replace_resource_url_sha(text, "rune", rune_url, rune_sha)
+    return _drop_revision_stanza(text)
+
+
+def update_opencv(formula: str, path: Path, latest: str) -> dict[str, str]:
+    new_url = f"https://github.com/opencv/opencv/archive/refs/tags/{latest}.tar.gz"
+    contrib_url = f"https://github.com/opencv/opencv_contrib/archive/refs/tags/{latest}.tar.gz"
+    new_sha, _ = download_sha256(new_url)
+    contrib_sha, _ = download_sha256(contrib_url)
+    updated = rewrite_opencv_formula(path.read_text(encoding="utf-8"), new_url, new_sha, contrib_url, contrib_sha)
+    path.write_text(updated, encoding="utf-8")
+    return {
+        "branch": f"bump-{formula}-{latest}",
+        "title": f"{formula} {latest}",
+        "commit_msg": f"{formula}: update to {latest}",
+        "pr_body": f"Automated version bump ({formula} {latest}, syncing opencv_contrib {latest}).",
+        "version": latest,
+        "formula_path": str(path),
+    }
+
+
+def update_genoffice_desktop(path: Path, latest: str) -> dict[str, str]:
+    sidecar_path = formula_path_for("genoffice")
+    bottle = parse_formula_bottle("genoffice", sidecar_path.read_text(encoding="utf-8"))
+    if bottle is None or bottle[0] != latest:
+        cur = bottle[0] if bottle else "unknown"
+        raise SkipBump(f"genoffice bottle is at {cur}; waiting for {latest} before bumping genoffice-desktop")
+    _, sidecar_url, sidecar_sha = bottle
+    new_url = f"https://github.com/genspark-ai/genoffice/archive/refs/tags/v{latest}.tar.gz"
+    new_sha, _ = download_sha256(new_url)
+    updated = rewrite_genoffice_desktop(path.read_text(encoding="utf-8"), new_url, new_sha, sidecar_url, sidecar_sha)
+    path.write_text(updated, encoding="utf-8")
+    return {
+        "branch": f"bump-genoffice-desktop-{latest}",
+        "title": f"genoffice-desktop {latest}",
+        "commit_msg": f"genoffice-desktop: update to {latest}",
+        "pr_body": f"Automated version bump (genoffice-desktop {latest}, syncing genoffice-sidecar bottle).",
+        "version": latest,
+        "formula_path": str(path),
+    }
+
+
+def update_opencode_desktop(path: Path, latest: str) -> dict[str, str]:
+    new_url = f"https://github.com/anomalyco/opencode/archive/refs/tags/v{latest}.tar.gz"
+    new_sha, tar_bytes = download_sha256(new_url)
+    text = path.read_text(encoding="utf-8")
+    rune_url = None
+    rune_sha = None
+    rune_rev = extract_opencode_rune_rev(tar_bytes)
+    if rune_rev:
+        m_cur = re.search(r'resource "rune" do\n\s+url "https://github\.com/anomalyco/rune/archive/([0-9a-f]+)\.tar\.gz"', text)
+        if not m_cur or m_cur.group(1) != rune_rev:
+            rune_url = f"https://github.com/anomalyco/rune/archive/{rune_rev}.tar.gz"
+            rune_sha, _ = download_sha256(rune_url)
+    updated = rewrite_opencode_desktop(text, new_url, new_sha, rune_url, rune_sha)
+    path.write_text(updated, encoding="utf-8")
+    note = f", syncing rune {rune_rev[:12]}" if rune_url and rune_rev else ""
+    return {
+        "branch": f"bump-opencode-desktop-{latest}",
+        "title": f"opencode-desktop {latest}",
+        "commit_msg": f"opencode-desktop: update to {latest}",
+        "pr_body": f"Automated version bump (opencode-desktop {latest}{note}).",
+        "version": latest,
+        "formula_path": str(path),
+    }
+
+
 def cmd_update(formula: str, latest: str) -> int:
     path = formula_path_for(formula)
     if formula == "antigravity-cli":
@@ -839,6 +987,12 @@ def cmd_update(formula: str, latest: str) -> int:
         meta = update_dotnet_at_11(path, latest)
     elif formula == "dotnet":
         meta = update_dotnet(path, latest)
+    elif formula in ("opencv", "snow-shot-opencv"):
+        meta = update_opencv(formula, path, latest)
+    elif formula == "genoffice-desktop":
+        meta = update_genoffice_desktop(path, latest)
+    elif formula == "opencode-desktop":
+        meta = update_opencode_desktop(path, latest)
     else:
         raise BumpError(f"unsupported custom formula: {formula}")
     print(json.dumps(meta))
@@ -860,10 +1014,17 @@ def parse_branch_formula(branch: str, known_formulae: set[str]) -> str | None:
 
 
 def tap_dependencies(formula: str, known_formulae: set[str]) -> list[str]:
-    """Return sorted tap formula names that `formula` depends on."""
+    """Return sorted tap formula names that `formula` depends on (including embedded bottle resources)."""
     text = formula_path_for(formula).read_text(encoding="utf-8")
     deps: set[str] = set()
     for m in re.finditer(r'^\s*depends_on\s+"(?:social4hyq/core/)?([^"]+)"', text, re.M):
+        dep = m.group(1)
+        if dep != formula and dep in known_formulae:
+            deps.add(dep)
+    for m in re.finditer(
+        r'https://atomgit\.com/social4hyq/homebrew-core/releases/download/([^/\s"]+?)-v\d',
+        text,
+    ):
         dep = m.group(1)
         if dep != formula and dep in known_formulae:
             deps.add(dep)
