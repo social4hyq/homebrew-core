@@ -138,21 +138,6 @@ fn model_with(layouts: &[String], shown: Option<&str>, state: &MenuState) -> Val
     );
     json!([
         {
-            "id": "herdr",
-            "label": "Herdr",
-            "items": [
-                item("What's New", "app.whats_new", None, Some("clock")),
-                item("Check for Updates…", "app.settings", Some(json!({ "section": "updates" })), Some("settings")),
-                separator(),
-                item("Settings…", "app.settings", None, Some("settings")),
-                item("App Permissions…", "app.open_permissions", None, Some("server")),
-                separator(),
-                item("Hide Herdr", "app.hide", None, Some("minus")),
-                separator(),
-                item("Quit Herdr", "app.quit", None, Some("x")),
-            ]
-        },
-        {
             "id": "file",
             "label": "File",
             "items": [
@@ -168,6 +153,11 @@ fn model_with(layouts: &[String], shown: Option<&str>, state: &MenuState) -> Val
                 with_disabled(item("Close Pane", "pane.close", None, Some("x")), !state.focused_pane),
                 with_disabled(item("Close Tab", "tab.close", None, Some("x")), state.tabs == 0),
                 with_disabled(item("Close Space", "space.close", None, Some("x")), state.spaces == 0),
+                separator(),
+                item("Settings…", "app.settings", None, Some("settings")),
+                item("App Permissions…", "app.open_permissions", None, Some("server")),
+                separator(),
+                item("Quit Herdr", "app.quit", None, Some("x")),
             ]
         },
         {
@@ -218,7 +208,9 @@ fn model_with(layouts: &[String], shown: Option<&str>, state: &MenuState) -> Val
             "items": [
                 item("Keyboard Shortcuts", "app.help", None, Some("terminal")),
                 item("Welcome to Herdr", "app.welcome", None, Some("layers")),
+                item("What's New", "app.whats_new", None, Some("clock")),
                 separator(),
+                item("Check for Updates…", "app.settings", Some(json!({ "section": "updates" })), Some("settings")),
                 item("Send Feedback…", "app.feedback", None, Some("square-pen")),
             ]
         },
@@ -375,7 +367,7 @@ mod tests {
         let model = model(&layout_names, Some("terminals"));
         let native = menus(&layout_names, Some("terminals"));
         assert_eq!(native.len(), model.as_array().unwrap().len());
-        assert_eq!(native[0].name, "Herdr");
+        assert_eq!(native[0].name, "File");
         let view = native.iter().find(|m| m.name == "View").unwrap();
         assert!(matches!(view.items.first(), Some(MenuItem::Submenu(_))));
     }
