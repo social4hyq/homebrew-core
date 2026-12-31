@@ -48,6 +48,7 @@ test('only the local settings main frame can read or apply a proxy', async () =>
       };
       if (name === './tray.cjs') return {};
       if (name === './quit-confirmation.cjs') return { createQuitConfirmation: () => ({}) };
+      if (name === './window-chrome-main.cjs') return { registerWindowChrome() {} };
       return localRequire(name);
     },
   });

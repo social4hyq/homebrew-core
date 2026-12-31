@@ -6,7 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 8
+  revision 9
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -50,6 +50,9 @@ class DeepseekHarnessDesktop < Formula
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/_shared/web-shell/tray.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/deepseek-harness-desktop/app-package.json
     Resources/deepseek-harness-desktop/app/active-tasks.cjs
     Resources/deepseek-harness-desktop/app/config.json
@@ -97,6 +100,8 @@ class DeepseekHarnessDesktop < Formula
     cp res/"app/package.json", app
     cp res/"app/config.json", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
            tap_root/"Resources/_shared/waiting-page/waiting.html.in",
            res/"app/waiting.json", app/"waiting.html"
