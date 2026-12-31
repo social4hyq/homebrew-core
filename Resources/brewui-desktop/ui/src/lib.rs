@@ -7,6 +7,7 @@ mod desktop;
 mod edit;
 mod host;
 mod icons;
+mod inventory;
 mod l10n;
 mod layout;
 mod links;
