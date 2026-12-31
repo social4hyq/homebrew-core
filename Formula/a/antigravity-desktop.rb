@@ -6,7 +6,7 @@ class AntigravityDesktop < Formula
   sha256 "78a736776174209c47cc000b524e0adf69bf3eb577178630a58adcfc170bd311"
   license :cannot_represent # Google Terms of Service; closed-source prebuilt desktop app
 
-  revision 4
+  revision 5
   livecheck do
     url :homepage
     regex(%r{antigravity-hub/(\d+(?:\.\d+)+)-\d+/linux-arm/}i)
@@ -266,7 +266,7 @@ class AntigravityDesktop < Formula
     hap = libexec/"antigravity-desktop-unsigned.hap"
     libexec.install embedded_hap => "antigravity-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v4/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v5/embed-unified-chrome.py").to_s,
            (libexec/"antigravity-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "antigravity-desktop"
 
@@ -390,7 +390,7 @@ class AntigravityDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v4"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v5"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
