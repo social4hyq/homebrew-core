@@ -75,6 +75,9 @@ test('sandbox entry configures the CLI environment before loading upstream main'
       if (name === './system-theme.cjs') {
         return { installSystemThemeBridge: () => { themeBridgeInstalled = true; return () => {}; } };
       }
+      if (name === './window-chrome-main.cjs') {
+        return { registerWindowChrome() {} };
+      }
       if (name === './out/main/index.js') {
         assert.equal(env.HOME, '/app/data');
         assert.equal(env.MULTICA_AGENT_TEMP_BASE, '/app/data/cache/multica-agent');

@@ -5,7 +5,7 @@ class MulticaDesktop < Formula
   sha256 "b13158b76ddd03b42c02d747391cb6c865ded29b01839dd8aaf69f15233b4939"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
-  revision 7
+  revision 8
   livecheck do
     url :stable
     strategy :github_latest
@@ -49,6 +49,9 @@ class MulticaDesktop < Formula
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/_shared/embed-hap-files.py
     Resources/multica-desktop/app-package.json
     Resources/multica-desktop/assets/tray-icon.png
@@ -164,6 +167,8 @@ class MulticaDesktop < Formula
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     cp tap_root/"Resources/multica-desktop/embedded/main.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     rm_r app/"out" if (app/"out").exist?
     cp_r buildpath/"apps/desktop/out", app/"out"
     cp tap_root/"Resources/multica-desktop/assets/tray-icon.png", app/"out/main/tray-icon.png"
