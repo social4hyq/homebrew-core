@@ -6,7 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 2
+  revision 3
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -14,8 +14,8 @@ class DeepseekHarnessDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.4.1-alpha.1-r3"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "90a6ab905b86493bd59226516c25ade44cf918c5016c57e23ff4baf7921c9b52"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/deepseek-harness-desktop-v0.4.1-alpha.1-r4"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5b5f4c492ce1f89fc0c3aa1bc724dc170fb86c692a60bc9ae81c3ed199f3cf32"
   end
 
   depends_on "bash" => :build
@@ -253,7 +253,7 @@ class DeepseekHarnessDesktop < Formula
            embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "deepseek-harness-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v2/embed-unified-chrome.py").to_s,
            (libexec/"deepseek-harness-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "deepseek-harness-desktop"
 
@@ -336,7 +336,7 @@ class DeepseekHarnessDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v2"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
