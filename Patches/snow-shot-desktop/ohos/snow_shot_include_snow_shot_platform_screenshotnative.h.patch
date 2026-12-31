@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/include/snow_shot/platform/screenshotnative.h to support O
 
 --- a/snow_shot/include/snow_shot/platform/screenshotnative.h
 +++ b/snow_shot/include/snow_shot/platform/screenshotnative.h
-@@ -35,6 +35,12 @@
+@@ -37,6 +37,12 @@
  QRectF screenshotFocusedWindowBounds();
  bool screenshotScrollPermission();
  ScrollInputResult sendScreenshotScroll(const QRect& desktopSelection, const QPoint& delta);

@@ -2,7 +2,7 @@ OHOS: add the Camera Kit native bridge build dependency for snow-webcam.
 
 --- a/snow-crates/crates/snow-webcam/Cargo.toml
 +++ b/snow-crates/crates/snow-webcam/Cargo.toml
-@@ -9,6 +9,9 @@
+@@ -12,6 +12,9 @@
  snow-core = { path = "../snow-core" }
  snow-recording-model = { path = "../snow-recording-model" }
  

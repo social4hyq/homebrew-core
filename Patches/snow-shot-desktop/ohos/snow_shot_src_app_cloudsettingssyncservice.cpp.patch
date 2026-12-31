@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/app/cloudsettingssyncservice.cpp to integrate the OHOS
 
 --- a/snow_shot/src/app/cloudsettingssyncservice.cpp
 +++ b/snow_shot/src/app/cloudsettingssyncservice.cpp
-@@ -71,6 +71,8 @@
+@@ -76,6 +76,8 @@
  QString platform() {
  #ifdef Q_OS_MACOS
      return u"macos"_s;
@@ -11,16 +11,18 @@ OHOS: adapt snow_shot/src/app/cloudsettingssyncservice.cpp to integrate the OHOS
  #else
      return u"windows"_s;
  #endif
-@@ -322,7 +324,7 @@
+@@ -336,8 +338,8 @@
          return overlaps(a.afterNative, b.beforeNative) || overlaps(b.afterNative, a.beforeNative);
      }
-     const auto overlaps = [overlap](const auto& after, const auto& before) {
--        return std::ranges::any_of(after, [&](const auto& chord) {
-+        return std::any_of(after.cbegin(), after.cend(), [&](const auto& chord) {
-             return before.contains(chord) && shortcuts::conflictsOn(overlap, chord);
-         });
+     const auto overlaps = [](const auto& after, const auto& before) {
+-        return std::ranges::any_of(after,
+-                                   [&](const auto& chord) { return before.contains(chord); });
++        return std::any_of(after.cbegin(), after.cend(),
++                           [&](const auto& chord) { return before.contains(chord); });
      };
-@@ -970,9 +972,11 @@
+     return overlaps(a.after, b.before) || overlaps(b.after, a.before);
+ }
+@@ -1020,9 +1022,11 @@
                  // Local edits made while a repair was waiting for upload can
                  // change ownership even at the same server revision.
                  const bool pendingRepair =
@@ -33,5 +35,5 @@ OHOS: adapt snow_shot/src/app/cloudsettingssyncservice.cpp to integrate the OHOS
 +                                           edit.ready(revision);
 +                                });
                  if (profile.layoutEdits.isEmpty() && profile.deferredBindings.isEmpty() &&
-                     !pendingRepair) {
+                     !profile.shortcutProjectionDirty && !pendingRepair) {
                      recentCheck.start();

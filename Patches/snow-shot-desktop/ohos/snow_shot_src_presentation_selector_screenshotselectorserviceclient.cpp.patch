@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 
 --- a/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
 +++ b/snow_shot/src/presentation/selector/screenshotselectorserviceclient.cpp
-@@ -309,7 +309,467 @@
+@@ -309,6 +309,466 @@
          Qt::QueuedConnection);
  }
  
@@ -423,7 +423,7 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 +            publish(regions, true);
 +        }));
 +    return true;
- #else
++#else
 +    return false;
 +#endif
 +}
@@ -466,7 +466,6 @@ OHOS: adapt snow_shot/src/presentation/selector/screenshotselectorserviceclient.
 +    m_ohosPendingRefinement.reset();
 +}
 +
-+#else
+ #else
  // Native selector unavailable on unsupported platforms.
  struct ScreenshotSelectorServiceClient::CallbackBridge {};
- ScreenshotSelectorServiceClient::ScreenshotSelectorServiceClient(

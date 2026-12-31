@@ -11,7 +11,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/previewlayout.cpp to support OHOS OCR
          if (target.width() <= work.width())
              target.moveLeft(
                  std::clamp(result.left(), work.left(), work.right() - target.width() + 1));
-@@ -88,6 +88,14 @@
+@@ -88,9 +88,18 @@
      const qreal topEdge = std::clamp(qreal(result.y()) - gap, work.top(), work.bottom());
      const qreal rightEdge =
          std::clamp(qreal(result.x()) + result.width() + gap, work.left(), work.right());
@@ -26,7 +26,6 @@ OHOS: adapt snow_shot/src/presentation/ocr/previewlayout.cpp to support OHOS OCR
      const std::array<QSizeF, 3> available = {QSizeF(leftEdge - work.left(), work.height()),
                                               QSizeF(work.width(), topEdge - work.top()),
                                               QSizeF(work.right() - rightEdge, work.height())};
-@@ -94,3 +102,4 @@
 +#endif
      std::size_t direction = 0;
      qreal fittingScale = 0;

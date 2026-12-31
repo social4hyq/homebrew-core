@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/pinned/livewindowsource.cpp to support th
 
 --- a/snow_shot/src/presentation/pinned/livewindowsource.cpp
 +++ b/snow_shot/src/presentation/pinned/livewindowsource.cpp
-@@ -1066,8 +1066,12 @@
+@@ -1087,8 +1087,12 @@
  
  std::shared_ptr<LiveWindowSource> createLiveWindowSource(const LiveWindowTarget& target,
                                                           const QRect& selection) {

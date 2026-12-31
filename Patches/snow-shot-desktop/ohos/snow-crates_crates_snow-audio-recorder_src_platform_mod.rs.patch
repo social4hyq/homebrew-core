@@ -31,7 +31,7 @@ OHOS: select the OHAudio backend for snow-audio-recorder.
  impl AudioBackend for UnsupportedBackend {
      fn enumerate_devices(
          &self,
-@@ -41,9 +43,14 @@
+@@ -42,11 +44,16 @@
      Ok(Arc::new(windows::WasapiBackend::new(kind)?))
  }
  
@@ -39,11 +39,13 @@ OHOS: select the OHAudio backend for snow-audio-recorder.
 +#[cfg(not(any(target_os = "windows", target_os = "macos", target_env = "ohos")))]
  pub(crate) fn build_backend(_kind: AudioBackendKind) -> AudioResult<Arc<dyn AudioBackend>> {
      Ok(Arc::new(UnsupportedBackend))
-+}
-+
+ }
+ 
 +#[cfg(target_env = "ohos")]
 +pub(crate) fn build_backend(_kind: AudioBackendKind) -> AudioResult<Arc<dyn AudioBackend>> {
 +    Ok(Arc::new(ohos::OhosAudioBackend))
- }
- 
++}
++
+ #[cfg(target_os = "macos")]
+ mod macos;
  #[cfg(target_os = "macos")]

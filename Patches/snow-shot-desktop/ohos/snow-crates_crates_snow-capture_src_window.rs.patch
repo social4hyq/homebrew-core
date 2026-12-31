@@ -20,7 +20,7 @@ OHOS: adapt snow-crates/crates/snow-capture/src/window.rs for OHOS window identi
      pub fn windows_handle(self) -> CaptureResult<isize> {
          match self {
              Self::Windows { handle } => Ok(handle),
-@@ -32,6 +36,14 @@
+@@ -32,10 +36,19 @@
              )),
          }
      }
@@ -35,13 +35,12 @@ OHOS: adapt snow-crates/crates/snow-capture/src/window.rs for OHOS window identi
      pub fn session_id(&self) -> String {
          match self {
              Self::Windows { handle } => format!("windows:{:016x}", *handle as usize as u64),
-@@ -38,4 +50,5 @@
              Self::MacOS { id } => format!("macos:{id}"),
 +            Self::Ohos { id } => format!("ohos:{id}"),
          }
      }
      pub(crate) const fn key(&self) -> WindowKey {
-@@ -49,8 +62,12 @@
+@@ -49,10 +62,18 @@
      fn native_window_namespaces_do_not_alias() {
          let windows = WindowId::from_windows_handle(42);
          let macos = WindowId::from_macos_id(42);
@@ -54,7 +53,6 @@ OHOS: adapt snow-crates/crates/snow-capture/src/window.rs for OHOS window identi
          assert!(windows.macos_id().is_err());
          assert!(macos.windows_handle().is_err());
          assert_eq!(macos.macos_id().unwrap(), 42);
-@@ -57,2 +74,6 @@
 +        assert!(ohos.windows_handle().is_err());
 +        assert!(ohos.macos_id().is_err());
 +        assert_eq!(ohos.ohos_id().unwrap(), 42);

@@ -8,7 +8,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotclipboardcontent.cpp t
  #include "snow_shot/platform/applicationqos.h"
  #include "snow_shot/presentation/screenshotclipboardcontent.h"
  #include "snow_shot/app/supportedpinfiles.h"
-@@ -1361,6 +1362,25 @@
+@@ -1435,6 +1436,25 @@
                  snapshot->detachedImage = value.value<QPixmap>().toImage();
          }
      }

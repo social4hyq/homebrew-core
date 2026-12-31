@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/components/titlebarwidget.cpp to integrat
 
 --- a/snow_shot/src/presentation/components/titlebarwidget.cpp
 +++ b/snow_shot/src/presentation/components/titlebarwidget.cpp
-@@ -267,7 +267,7 @@
+@@ -268,7 +268,7 @@
  }
  
  void TitleBarWidget::mousePressEvent(QMouseEvent* event) {

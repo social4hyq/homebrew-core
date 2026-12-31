@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotscrollingthumbnai
      explicit ScreenshotScrollingThumbnailWidget(QWidget& parent);
  
      [[nodiscard]] static QSize initialSize(ScreenshotScrollingRecognitionMode mode,
-@@ -56,6 +59,9 @@
+@@ -55,6 +58,9 @@
      void hoverSourceRectChanged(const QRect& sourceRect, std::optional<int> draggedBoundary);
      void trimBoundaryMoved(ScreenshotScrollingTrimEdge edge, int position);
  

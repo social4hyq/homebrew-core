@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
 
 --- a/snow_shot/src/presentation/services/screenshotmanualsave.cpp
 +++ b/snow_shot/src/presentation/services/screenshotmanualsave.cpp
-@@ -4,6 +4,9 @@
+@@ -4,15 +4,33 @@
  #include "snow_shot/presentation/screenshotencodingsettings.h"
  #include "snow_shot/presentation/screenshotexportartifact.h"
  #include "snow_shot/runtime/runtimeactivitytracker.h"
@@ -12,7 +12,6 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
  
  #include <QCoreApplication>
  #include <QEvent>
-@@ -10,6 +13,10 @@
  #include <QFileDialog>
 +#include <QFile>
  #include <QFileInfo>
@@ -23,7 +22,6 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
  #include <utility>
  
  namespace {
-@@ -16,3 +23,14 @@
 +#ifdef Q_OS_HARMONY
 +QString stagedUserFilePath() {
 +    const QString cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
@@ -53,7 +51,7 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
          if (m_dialog) {
              disconnect(m_dialog, nullptr, this, nullptr);
              m_dialog->reject();
-@@ -102,6 +128,21 @@
+@@ -102,16 +128,69 @@
          const auto destination =
              screenshotManualSaveDestination(paths.first(), m_dialog->selectedNameFilter());
          m_writing = true;
@@ -75,7 +73,6 @@ OHOS: adapt snow_shot/src/presentation/services/screenshotmanualsave.cpp to supp
          const QPointer<NativeSaveSession> guard(this);
          if (m_saving)
              m_saving();
-@@ -108,10 +149,48 @@
          if (!guard || m_finished)
              return;
          if (!m_source->requestSaveToPath(

@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
 
 --- a/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
 +++ b/snow_shot/src/presentation/recording/screenrecordingcontroller.cpp
-@@ -51,12 +51,10 @@
+@@ -52,12 +52,10 @@
  #include "snow_shot/presentation/styles/themecolorscheme.h"
  #include "snow_shot/presentation/screenrecordingfolder.h"
  
@@ -15,7 +15,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
  
  #include "snow_capture.h"
  #include "snow_recording.h"
-@@ -75,6 +73,7 @@
+@@ -73,6 +71,7 @@
  #include <QApplication>
  #include <QClipboard>
  #include <QDir>
@@ -23,7 +23,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
  #include <QFileInfo>
  #include <QPushButton>
  #include <QMimeData>
-@@ -416,6 +415,7 @@
+@@ -424,6 +423,7 @@
          exports.completed = [this](const auto& request, const auto& state) {
              deliverExport(request, state);
          };
@@ -31,7 +31,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          QObject::connect(
              &snow_shot::storage::ApplicationStorage::instance().configuration(),
              &snow_shot::storage::ConfigurationStore::valueChanged, &owner,
-@@ -729,10 +729,24 @@
+@@ -757,10 +757,24 @@
      }
  
      void showRecordingControls() {
@@ -56,7 +56,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      }
  
      RecordingOutputSettings outputSettings() const {
-@@ -939,6 +953,21 @@
+@@ -967,6 +981,21 @@
          return true;
      }
  
@@ -78,7 +78,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      void connectToolbar() {
          ScreenshotToolPalette* palette =
              toolbarWindow != nullptr ? toolbarWindow->palette() : nullptr;
-@@ -1472,6 +1501,7 @@
+@@ -1501,6 +1530,7 @@
          const auto saved = RecordingOptions::load();
          updateWebcamEnabled(saved.webcamEnabled);
          setOption(options, saved);
@@ -86,7 +86,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          keyboardSettingsRefreshPending = false;
          webcamSettingsRefreshPending = false;
          followSettingsRefreshPending = false;
-@@ -1484,6 +1514,41 @@
+@@ -1513,6 +1543,41 @@
          }
      }
  
@@ -128,7 +128,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      StartResult start() {
          if (sessionEnding)
              return StartResult::Unavailable;
-@@ -1508,6 +1573,10 @@
+@@ -1537,6 +1602,10 @@
              setCaptureActivity(false);
              return StartResult::PermissionDenied;
          }
@@ -139,7 +139,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          setCaptureActivity(true);
          if (!uiSession)
              return StartResult::Unavailable;
-@@ -1790,6 +1859,19 @@
+@@ -1821,6 +1890,19 @@
                  config.follow_mouse_smooth_movement = options.followMouseSmoothMovement;
                  config.follow_mouse_reduce_jitter = options.followMouseReduceJitter;
                  config.follow_mouse_optimize_full_screen = options.followMouseOptimizeFullScreen;
@@ -159,7 +159,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
              }
              const QDateTime outputTimestamp = QDateTime::currentDateTime();
              const QString directoryTemplate = settings.videoSaveDirectory();
-@@ -2099,6 +2181,18 @@
+@@ -2137,6 +2219,18 @@
              QStringLiteral("recording.export_finished"), {},
              {{QStringLiteral("operation"), request.recordingId},
               {QStringLiteral("task_id"), request.id}});
@@ -178,7 +178,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
          if (request.copy)
              copyFileToClipboard(request.destination);
          if (guard)
-@@ -2289,6 +2383,21 @@
+@@ -2327,6 +2421,21 @@
              emit owner.exportNotificationRequested(path);
      }
  
@@ -200,7 +200,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      bool pollSessionLiveness() {
          if (recordingSession == nullptr || sessionStatus.busy() ||
              sessionStatus.state() == ScreenshotToolPalette::RecordingState::Idle) {
-@@ -3053,7 +3162,9 @@
+@@ -3098,7 +3207,9 @@
          if (followSettingsRefreshPending && !automationOwned() && recordingOptionsEditable()) {
              followSettingsRefreshPending = false;
              const snow_shot::storage::RecordingSettings settings;
@@ -211,7 +211,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
              setOption(options.followMouseSmoothMovement, settings.followMouseSmoothMovement());
              setOption(options.followMouseReduceJitter, settings.followMouseReduceJitter());
              setOption(options.followMouseOptimizeFullScreen,
-@@ -3164,6 +3275,7 @@
+@@ -3209,6 +3320,7 @@
      }
  
      PermissionCheck permissionCheck;
@@ -219,7 +219,7 @@ OHOS: adapt snow_shot/src/presentation/recording/screenrecordingcontroller.cpp t
      bool sessionEnding = false;
      QJsonObject automationOptions;
      QString automationError;
-@@ -3377,6 +3489,10 @@
+@@ -3422,6 +3534,10 @@
  }
  #endif
  

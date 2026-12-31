@@ -7,13 +7,13 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotqrrecognitionservice.cpp to
      if (modelsReadable) {
          try {
 +#ifdef Q_OS_HARMONY
-             created.qr = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(
++            created.qr = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(
 +                modelsDirectory.filePath(QStringLiteral("detect.prototxt")).toStdString(),
 +                modelsDirectory.filePath(QStringLiteral("detect.caffemodel")).toStdString(),
 +                modelsDirectory.filePath(QStringLiteral("sr.prototxt")).toStdString(),
 +                modelsDirectory.filePath(QStringLiteral("sr.caffemodel")).toStdString());
 +#else
-+            created.qr = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(
+             created.qr = cv::makePtr<cv::wechat_qrcode::WeChatQRCode>(
                  std::move(detectorPrototxt), std::move(detectorCaffeModel),
                  std::move(superResolutionPrototxt), std::move(superResolutionCaffeModel));
 +#endif

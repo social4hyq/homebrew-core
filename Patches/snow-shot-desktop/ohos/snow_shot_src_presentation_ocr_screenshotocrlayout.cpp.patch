@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrlayout.cpp to support OH
 
 --- a/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
 +++ b/snow_shot/src/presentation/ocr/screenshotocrlayout.cpp
-@@ -81,7 +81,7 @@
+@@ -82,7 +82,7 @@
  }
  
  bool hasFiniteQuad(const QPolygonF& quad) {
@@ -11,7 +11,7 @@ OHOS: adapt snow_shot/src/presentation/ocr/screenshotocrlayout.cpp to support OH
                 return std::isfinite(point.x()) && std::isfinite(point.y());
             });
  }
-@@ -100,10 +100,16 @@
+@@ -101,10 +101,16 @@
              return 0;
          // Sort around the strongest sample so angles on either side of 180° stay adjacent.
          const qreal reference =

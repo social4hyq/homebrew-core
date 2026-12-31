@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/include/snow_shot/presentation/screenshotcontroller.h to s
 
 --- a/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
 +++ b/snow_shot/include/snow_shot/presentation/screenshotcontroller.h
-@@ -167,6 +167,9 @@
+@@ -176,6 +176,9 @@
      void captureAndStartScreenRecording();
      void startOrStopScreenRecordingAndCopy();
      void openScreenRecordingFolder();

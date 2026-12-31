@@ -2,12 +2,28 @@ OHOS: adapt snow_shot/src/presentation/services/globalshortcutmanager.cpp to int
 
 --- a/snow_shot/src/presentation/services/globalshortcutmanager.cpp
 +++ b/snow_shot/src/presentation/services/globalshortcutmanager.cpp
-@@ -502,7 +502,7 @@
+@@ -268,10 +268,11 @@
+         for (const auto action : ALL_ACTIONS) {
+             if (action == *owner || action == *registered || !globalActionSupportedInBuild(action))
+                 continue;
+-            if (std::ranges::any_of(m_shortcuts[actionIndex(action)], [&](const auto& other) {
+-                    return shortcuts::bindingsConflict(other, binding,
+-                                                       shortcuts::ShortcutPolicy::Native);
+-                }))
++            if (std::any_of(m_shortcuts[actionIndex(action)].cbegin(),
++                            m_shortcuts[actionIndex(action)].cend(), [&](const auto& other) {
++                                return shortcuts::bindingsConflict(
++                                    other, binding, shortcuts::ShortcutPolicy::Native);
++                            }))
+                 conflict.conflictOwners.append(action);
+         }
+         return conflict;
+@@ -315,7 +316,7 @@
          for (GlobalShortcutAction action : ALL_ACTIONS) {
              const auto& desired = m_shortcuts[actionIndex(action)];
-             if (registrationEligible(action) &&
+             if (registrationEligible(action, suppressed) &&
 -                std::ranges::any_of(desired, [&identity](const auto& candidate) {
 +                std::any_of(desired.cbegin(), desired.cend(), [&identity](const auto& candidate) {
                      return runtimeIdentityKey(candidate) == identity;
                  })) {
-                 return action == requester ? std::nullopt : std::optional{action};
+                 return action;
