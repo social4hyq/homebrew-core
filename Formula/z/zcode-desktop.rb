@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 20
+  revision 21
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
@@ -19,8 +19,8 @@ class ZcodeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r25"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "315544153b8396fb44de29e35b2e83a1f6b2591d3db965b84ac29e93f327c66c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/zcode-desktop-v4.2.0-r26"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "40347efd2eb59093345d83e7670424090dbdfee137b300e97bd9277aeeeb2372"
   end
 
   depends_on "bun" => :build

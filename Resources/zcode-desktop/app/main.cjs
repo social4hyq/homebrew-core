@@ -317,8 +317,8 @@ app.whenReady().then(() => {
   });
   if (shellWindow.webContents && typeof shellWindow.webContents.on === 'function' && typeof shellWindow.webContents.insertCSS === 'function') {
     const inlineChromeCss =
-      'html body #ohos-wc-bar { height: 42px !important; padding: 0 8px !important; }\n' +
-      '#sidebar aside > div > div:first-child { padding-left: 40px !important; }\n';
+      'html body #ohos-wc-bar { height: 48px !important; padding: 0 10px !important; }\n' +
+      'div[class*="topoverlayer"] { left: 40px !important; }\n';
     shellWindow.webContents.on('dom-ready', () => {
       try { shellWindow.webContents.insertCSS(inlineChromeCss).catch(() => {}); } catch {}
     });
