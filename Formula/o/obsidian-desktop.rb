@@ -7,10 +7,10 @@ class ObsidianDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 7
+  revision 8
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.16.2-r8"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "2ac17749a6c47131a91f75ef9fcc10618804e6fa10e335de25c4559b88f741b9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/obsidian-desktop-v1.16.2-r9"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "310693e847747b12e343793ed57760df665f1abec1ec69a4f44fa50e0e7eb9e2"
   end
 
   depends_on "gnu-tar" => :build
@@ -261,9 +261,6 @@ class ObsidianDesktop < Formula
     # were previously baked into the private image.
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
-
-    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
 
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
