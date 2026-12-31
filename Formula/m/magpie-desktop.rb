@@ -6,7 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 9
+  revision 10
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r17"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9266ca928d8fda1497daa0921c65fc2d83c96078415e05e60f957116f444f764"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r18"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "86cde629d9d182de8afe41129da2d9a8c4ca4a23cd33db65fd8fb91044955094"
   end
 
   depends_on "gnu-tar" => :build
@@ -176,7 +176,7 @@ class MagpieDesktop < Formula
            embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "magpie-desktop-unsigned.hap"
     system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v2/embed-unified-chrome.py").to_s,
+           (tap_root/"Resources/_shared/unified-chrome-v3/embed-unified-chrome.py").to_s,
            (libexec/"magpie-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
            "--formula", "magpie-desktop"
 
@@ -254,7 +254,7 @@ class MagpieDesktop < Formula
     assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
     assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v2"
+    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v3"
     system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
            (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")

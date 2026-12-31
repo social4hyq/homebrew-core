@@ -1,0 +1,185 @@
+{
+  "magpie-desktop": {
+    "appName": "Magpie",
+    "patches": [
+      {
+        "file": "main.cjs",
+        "find": "title: 'Magpie', width: 1100, height: 760,",
+        "replace": "frame: false,\n      titleBarStyle: 'hidden',\n      title: 'Magpie', width: 1100, height: 760,",
+        "count": 1
+      }
+    ]
+  },
+  "deepseek-harness-desktop": {
+    "appName": "DeepSeek Harness",
+    "patches": [
+      {
+        "file": "main.cjs",
+        "find": "shellWindow = new BrowserWindow({",
+        "replace": "shellWindow = new BrowserWindow({\n    frame: false,\n    titleBarStyle: 'hidden',",
+        "count": 1
+      },
+      {
+        "file": "main.cjs",
+        "find": "shellWindow.setWindowButtonVisibility(true);",
+        "replace": "shellWindow.setWindowButtonVisibility(false);",
+        "count": 1
+      },
+      {
+        "file": "main.cjs",
+        "find": "width: 420, height: 390, autoHideMenuBar: true",
+        "replace": "frame: false, titleBarStyle: \"hidden\", width: 420, height: 390, autoHideMenuBar: true",
+        "count": 1
+      }
+    ]
+  },
+  "t3-code-desktop": {
+    "appName": "T3 Code",
+    "patches": [
+      {
+        "file": "main.cjs",
+        "find": "const window = new BrowserWindow({",
+        "replace": "const window = new BrowserWindow({\n    frame: false,\n    titleBarStyle: 'hidden',",
+        "count": 1
+      }
+    ]
+  },
+  "zcode-desktop": {
+    "appName": "ZCode",
+    "patches": [
+      {
+        "file": "main.cjs",
+        "find": "shellWindow = new BrowserWindow({",
+        "replace": "shellWindow = new BrowserWindow({\n    frame: false,\n    titleBarStyle: 'hidden',",
+        "count": 1
+      }
+    ]
+  },
+  "orca-desktop": {
+    "appName": "Orca",
+    "patches": [
+      {
+        "file": "main.cjs",
+        "find": "preload: path.join(__dirname, 'window-chrome.cjs'),",
+        "replace": "preload: path.join(__dirname, 'unified-chrome-preload.cjs'),",
+        "count": 1
+      },
+      {
+        "file": "main.cjs",
+        "find": "titleBarStyle: 'hidden',",
+        "replace": "frame: false,\n    titleBarStyle: 'hidden',",
+        "count": 1
+      }
+    ]
+  },
+  "antigravity-desktop": {
+    "appName": "Antigravity",
+    "patches": [
+      {
+        "file": "antigravity-bootstrap.cjs",
+        "find": "title: 'Antigravity',\n    width: 1440,",
+        "replace": "title: 'Antigravity',\n    frame: false, titleBarStyle: 'hidden',\n    width: 1440,",
+        "count": 1
+      },
+      {
+        "file": "antigravity-bootstrap.cjs",
+        "find": "title: 'Hybrora AGY',\n    width: 660,",
+        "replace": "title: 'Hybrora AGY',\n    frame: false, titleBarStyle: 'hidden',\n    width: 660,",
+        "count": 1
+      }
+    ]
+  },
+  "claude-code-desktop": {
+    "appName": "Claude",
+    "patches": [
+      {
+        "file": "shell.cjs",
+        "find": "width: 680, height: 560, title: 'Hybrora CC',",
+        "replace": "frame: false, titleBarStyle: 'hidden', width: 680, height: 560, title: 'Hybrora CC',",
+        "count": 1
+      },
+      {
+        "file": "claude-code-platform-patch.cjs",
+        "find": "'titleBarStyle:\"default\",frame:!0,icon:'",
+        "replace": "'titleBarStyle:\"hidden\",icon:'",
+        "count": 1
+      }
+    ]
+  },
+  "codex-desktop": {
+    "appName": "Codex",
+    "patches": [
+      {
+        "file": "main.cjs",
+        "find": "backgroundColor: '#eef2ef', autoHideMenuBar: true,",
+        "replace": "frame: false, titleBarStyle: 'hidden', backgroundColor: '#eef2ef', autoHideMenuBar: true,",
+        "count": 1
+      }
+    ]
+  },
+  "genoffice-desktop": {
+    "appName": "GenOffice",
+    "hideSelectors": [
+      ".window-controls, .tab-bar-caption-spacer, .tab-app-menu-btn"
+    ],
+    "cssRules": [
+      [
+        ".tab-bar-drag-spacer",
+        "width",
+        "16px"
+      ],
+      [
+        ".tab-bar-drag-spacer",
+        "flex",
+        "0 0 16px"
+      ],
+      [
+        ".tab-bar-drag-spacer",
+        "min-width",
+        "16px"
+      ]
+    ]
+  },
+  "multica-desktop": {
+    "appName": "Multica",
+    "patches": [
+      {
+        "file": "out/main/*.js",
+        "find": "return { backgroundColor };",
+        "replace": "return { backgroundColor, titleBarStyle: \"hidden\" };",
+        "count": 1
+      }
+    ]
+  },
+  "obsidian-desktop": {
+    "appName": "Obsidian",
+    "patches": [
+      {
+        "file": "shell.cjs",
+        "find": "new BrowserWindow({ width: 640, height: 420, title: 'Hybrora OBN',",
+        "replace": "new BrowserWindow({ frame: false, titleBarStyle: 'hidden', width: 640, height: 420, title: 'Hybrora OBN',",
+        "count": 1
+      }
+    ],
+    "hideSelectors": [
+      ".titlebar-button-container.mod-right"
+    ]
+  },
+  "bruno-desktop": {
+    "appName": "Bruno",
+    "hideSelectors": [
+      "button[aria-label=\"Minimize\"], button[aria-label=\"Maximize\"], button[aria-label=\"Close\"]"
+    ]
+  },
+  "vscodium-desktop": {
+    "appName": "VSCodium",
+    "patches": [
+      {
+        "file": "out/vs/workbench/workbench.desktop.main.js",
+        "find": "function A$(s,o,e){",
+        "replace": "function A$(s,o,e){if(Nk)return!1;",
+        "count": 1
+      }
+    ]
+  }
+}
