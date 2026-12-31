@@ -9,7 +9,7 @@ class ZcodeDesktop < Formula
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-  revision 20
+  revision 21
 
   livecheck do
     url "https://raw.githubusercontent.com/zai-org/ZCode/main/package.json"
