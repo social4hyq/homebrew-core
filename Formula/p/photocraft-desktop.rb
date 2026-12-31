@@ -10,6 +10,11 @@ class PhotocraftDesktop < Formula
     strategy :github_latest
   end
 
+  bottle do
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/photocraft-desktop-v0.25.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e9dda8a16753f9f1cae062a3e0438a8699dea056133caa9e2c1f1aebb3e0bc86"
+  end
+
   depends_on "node" => :build
   depends_on "ohos-hap-clt" => :build
   depends_on "ohos-sdk" => :build
