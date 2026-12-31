@@ -6,7 +6,7 @@ class BrunoDesktop < Formula
   # Tap-authored shell scripts and MIT-licensed Bruno on the CPF-Electron
   # runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 26
+  revision 27
 
   livecheck do
     url :stable
@@ -202,9 +202,6 @@ class BrunoDesktop < Formula
     ENV["LD_LIBRARY_PATH"] = "#{clt}/lib:#{clang_lib}"
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
-
-    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
 
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
