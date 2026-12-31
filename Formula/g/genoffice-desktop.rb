@@ -15,8 +15,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r19"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7ddb194ab96e6a4607b7c9de3677e8f10b7430f61fcdace4f50eb6694777b588"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r20"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "261ff02adf97963d86dc31b2b84ab8a7d7eb35dd528740db41f81c09dee03a03"
   end
 
   depends_on "gnu-tar" => :build
