@@ -6,7 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 15
+  revision 16
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0c807f1df21fa0ee0e2f1caa0f3eb191df0278fb10a32561767ba890c3f952fc"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8e1ff30af6be1b596052984b2633fbde054d67a43b6a1a2a31ce53a1d2873086"
   end
 
   depends_on "gnu-tar" => :build
@@ -44,6 +44,9 @@ class MagpieDesktop < Formula
     Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/magpie-web/shared-web.cjs
     Resources/_shared/web-shell/tray.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/magpie-desktop/app-package.json
     Resources/magpie-desktop/app/active-sessions.cjs
     Resources/magpie-desktop/app/config.json
@@ -78,6 +81,8 @@ class MagpieDesktop < Formula
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/magpie-web/shared-web.cjs", app
     cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     package = JSON.parse((res/"app/package.json").read)
     (app/"package.json").write JSON.generate(package.merge("version" => version.to_s))
 
@@ -263,6 +268,8 @@ class MagpieDesktop < Formula
     assert_match "#{entry}/connect.html", listing
     assert_match "#{entry}/shared-web.cjs", listing
     assert_match "#{entry}/tray.cjs", listing
+    assert_match "#{entry}/window-chrome-main.cjs", listing
+    assert_match "#{entry}/window-chrome-preload.cjs", listing
     assert_match "#{entry}/active-sessions.cjs", listing
     assert_match "#{entry}/quit-confirmation.cjs", listing
     package = JSON.parse(shell_output("unzip -p #{hap} #{entry}/package.json"))
