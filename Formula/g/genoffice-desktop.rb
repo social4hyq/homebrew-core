@@ -7,7 +7,7 @@ class GenofficeDesktop < Formula
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 14
+  revision 15
 
   livecheck do
     url :stable
@@ -314,10 +314,6 @@ class GenofficeDesktop < Formula
            tap_root/"Resources/_shared/embed-hap-files.py",
            built_hap, embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap
-    system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
-           (libexec/"genoffice-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
-           "--formula", "genoffice-desktop"
 
     # The ACL variant also requests the ACL-gated permissions (user files)
     # and the two kernel ACLs (WebAssembly for pdfium/rhwp).
@@ -391,13 +387,9 @@ class GenofficeDesktop < Formula
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/genoffice-desktop", descriptor["id"]
     hap = libexec/"genoffice-desktop-unsigned.hap"
-    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
-    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
-           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
+    app_pkg_json = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "out/main/index.js", app_pkg_json.fetch("main")
+    refute_includes app_pkg_json.fetch("main"), "unified-chrome"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.genoffice", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
@@ -423,7 +415,7 @@ class GenofficeDesktop < Formula
     ].each { |entry| assert_match entry, listing }
 
     package = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "unified-chrome-entry.cjs", package.fetch("main")
+    assert_equal "out/main/index.js", package.fetch("main")
     main_bundle = "resources/resfile/resources/app/out/main/index.js"
     assert_includes listing, main_bundle
     assert_includes shell_output("unzip -p #{hap} #{main_bundle}"), "/api/tool_cli/me"
