@@ -1,4 +1,4 @@
-import { AbilityConstant, Configuration, Permissions, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, Permissions, Want } from '@kit.AbilityKit';
 import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
 import bundleManager from '@ohos.bundle.bundleManager';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -338,7 +338,17 @@ export default class EntryAbility extends NativeAbility {
     return true;
   }
 
+  private syncSystemColorMode(colorMode?: ConfigurationConstant.ColorMode): void {
+    const mode = colorMode !== undefined ? colorMode : this.context.config?.colorMode;
+    if (mode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+      try { nativeModule.setSystemDark(false); } catch (_) {}
+    } else if (mode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK) {
+      try { nativeModule.setSystemDark(true); } catch (_) {}
+    }
+  }
+
   override onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.syncSystemColorMode();
     this.pendingWant = want;
     this.pendingLaunchParam = launchParam;
     this.grantedAtLaunch = this.hasWeakSandboxAccess();
@@ -394,12 +404,14 @@ export default class EntryAbility extends NativeAbility {
   }
 
   override onConfigurationUpdate(newConfig: Configuration): void {
+    this.syncSystemColorMode(newConfig.colorMode);
     if (this.nativeCreated) {
       super.onConfigurationUpdate(newConfig);
     }
   }
 
   override onForeground(): void {
+    this.syncSystemColorMode();
     if (this.nativeCreated) {
       super.onForeground();
     }

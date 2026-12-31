@@ -327,3 +327,10 @@ pub fn take_uc_theme() -> String {
         .and_then(|mut guard| guard.take())
         .unwrap_or_default()
 }
+
+#[napi_derive_ohos::napi]
+pub fn set_system_dark(dark: bool) {
+    rune::runtime::system_settings::RUNTIME_SYSTEM_DARK
+        .store(dark, std::sync::atomic::Ordering::Relaxed);
+    rune::ohos::set_system_dark(dark);
+}
