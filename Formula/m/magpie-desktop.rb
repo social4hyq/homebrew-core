@@ -6,7 +6,7 @@ class MagpieDesktop < Formula
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 14
+  revision 15
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class MagpieDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r22"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "632d2dca0a66fff357270d35f3fe08effb05f01edde026ec1164bf6e0d49e870"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/magpie-desktop-v0.1.6658-r23"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "0c807f1df21fa0ee0e2f1caa0f3eb191df0278fb10a32561767ba890c3f952fc"
   end
 
   depends_on "gnu-tar" => :build
@@ -152,9 +152,6 @@ class MagpieDesktop < Formula
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
 
-    system "patch", "--fuzz=0", "-p1", "-d", shell.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
-
     cd shell do
       system "node", clt/"ohpm/bin/pm-cli.js", "install"
       system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
@@ -175,10 +172,6 @@ class MagpieDesktop < Formula
            shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
            embedded_hap, "--spec", embed_spec
     libexec.install embedded_hap => "magpie-desktop-unsigned.hap"
-    system (formula_opt_bin("python@3.15")/"python3").to_s,
-           (tap_root/"Resources/_shared/unified-chrome-v6/embed-unified-chrome.py").to_s,
-           (libexec/"magpie-desktop-unsigned.hap").to_s, "--node", (formula_opt_bin("node")/"node").to_s,
-           "--formula", "magpie-desktop"
 
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"magpie-desktop-unsigned.hap", "module.json")
     module_json = JSON.parse(hap_module)
@@ -250,13 +243,9 @@ class MagpieDesktop < Formula
     assert_equal 1, descriptor["schema_version"]
     assert_equal "social4hyq/core/magpie-desktop", descriptor["id"]
     hap = libexec/"magpie-desktop-unsigned.hap"
-    uc_pkg = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
-    assert_equal "unified-chrome-entry.cjs", uc_pkg.fetch("main")
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome.cjs"
-    assert_includes shell_output("unzip -Z1 #{hap}"), "resources/resfile/resources/app/unified-chrome-preload.cjs"
-    uc_shared_dir = Pathname(__FILE__).expand_path.dirname.parent.parent/"Resources/_shared/unified-chrome-v6"
-    system formula_opt_bin("node")/"node", "--test", (uc_shared_dir/"unified-chrome.test.cjs").to_s,
-           (uc_shared_dir/"stage-unified-chrome.test.cjs").to_s
+    app_pkg_json = JSON.parse(shell_output("unzip -p #{hap} resources/resfile/resources/app/package.json"))
+    assert_equal "main.cjs", app_pkg_json.fetch("main")
+    refute_includes app_pkg_json.fetch("main"), "unified-chrome"
     assert_equal Digest::SHA256.file(hap).hexdigest, descriptor.dig("artifact", "sha256")
     assert_equal "com.social4hyq.magpie", descriptor.dig("artifact", "bundle_id")
     assert_equal "acl", descriptor.dig("variants", "default")
