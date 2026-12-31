@@ -467,6 +467,8 @@ struct RuneMain {
           labelInfo: it.shortcut.length > 0 ? it.shortcut : undefined,
         })
           .enabled(it.enabled)
+          .contentFont({ size: 13 })
+          .labelFont({ size: 11.5 })
           .contentFontColor(this.themeFg)
           .labelFontColor(this.themeMuted)
           .focusable(false)
@@ -481,6 +483,7 @@ struct RuneMain {
       this.SubMenuItems(this.getMenuItems(menuId))
     }
     .id(this.dropdownNodeId(menuId))
+    .width(228)
     .backgroundColor(this.themeMenuBg)
     .fontColor(this.themeFg)
     .fontSize(13)

@@ -15,3 +15,4 @@ export declare function takeUcMenuModel(): string
 export declare function runUcMenuItem(id: string): boolean
 export declare function requestUcTheme(): boolean
 export declare function takeUcTheme(): string
+export declare function setSystemDark(dark: boolean): void

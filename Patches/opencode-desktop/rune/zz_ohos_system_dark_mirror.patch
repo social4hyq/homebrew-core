@@ -19,3 +19,78 @@
          if dark != self.env.system_dark {
              self.env.system_dark = dark;
              self.commit.dirty = true;
+--- a/crates/rune-window/src/ohos.rs
++++ b/crates/rune-window/src/ohos.rs
+@@ -17,7 +17,7 @@
+ use std::ffi::c_void;
+ use std::marker::PhantomData;
+ use std::ptr::NonNull;
+-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicI8, AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex, OnceLock, Weak};
+ 
+ use openharmony_ability::xcomponent::{
+@@ -61,6 +61,8 @@
+ 
+ static APP: OnceLock<OpenHarmonyApp> = OnceLock::new();
+ static MAIN_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
++static SHARED: OnceLock<Arc<OhosShared>> = OnceLock::new();
++static SYSTEM_DARK_OVERRIDE: AtomicI8 = AtomicI8::new(-1);
+ 
+ thread_local! {
+     static DISPATCHER: RefCell<Option<Box<dyn ErasedHandler>>> = const { RefCell::new(None) };
+@@ -76,6 +78,16 @@
+     let _ = APP.set(app);
+ }
+ 
++pub fn set_system_dark(dark: bool) {
++    SYSTEM_DARK_OVERRIDE.store(if dark { 1 } else { 0 }, Ordering::Relaxed);
++    if let Some(shared) = SHARED.get()
++        && let Some(id) = shared.first_window()
++    {
++        let theme = if dark { Theme::Dark } else { Theme::Light };
++        dispatch_window_events(shared, id, vec![WindowEvent::ThemeChanged(theme)]);
++    }
++}
++
+ fn shared_app() -> Option<OpenHarmonyApp> {
+     APP.get().cloned()
+ }
+@@ -111,6 +123,7 @@
+         started: AtomicBool::new(false),
+         mouse_button_down: Mutex::new([false; 5]),
+     });
++    let _ = SHARED.set(Arc::clone(&shared));
+     Ok(OhosEventLoop { shared, _marker: PhantomData })
+ }
+ 
+@@ -225,10 +238,14 @@
+     }
+ 
+     fn themed(&self) -> Option<Theme> {
+-        match self.app.config().color_mode {
+-            ColorMode::Dark => Some(Theme::Dark),
+-            ColorMode::Light => Some(Theme::Light),
+-            ColorMode::NoSet => None,
++        match SYSTEM_DARK_OVERRIDE.load(Ordering::Relaxed) {
++            0 => Some(Theme::Light),
++            1 => Some(Theme::Dark),
++            _ => match self.app.config().color_mode {
++                ColorMode::Dark => Some(Theme::Dark),
++                ColorMode::Light => Some(Theme::Light),
++                ColorMode::NoSet => None,
++            },
+         }
+     }
+ }
+--- a/crates/rune/src/lib.rs
++++ b/crates/rune/src/lib.rs
+@@ -57,6 +57,7 @@
+ #[cfg(all(feature = "full-runtime", target_env = "ohos"))]
+ pub mod ohos {
+     pub use winit::ohos::OhosAbilityApp as OpenHarmonyApp;
+     pub use winit::ohos::install_app;
++    pub use winit::ohos::set_system_dark;
+ }
+ #[cfg(feature = "full-runtime")]
+ mod popup_menu;

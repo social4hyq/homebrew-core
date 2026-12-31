@@ -4,7 +4,7 @@ class OpencodeDesktop < Formula
   url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.7.0.tar.gz"
   sha256 "80e40681572056ebcd9e2edd1b28723935b49781c58af0b6734e77730503e344"
   license "MIT"
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
