@@ -4,7 +4,7 @@ class PhotocraftDesktop < Formula
   url "https://github.com/storytold/photocraft/archive/refs/tags/v0.25.0.tar.gz"
   sha256 "7e19198dbe861d37eab1e6db35108c2bedc435091d3cf21a90c3b317886935d5"
   license any_of: ["MIT", "Apache-2.0"]
-  revision 1
+  revision 2
 
   livecheck do
     url :stable

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::egui_wgpu::{self, RenderState, RendererOptions, WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
-use egui::{Event, Key, Modifiers, MouseWheelSource, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2};
+use egui::{Event, Key, Modifiers, MouseWheelSource, PointerButton, Pos2, RawInput, Rect, TouchPhase, Vec2, ViewportCommand};
 use photocraft_doc::Document;
 use photocraft_engine::Session;
 use photocraft_engine::presets::PresetsExt;
@@ -21,6 +21,7 @@ use winit_core::application::ApplicationHandler;
 use winit_core::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit_core::event_loop::{ActiveEventLoop, EventLoopProvider};
 use winit_core::keyboard::{Key as WinitKey, NamedKey};
+use winit_core::monitor::Fullscreen;
 use winit_core::window::{Window, WindowAttributes, WindowId};
 use winit_ohos::ability::{OpenHarmonyApp, ability};
 
@@ -174,12 +175,12 @@ impl PhotocraftOhosApp {
 
         let config_dir = self.config_dir();
         let saved_prefs = photocraft_engine::prefs::read_saved(config_dir.as_deref());
-        // HarmonyOS PC already draws the native window title bar and controls,
-        // so always use TitleBarPref::System to avoid a duplicate caption row.
+        // Hide HarmonyOS's native ArkTS title bar and use PhotoCraft's
+        // built-in single-row integrated menu bar + window controls.
         let decision = window_policy::decide_for(
             Prefix::new("PHOTOCRAFT"),
             Backend::from_env(),
-            TitleBarPref::System,
+            TitleBarPref::Integrated,
         );
         let services = self.build_services(config_dir.as_deref());
         let mut session = Session::new();
@@ -216,7 +217,12 @@ impl PhotocraftOhosApp {
         self.raw_input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
     }
 
-    fn render_frame(&mut self) {
+    fn render_frame(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let (maximized, fullscreen) = self
+            .window
+            .as_ref()
+            .map(|w| (w.0.is_maximized(), w.0.fullscreen().is_some()))
+            .unwrap_or((false, false));
         let (Some(gpu), Some(app)) = (self.gpu.as_mut(), self.photocraft.as_mut()) else {
             return;
         };
@@ -238,7 +244,10 @@ impl PhotocraftOhosApp {
             Pos2::ZERO,
             Vec2::new(gpu.config.width as f32 / ppp, gpu.config.height as f32 / ppp),
         ));
-        raw_input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        let vp_info = raw_input.viewports.entry(egui::ViewportId::ROOT).or_default();
+        vp_info.native_pixels_per_point = Some(ppp);
+        vp_info.maximized = Some(maximized);
+        vp_info.fullscreen = Some(fullscreen);
 
         let frame = &mut self.frame;
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
@@ -306,12 +315,48 @@ impl PhotocraftOhosApp {
 
         gpu.render_state.queue.present(frame_texture);
 
-        let needs_repaint = full_output
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .is_some_and(|v| v.repaint_delay.is_zero());
-        if needs_repaint && let Some(window) = &self.window {
-            window.0.request_redraw();
+        let root_vp = full_output.viewport_output.get(&egui::ViewportId::ROOT);
+        let needs_repaint = root_vp.is_some_and(|v| v.repaint_delay.is_zero());
+        let commands: Vec<ViewportCommand> = root_vp.map(|v| v.commands.clone()).unwrap_or_default();
+
+        let mut close_requested = false;
+        if let Some(window) = &self.window {
+            for cmd in commands {
+                match cmd {
+                    ViewportCommand::StartDrag => {
+                        let _ = window.0.drag_window();
+                    }
+                    ViewportCommand::Minimized(minimized) => {
+                        window.0.set_minimized(minimized);
+                    }
+                    ViewportCommand::Maximized(max) => {
+                        window.0.set_maximized(max);
+                    }
+                    ViewportCommand::Fullscreen(fs) => {
+                        window.0.set_fullscreen(if fs {
+                            Some(Fullscreen::Borderless(None))
+                        } else {
+                            None
+                        });
+                    }
+                    ViewportCommand::Title(title) => {
+                        window.0.set_title(&title);
+                    }
+                    ViewportCommand::Close => {
+                        close_requested = true;
+                    }
+                    _ => {}
+                }
+            }
+            if needs_repaint && !close_requested {
+                window.0.request_redraw();
+            }
+        }
+        if close_requested {
+            if let Some(app) = self.photocraft.as_mut() {
+                eframe::App::on_exit(app.as_mut());
+            }
+            event_loop.exit();
         }
     }
 
@@ -363,7 +408,9 @@ impl ApplicationHandler for PhotocraftOhosApp {
         if self.window.is_some() {
             return;
         }
-        let attrs = WindowAttributes::default().with_title("PhotoCraft");
+        let attrs = WindowAttributes::default()
+            .with_title("PhotoCraft")
+            .with_decorations(false);
         match event_loop.create_window(attrs) {
             Ok(window) => {
                 let surface_window = Arc::new(SurfaceWindow(window));
@@ -536,7 +583,7 @@ impl ApplicationHandler for PhotocraftOhosApp {
                 }
             }
             WindowEvent::RedrawRequested => {
-                self.render_frame();
+                self.render_frame(event_loop);
             }
             _ => {}
         }
