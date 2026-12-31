@@ -1,0 +1,11 @@
+--- a/src/keycodes.rs
++++ b/src/keycodes.rs
+@@ -667,6 +667,8 @@
+     }
+     match logical_key {
+         Key::Character(text) => Some(text.clone()),
++        // Match macOS winit: terminals receive Enter's control byte via key text.
++        Key::Named(NamedKey::Enter) => Some("\r".into()),
+         _ => None,
+     }
+ }
