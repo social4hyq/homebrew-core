@@ -8,6 +8,7 @@
 // because the web client does not render upstream's desktop menu button.
 const STYLE_ID = 'orca-ohos-window-chrome';
 const MENU_BUTTON_ID = 'orca-ohos-app-menu-button';
+const WINDOW_CONTROLS_ID = 'orca-ohos-window-controls';
 const MENU_LAYER_ID = 'orca-ohos-app-menu-layer';
 const MENU_POPUP_ID = 'orca-ohos-app-menu';
 const MENU_PANEL_CLASS = 'orca-ohos-menu-panel';
@@ -201,6 +202,43 @@ function menuCss() {
 #${MENU_BUTTON_ID}:hover,
 #${MENU_BUTTON_ID}[aria-expanded="true"] {
   background: var(--accent, rgba(128, 128, 128, 0.18)) !important;
+  opacity: 1 !important;
+}
+#${WINDOW_CONTROLS_ID} {
+  position: fixed !important;
+  top: 0 !important;
+  right: 0 !important;
+  height: 36px !important;
+  padding: 0 6px 0 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 2px !important;
+  z-index: 2147482000 !important;
+  -webkit-app-region: no-drag !important;
+}
+#${WINDOW_CONTROLS_ID} .orca-ohos-wc-btn {
+  width: 34px !important;
+  height: 28px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--foreground, inherit) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: default !important;
+  opacity: 0.85 !important;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease !important;
+}
+#${WINDOW_CONTROLS_ID} .orca-ohos-wc-btn:hover {
+  background: var(--accent, rgba(128, 128, 128, 0.18)) !important;
+  opacity: 1 !important;
+}
+#${WINDOW_CONTROLS_ID} .orca-ohos-wc-btn.orca-ohos-wc-close:hover {
+  background: #e81123 !important;
+  color: #ffffff !important;
   opacity: 1 !important;
 }
 #${MENU_LAYER_ID}[hidden] { display: none !important; }
@@ -462,7 +500,66 @@ function executeMenuAction(action, ctx) {
   }).catch(() => {});
 }
 
-const MORE_HORIZONTAL_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg>';
+const MORE_HORIZONTAL_SVG = '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"></path></svg>';
+const WC_MIN_SVG = '<svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"><path d="M1.5 5h7"></path></svg>';
+const WC_MAX_SVG = '<svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"><rect x="1.75" y="1.75" width="6.5" height="6.5" rx="1"></rect></svg>';
+const WC_RESTORE_SVG = '<svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"><path d="M3.25 3.25v-1.5h5v5h-1.5"></path><rect x="1.75" y="3.25" width="5" height="5" rx="0.8"></rect></svg>';
+const WC_CLOSE_SVG = '<svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 2l6 6M8 2L2 8"></path></svg>';
+
+function mountWindowControls(doc, win, ipc) {
+  if (doc.getElementById(WINDOW_CONTROLS_ID)) return null;
+  const body = doc.body;
+  if (!body) return null;
+
+  const zh = uiLanguage(doc, win).toLowerCase().startsWith('zh');
+  const box = doc.createElement('div');
+  box.id = WINDOW_CONTROLS_ID;
+
+  let maximized = false;
+  const makeBtn = (cmd, label, svg, extraClass = '') => {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.className = extraClass ? `orca-ohos-wc-btn ${extraClass}` : 'orca-ohos-wc-btn';
+    b.setAttribute('aria-label', label);
+    b.setAttribute('title', label);
+    b.innerHTML = svg;
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!ipc || typeof ipc.invoke !== 'function') return;
+      ipc.invoke(MENU_IPC_CHANNEL, { type: 'window', command: cmd }).then(() => {
+        if (cmd === 'toggle-maximize') syncMaxState();
+      }).catch(() => {});
+    });
+    return b;
+  };
+
+  const minBtn = makeBtn('minimize', zh ? '最小化' : 'Minimize', WC_MIN_SVG);
+  const maxBtn = makeBtn('toggle-maximize', zh ? '最大化' : 'Maximize', WC_MAX_SVG);
+  const closeBtn = makeBtn('close', zh ? '关闭' : 'Close', WC_CLOSE_SVG, 'orca-ohos-wc-close');
+
+  const syncMaxState = () => {
+    if (!ipc || typeof ipc.invoke !== 'function') return;
+    ipc.invoke(MENU_IPC_CHANNEL, { type: 'state' }).then((st) => {
+      if (!st || typeof st.maximized !== 'boolean') return;
+      maximized = st.maximized;
+      maxBtn.innerHTML = maximized ? WC_RESTORE_SVG : WC_MAX_SVG;
+      const lbl = maximized ? (zh ? '还原' : 'Restore') : (zh ? '最大化' : 'Maximize');
+      maxBtn.setAttribute('aria-label', lbl);
+      maxBtn.setAttribute('title', lbl);
+    }).catch(() => {});
+  };
+
+  box.appendChild(minBtn);
+  box.appendChild(maxBtn);
+  box.appendChild(closeBtn);
+  body.appendChild(box);
+  syncMaxState();
+  if (win && typeof win.addEventListener === 'function') {
+    win.addEventListener('resize', syncMaxState);
+  }
+  return box;
+}
 
 function mountAppMenu(doc, win, ipc) {
   if (doc.getElementById(MENU_BUTTON_ID)) return null;
@@ -874,6 +971,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     let ipc = null;
     try { ipc = require('electron').ipcRenderer; } catch {}
     mountAppMenu(document, window, ipc);
+    mountWindowControls(document, window, ipc);
   };
   if (document.body) {
     startMenu();
@@ -889,6 +987,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 module.exports = {
   STYLE_ID,
   MENU_BUTTON_ID,
+  WINDOW_CONTROLS_ID,
   MENU_LAYER_ID,
   MENU_POPUP_ID,
   MENU_PANEL_CLASS,
@@ -916,4 +1015,5 @@ module.exports = {
   clickSettings,
   executeMenuAction,
   mountAppMenu,
+  mountWindowControls,
 };

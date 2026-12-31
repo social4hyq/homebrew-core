@@ -625,6 +625,9 @@ async function handleWindowChromeIpc(event, req) {
           if (shellWindow.isMaximized()) shellWindow.unmaximize();
           else shellWindow.maximize();
           return { ok: true };
+        case 'close':
+          shellWindow.close();
+          return { ok: true };
         case 'toggle-fullscreen':
           if (typeof shellWindow.setFullScreen === 'function') {
             shellWindow.setFullScreen(typeof shellWindow.isFullScreen !== 'function' || !shellWindow.isFullScreen());
