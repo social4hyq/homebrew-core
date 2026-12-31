@@ -99,8 +99,10 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
         setTimeout(applyOfficialChrome, 200).unref();
       });
     });
-    registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Claude' });
+    registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Claude', mode: 'overlay' });
     const wcPreloadPath = path.join(__dirname, 'window-chrome-preload.cjs');
+    const INLINE_CHROME_CSS =
+      'html body #ohos-wc-bar { height: 40px !important; padding: 0 8px 0 10px !important; }\n';
     const attachedChromeSessions = new WeakSet();
     const OrigBrowserWindow = BrowserWindow;
     if (typeof OrigBrowserWindow === 'function') {
@@ -118,6 +120,11 @@ if (desktopImported && cliImported && !fs.existsSync(pending)) {
               attachedChromeSessions.add(ses);
               const prev = typeof ses.getPreloads === 'function' ? ses.getPreloads() : [];
               if (!prev.includes(wcPreloadPath)) ses.setPreloads([...prev, wcPreloadPath]);
+            }
+            if (win.webContents && typeof win.webContents.on === 'function' && typeof win.webContents.insertCSS === 'function') {
+              win.webContents.on('dom-ready', () => {
+                try { win.webContents.insertCSS(INLINE_CHROME_CSS).catch(() => {}); } catch {}
+              });
             }
           } catch {}
           return win;
