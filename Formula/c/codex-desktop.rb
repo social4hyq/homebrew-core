@@ -6,15 +6,15 @@ class CodexDesktop < Formula
   sha256 "d4ff99652f15abe1568dbf296e83f65ed5098fdb70950005725a44de2df73965"
   license :cannot_represent # OpenAI service and software terms
 
-  revision 9
+  revision 10
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1218.102019-r10"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "fd297026d7cece63b52d2d0d39a24f5fadb3ade5ed9dd1bdff3d2340ef3640bf"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/codex-desktop-v26.1218.102019-r11"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "e6ff1b63721bf20e1a9f0309e62faf649ee895cd095dc2f4daca5e52e6cdaba0"
   end
 
   depends_on "bzip2" => :build
@@ -414,6 +414,8 @@ class CodexDesktop < Formula
     system "node", "--check", app/"system-theme.cjs"
     system "node", "--check", app/"window-chrome-main.cjs"
     system "node", "--check", app/"window-chrome-preload.cjs"
+    system "node", "--check", app/"compat/window-chrome-main.cjs"
+    system "node", "--check", app/"compat/window-chrome-preload.cjs"
     importer = (app/"index.html").read
     assert_match "Hybrora GPT", importer
     assert_match "独立第三方兼容工具", importer

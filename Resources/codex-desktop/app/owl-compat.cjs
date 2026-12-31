@@ -11,8 +11,9 @@
 
 require('./owl-sqlite-shim.cjs');
 const crypto = require('node:crypto');
-const { app, BrowserWindow, dialog, ipcMain, Menu, screen, session } = require('electron');
-const { registerWindowChrome } = require('../window-chrome-main.cjs');
+const electron = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, screen, session } = electron;
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 const { performance } = require('node:perf_hooks');
 
 // ~/Documents is not creatable by the HAP (EPERM on mkdir below it), but the
@@ -29,16 +30,16 @@ try {
   console.error('OWL_COMPAT documents override failed: ' + (error && error.message));
 }
 
-// Window chrome: hide the default Electron menu bar and expose the real
-// upstream Menu.getApplicationMenu() tree through the shared frameless
+// Window chrome: hide the default Electron menu bar / OHOS ArkTS titlebar and
+// expose the real upstream Menu.getApplicationMenu() tree through the shared
 // window-chrome preload (hamburger menu + compact Windows/Linux controls).
 registerWindowChrome({ app, BrowserWindow, dialog, ipcMain, Menu, appName: 'Codex' });
-const wcPreloadPath = require('node:path').join(__dirname, '..', 'window-chrome-preload.cjs');
+const wcPreloadPath = require('node:path').join(__dirname, 'window-chrome-preload.cjs');
 const attachedChromeSessions = new WeakSet();
-app.on('browser-window-created', (_event, win) => {
+const attachWindowChrome = (win) => {
   try {
-    win.setAutoHideMenuBar(true);
-    win.setMenuBarVisibility(false);
+    if (typeof win.setAutoHideMenuBar === 'function') win.setAutoHideMenuBar(true);
+    if (typeof win.setMenuBarVisibility === 'function') win.setMenuBarVisibility(false);
     const ses = win.webContents && win.webContents.session;
     if (ses && !attachedChromeSessions.has(ses) && typeof ses.setPreloads === 'function') {
       attachedChromeSessions.add(ses);
@@ -48,7 +49,34 @@ app.on('browser-window-created', (_event, win) => {
   } catch (error) {
     console.error('OWL_COMPAT window chrome failed: ' + (error && error.message));
   }
-});
+};
+const OrigBrowserWindow = BrowserWindow;
+if (typeof OrigBrowserWindow === 'function') {
+  const PatchedBrowserWindow = new Proxy(OrigBrowserWindow, {
+    construct(target, args, newTarget) {
+      const opts = args[0] && typeof args[0] === 'object' ? { ...args[0] } : {};
+      opts.titleBarStyle = 'hidden';
+      delete opts.frame;
+      if (opts.autoHideMenuBar === undefined) opts.autoHideMenuBar = true;
+      const win = Reflect.construct(target, [opts, ...args.slice(1)], newTarget);
+      attachWindowChrome(win);
+      return win;
+    },
+  });
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  const wrappedElectron = new Proxy(electron, {
+    get(target, prop, receiver) {
+      if (prop === 'BrowserWindow') return PatchedBrowserWindow;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron') return wrappedElectron;
+    return origLoad.call(this, request, parent, isMain);
+  };
+}
+app.on('browser-window-created', (_event, win) => attachWindowChrome(win));
 
 const installed = [];
 const runtimeFeatures = new Map();

@@ -133,6 +133,8 @@ def stage(template, destination):
     for name in ('owl-compat.cjs', 'owl-sqlite-shim.cjs', 'owl-host-shim.cjs', 'owl-share.cjs',
                  'owl-pty-shim.cjs', 'owl-pty-host.cjs', 'owl-utility-entry.cjs'):
         shutil.copyfile(compat / name, app / 'compat' / name)
+    for name in ('window-chrome-main.cjs', 'window-chrome-preload.cjs'):
+        shutil.copyfile(app / name, app / 'compat' / name)
     shutil.copytree(SOURCE / 'node_modules', app / 'node_modules', ignore=ignore_native_dependencies)
 
 
