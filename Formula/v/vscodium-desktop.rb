@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 12
+  revision 13
 
   livecheck do
     url :stable
@@ -14,8 +14,8 @@ class VscodiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r23"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ec496fa73307560cf29a762f917a5449a11b3dc3c6356498e42581bb0800630b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r24"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "423f605b0be45dd89c51ae8d4a5e55b5043cdccbb832847ab56d998bbbc40ea4"
   end
 
   depends_on "bash" => :build
@@ -267,9 +267,6 @@ class VscodiumDesktop < Formula
     ENV.delete("NODE_OPTIONS")
     soft_cap, hard_cap = Process.getrlimit(Process::RLIMIT_NOFILE)
     Process.setrlimit(Process::RLIMIT_NOFILE, [soft_cap, 65_536].min, 65_536) if hard_cap > 65_536
-
-    system "patch", "--fuzz=0", "-p1", "-d", shell_dir.to_s,
-           "-i", (tap_root/"Resources/_shared/unified-chrome/unified-titlebar.patch").to_s
 
     cd shell_dir do
       retrying { system formula_opt_bin("node@24")/"node", (clt/"ohpm/bin/pm-cli.js").to_s, "install" }
