@@ -14,8 +14,8 @@ class VscodiumDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r20"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "385837b3279429e5424ca3ebd780cd25047a1aa21ff94f94fa7319ef36e19570"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/vscodium-desktop-v1.143.17232-r21"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8c4344268f7bcb0aa523c5ba5832fea1a59907b450d9571cc13f46b8d8989593"
   end
 
   depends_on "bash" => :build
