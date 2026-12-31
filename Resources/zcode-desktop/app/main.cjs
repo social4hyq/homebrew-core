@@ -300,6 +300,7 @@ app.whenReady().then(() => {
   registerWindowChrome({
     app, BrowserWindow, dialog, ipcMain, Menu,
     appName: 'ZCode',
+    mode: 'overlay',
     getWindow: () => shellWindow,
     onQuit: () => void quit.confirmQuit(),
   });
@@ -314,6 +315,14 @@ app.whenReady().then(() => {
       contextIsolation: true, sandbox: true, nodeIntegration: false,
     },
   });
+  if (shellWindow.webContents && typeof shellWindow.webContents.on === 'function' && typeof shellWindow.webContents.insertCSS === 'function') {
+    const inlineChromeCss =
+      'html body #ohos-wc-bar { height: 42px !important; padding: 0 8px !important; }\n' +
+      '#sidebar aside > div > div:first-child { padding-left: 40px !important; }\n';
+    shellWindow.webContents.on('dom-ready', () => {
+      try { shellWindow.webContents.insertCSS(inlineChromeCss).catch(() => {}); } catch {}
+    });
+  }
   // The OHOS shell provides the system window buttons itself.
   // Links the workbench opens in a new window: loopback stays in the shell,
   // external URLs go to the system browser (the shell has no second window).
