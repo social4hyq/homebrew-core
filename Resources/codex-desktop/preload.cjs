@@ -8,3 +8,5 @@ contextBridge.exposeInMainWorld('codexImport', {
   restart: () => ipcRenderer.invoke('restart'),
   onProgress: (callback) => ipcRenderer.on('progress', (_event, payload) => callback(payload)),
 });
+
+require('./window-chrome-preload.cjs');

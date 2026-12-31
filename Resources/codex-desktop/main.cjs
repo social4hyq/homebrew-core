@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { registerWindowChrome } = require('./window-chrome-main.cjs');
 require('./system-theme.cjs').installSystemThemeBridge({
   log: (line) => { try { console.warn('[system-theme] ' + line); } catch {} },
 });
@@ -97,9 +98,14 @@ handle('launch', async () => {
 });
 
 app.whenReady().then(() => {
+  registerWindowChrome({
+    app, BrowserWindow, dialog, ipcMain, Menu,
+    appName: 'Hybrora GPT',
+    getWindow: () => window,
+  });
   window = new BrowserWindow({
     title: 'Hybrora GPT', width: 730, height: 620, minWidth: 580, minHeight: 470,
-    backgroundColor: '#eef2ef', autoHideMenuBar: true,
+    backgroundColor: '#eef2ef', titleBarStyle: 'hidden', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

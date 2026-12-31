@@ -6,7 +6,7 @@ class CodexDesktop < Formula
   sha256 "d4ff99652f15abe1568dbf296e83f65ed5098fdb70950005725a44de2df73965"
   license :cannot_represent # OpenAI service and software terms
 
-  revision 7
+  revision 8
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
@@ -63,6 +63,9 @@ class CodexDesktop < Formula
     Resources/_shared/embed-hap-files.py
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
+    Resources/_shared/window-chrome/window-chrome-main.cjs
+    Resources/_shared/window-chrome/window-chrome-preload.cjs
+    Resources/_shared/window-chrome/window-chrome.test.cjs
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
     Resources/codex-desktop/README.md
@@ -135,6 +138,8 @@ class CodexDesktop < Formula
       cp tap_root/"Resources/_shared/hap-app"/name, source
     end
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", source
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", source
+    cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", source
 
     node_pty = libexec/"node-pty"
     build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
