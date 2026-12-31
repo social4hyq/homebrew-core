@@ -175,10 +175,5 @@ function brewUiMenuBarBuilder(props: MenuBarSlotProps) {
 export class BrewUiMenuPlugin extends MenuPlugin {
   override onInstall(context: BridgePluginHookContext): void {
     super.onInstall(context);
-    const win = context.getWindow();
-    const port = getMenuBarPort(win);
-    if (port) {
-      registerWindowMenuBar(win, wrapBuilder(brewUiMenuBarBuilder), port);
-    }
   }
 }
