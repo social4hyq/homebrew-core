@@ -17,12 +17,22 @@ import { UrlPlugin } from '@ohos-rs/ability-plugin-url';
 import { WindowPlugin } from '@ohos-rs/ability-plugin-window';
 
 class PhotocraftWindowPlugin extends WindowPlugin {
+  private hideWindowDecor(context: BridgePluginHookContext): void {
+    try {
+      const win = context.getWindow();
+      win.setWindowDecorVisible(false);
+      win.setWindowTitleButtonVisible(false, false, false);
+      win.setWindowTitleMoveEnabled(false);
+    } catch (_) {}
+  }
+
   override async onLifecycle(
     event: BridgeLifecycleEvent,
     context: BridgePluginHookContext,
   ): Promise<void> {
     await super.onLifecycle(event, context);
     if (event.kind === 'ui-context-ready') {
+      this.hideWindowDecor(context);
       context.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     }
   }
