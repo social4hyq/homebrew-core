@@ -1605,10 +1605,14 @@ impl BrewUi {
                     Ok(services) => {
                         this.services = services;
                         this.services_error.clear();
-                        let names: Vec<String> =
-                            this.services.iter().map(|s| s.name.clone()).collect();
-                        if !names.contains(&this.services_selected) {
-                            this.services_selected = names.first().cloned().unwrap_or_default();
+                        let sorted_names: Vec<String> = this
+                            .filtered_services()
+                            .into_iter()
+                            .map(|s| s.name)
+                            .collect();
+                        if !sorted_names.contains(&this.services_selected) {
+                            this.services_selected =
+                                sorted_names.first().cloned().unwrap_or_default();
                         }
                         let selected = this.services_selected.clone();
                         if !selected.is_empty() {
