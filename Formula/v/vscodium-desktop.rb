@@ -94,6 +94,7 @@ class VscodiumDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/vscodium-desktop/app-package.json
     Resources/vscodium-desktop/codium-cli.js
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/vscodium-desktop/package_app.py
   ].freeze
 
@@ -237,8 +238,11 @@ class VscodiumDesktop < Formula
     end
 
     major, minor, patch_num = version.to_s.split(".").map(&:to_i)
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch_num).to_i / 100) + revision.to_i
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 1) && minor.between?(0, 999) &&
+                                                     patch_num.between?(0, 99_999) && code_revision.between?(0, 99)
+
+    version_code = (major * 1_000_000_000) + (minor * 1_000_000) + (patch_num * 100) + code_revision
     archive = resource("command-line-tools")
     archive.fetch
     hap_clt = formula_opt_bin("ohos-hap-clt")/"ohos-hap-clt"
@@ -259,6 +263,8 @@ class VscodiumDesktop < Formula
            "--version", version.to_s,
            "--version-code", version_code.to_s,
            "--revision", revision.to_s
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs",
+       shell_dir/"web_engine/src/main/resources/resfile/resources/app/spawn-env.cjs"
 
     (clt/"package.json").write JSON.generate("type" => "commonjs")
     ENV["DEVECO_SDK_HOME"] = (clt/"sdk").to_s

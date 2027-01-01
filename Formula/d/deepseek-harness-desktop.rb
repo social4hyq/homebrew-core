@@ -6,7 +6,7 @@ class DeepseekHarnessDesktop < Formula
   # The unsigned HAP combines the MIT-licensed harness UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 9
+  revision 10
 
   livecheck do
     url "https://github.com/deepseek-ai/deepseek-harness.git"
@@ -47,6 +47,7 @@ class DeepseekHarnessDesktop < Formula
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
     Resources/_shared/web-shell/tray.cjs
@@ -100,6 +101,7 @@ class DeepseekHarnessDesktop < Formula
     cp res/"app/package.json", app
     cp res/"app/config.json", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
@@ -113,10 +115,11 @@ class DeepseekHarnessDesktop < Formula
                                           '"bundleName": "com.social4hyq.deepseekharness"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace earlier HAPs of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -217,18 +220,19 @@ class DeepseekHarnessDesktop < Formula
           "stored" => true, "executable" => true },
         { "source" => (formula_opt_bin("bash")/"bash").to_s,
           "target" => "libs/arm64-v8a/bash.bin", "mode" => 0755,
+          "needed" => %w[libreadline.so.8 libhistory.so.8 libncursesw.so.6],
           "stored" => true, "executable" => true },
         { "source" => (formula_opt_bin("ripgrep")/"rg").to_s,
-          "target" => "libs/arm64-v8a/rg.bin", "mode" => 0755,
+          "target" => "libs/arm64-v8a/rg.bin", "mode" => 0755, "needed" => ["libpcre2-8.so.0"],
           "stored" => true, "executable" => true },
-        { "source" => (formula_opt_prefix("readline")/"lib/libreadline.so.8.3").to_s,
-          "target" => "libs/arm64-v8a/libreadline.so.8", "mode" => 0644 },
-        { "source" => (formula_opt_prefix("readline")/"lib/libhistory.so.8.3").to_s,
-          "target" => "libs/arm64-v8a/libhistory.so.8", "mode" => 0644 },
-        { "source" => (formula_opt_prefix("ncurses")/"lib/libncursesw.so.6.6").to_s,
-          "target" => "libs/arm64-v8a/libncursesw.so.6", "mode" => 0644 },
-        { "source" => (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0.17.0").to_s,
-          "target" => "libs/arm64-v8a/libpcre2-8.so.0", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("readline")/"lib/libreadline.so.8").to_s,
+          "target" => "libs/arm64-v8a/libreadline.so.8", "mode" => 0644, "soname" => "libreadline.so.8" },
+        { "source" => (formula_opt_prefix("readline")/"lib/libhistory.so.8").to_s,
+          "target" => "libs/arm64-v8a/libhistory.so.8", "mode" => 0644, "soname" => "libhistory.so.8" },
+        { "source" => (formula_opt_prefix("ncurses")/"lib/libncursesw.so.6").to_s,
+          "target" => "libs/arm64-v8a/libncursesw.so.6", "mode" => 0644, "soname" => "libncursesw.so.6" },
+        { "source" => (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0").to_s,
+          "target" => "libs/arm64-v8a/libpcre2-8.so.0", "mode" => 0644, "soname" => "libpcre2-8.so.0" },
         { "source" => (res/"embedded/config.json").to_s,
           "target" => "resources/resfile/resources/app/config.json", "mode" => 0644 },
       ],
@@ -252,7 +256,8 @@ class DeepseekHarnessDesktop < Formula
     system formula_opt_bin("python@3.15")/"python3",
            tap_root/"Resources/_shared/embed-hap-files.py",
            shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
-           embedded_hap, "--spec", embed_spec
+           embedded_hap, "--spec", embed_spec,
+           "--readelf", clt/"sdk/default/openharmony/native/llvm/bin/llvm-readelf"
     libexec.install embedded_hap => "deepseek-harness-desktop-unsigned.hap"
 
     hap_module = Utils.safe_popen_read("unzip", "-p", libexec/"deepseek-harness-desktop-unsigned.hap", "module.json")
@@ -357,14 +362,14 @@ class DeepseekHarnessDesktop < Formula
     assert_includes listing, "resources/resfile/resources/app/active-tasks.cjs"
     package_spec = JSON.parse((tap_root/"Resources/deepseek-harness-desktop/app-package.json").read)
     assert_equal "libexec/deepseek-harness-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal %w[node.bin bash.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
-    assert_equal "libpcre2-8.so.0", package_spec.fetch("libs").last.fetch("name")
+    assert_nil package_spec["cli"]
+    assert_nil package_spec["libs"]
+    assert_nil package_spec["trees"]
+    assert_nil package_spec["app_files"]
     assert_nil package_spec["module_overlay"]
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
                  package_spec.fetch("sideload_permissions").sort
-    assert_equal "dsh", package_spec.fetch("trees").first.fetch("target")
-    assert_equal %w[config.json waiting.html], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
     system "node", "--test", tap_root/"Resources/_shared/electron-tray-close.test.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-proxy.cjs",
            tap_root/"Resources/deepseek-harness-desktop/tests/test-startup.cjs",

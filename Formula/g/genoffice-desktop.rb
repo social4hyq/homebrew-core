@@ -52,6 +52,7 @@ class GenofficeDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/_shared/embed-hap-files.py
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/genoffice-desktop/app-package.json
     Resources/genoffice-desktop/ohos/EntryAbility.ets
     Resources/genoffice-desktop/ohos/PermissionGuide.ets
@@ -149,6 +150,7 @@ class GenofficeDesktop < Formula
     package = package.slice("name", "productName", "version", "description", "main", "license", "homepage", "author")
     package["version"] = version.to_s
     (app/"package.json").write JSON.generate(package)
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
 
     (resources/"modules").mkpath
     %w[docs sheets slides pdf markdown html].each do |name|
@@ -190,10 +192,11 @@ class GenofficeDesktop < Formula
                                           '"bundleName": "com.social4hyq.genoffice"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace earlier builds of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',

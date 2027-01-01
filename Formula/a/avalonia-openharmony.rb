@@ -174,8 +174,11 @@ class AvaloniaOpenharmony < Formula
     # The sample HAP takes the formula version so descriptor version_name and
     # version_code stay monotonic across Avalonia upgrades.
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = format("%<major>02d%<minor>04d%<patch>05d",
-                          major: major, minor: minor, patch: patch).to_i / 100
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 39) && minor.between?(0, 99) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = (major * 50_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     app_json = buildpath/"samples/OpenHarmony/Counter/Hap/AppScope/app.json5"
     inreplace app_json, '"versionCode": 1000000', "\"versionCode\": #{version_code}"
     inreplace app_json, '"versionName": "1.0.0"', "\"versionName\": \"#{version}\""

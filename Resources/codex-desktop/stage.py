@@ -33,9 +33,9 @@ def stage(template, destination):
     major, minor, patch = map(int, version.split('.'))
     # OHOS caps versionCode at 2**31 - 1. The upstream patch component has six
     # digits, so fold it into thousands instead of concatenating it whole.
-    # Reserve +3 for local Developer ID sideload .app installs so they can
+    # Reserve +4 for local Developer ID sideload .app installs so they can
     # replace earlier HAPs of the same upstream version.
-    version_code = major * 10_000_000 + minor * 1_000 + patch // 1_000 + 3
+    version_code = major * 10_000_000 + minor * 1_000 + patch // 1_000 + 4
     for key, value in {'bundleName': BUNDLE, 'versionCode': version_code, 'versionName': version}.items():
         config, count = re.subn(rf'("{key}"\s*:\s*)("[^"]*"|\d+)', rf'\g<1>{json.dumps(value)}', config)
         if count != 1:
@@ -109,7 +109,7 @@ def stage(template, destination):
     app = destination / 'web_engine/src/main/resources/resfile/resources/app'
     app.mkdir(parents=True)
     for name in ('main.cjs', 'preload.cjs', 'import.cjs', 'desktop.cjs',
-                 'runtime-paths.cjs', 'vendor.json', 'index.html', 'renderer.js',
+                 'runtime-paths.cjs', 'spawn-env.cjs', 'vendor.json', 'index.html', 'renderer.js',
                  'package.json'):
         shutil.copyfile(SOURCE / name, app / name)
     for name in ('window-tray.cjs', 'system-theme.cjs', 'window-chrome-main.cjs', 'window-chrome-preload.cjs'):

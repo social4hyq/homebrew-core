@@ -11,8 +11,10 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 import shutil
 import stat
+import subprocess
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
@@ -37,7 +39,21 @@ def clean_target(target):
     return target
 
 
-def collect(spec):
+def check_dynamic_entries(source, item, readelf):
+    if "soname" not in item and "needed" not in item:
+        return
+    result = subprocess.run([str(readelf), "-W", "-d", str(source)], check=True, text=True, capture_output=True)
+    entries = re.findall(r"\((NEEDED|SONAME)\).*?\[([^]]+)\]", result.stdout)
+    expected = item.get("soname")
+    if expected and ("SONAME", expected) not in entries:
+        raise SystemExit(f"{source}: expected DT_SONAME {expected}")
+    missing = set(item.get("needed", [])) - {name for tag, name in entries if tag == "NEEDED"}
+    if missing:
+        raise SystemExit(f"{source}: missing DT_NEEDED entries {', '.join(sorted(missing))}")
+
+
+
+def collect(spec, readelf):
     files = []
     targets = set()
 
@@ -52,6 +68,7 @@ def collect(spec):
         source = Path(item['source'])
         if not source.is_file():
             raise SystemExit(f'missing embed source: {source}')
+        check_dynamic_entries(source, item, readelf)
         mode = int(item.get('mode', 0o644))
         executable = bool(item.get('executable', False))
         stored = bool(item.get('stored', executable))
@@ -84,12 +101,13 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--spec', type=Path, required=True)
+    parser.add_argument('--readelf', default='readelf')
     args = parser.parse_args()
 
     if args.source.resolve() == args.output.resolve():
         raise SystemExit('output must differ from source')
     spec = json.loads(args.spec.read_text())
-    files = collect(spec)
+    files = collect(spec, args.readelf)
 
     with ZipFile(args.source) as src:
         module = json.loads(src.read('module.json'))

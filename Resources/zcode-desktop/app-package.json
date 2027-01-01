@@ -9,17 +9,5 @@
     "ohos.permission.MICROPHONE",
     "ohos.permission.CUSTOM_SANDBOX",
     "ohos.permission.ACCESS_USER_FULL_DISK"
-  ],
-  "cli": [
-    {"formula": "bun", "path": "bin/bun", "name": "bun.bin"}
-  ],
-  "trees": [
-    {
-      "formula": "zcode",
-      "path": "libexec/zcode",
-      "target": "zcode",
-      "root": "app"
-    }
-  ],
-  "app_files": []
+  ]
 }

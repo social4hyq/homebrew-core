@@ -11,6 +11,9 @@ const { normalizeProxySettings, toElectronProxyConfig } = require('./proxy.cjs')
 const tray = require('./tray.cjs');
 const { registerWindowChrome } = require('./window-chrome-main.cjs');
 
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
+
 const userData = () => app.getPath('userData');
 
 function embeddedRuntime() {
@@ -74,7 +77,7 @@ function embeddedRuntime() {
   }
 
   const env = {
-    ...process.env, ...dirs,
+    ...hostSpawnEnv(process.env, { bundleLibraryDirs: [libs] }), ...dirs,
     PATH: [binDir, libs, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
     HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
@@ -167,7 +170,7 @@ function rememberServerUrl(value) {
 }
 
 function hostEnv() {
-  const env = Object.assign({}, process.env);
+  const env = hostSpawnEnv(Object.assign({}, process.env), { bundleLibraryDirs: [path.dirname(process.execPath)] });
   if (typeof host.home === 'string') env.HOME = host.home;
   if (typeof host.path === 'string') env.PATH = host.path;
   for (const [key, envKey] of [['xdgConfig', 'XDG_CONFIG_HOME'], ['xdgData', 'XDG_DATA_HOME'], ['xdgState', 'XDG_STATE_HOME']]) {

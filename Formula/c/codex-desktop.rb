@@ -6,7 +6,7 @@ class CodexDesktop < Formula
   sha256 "d4ff99652f15abe1568dbf296e83f65ed5098fdb70950005725a44de2df73965"
   license :cannot_represent # OpenAI service and software terms
 
-  revision 11
+  revision 12
   livecheck do
     url "https://persistent.oaistatic.com/codex-app-prod/linux/deb/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/chatgpt/chatgpt_(\d+(?:\.\d+)+)_arm64\.deb$}i)
@@ -60,6 +60,7 @@ class CodexDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/embed-hap-files.py
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
@@ -140,6 +141,7 @@ class CodexDesktop < Formula
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", source
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", source
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", source
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", source/"spawn-env.cjs"
 
     node_pty = libexec/"node-pty"
     build_node_pty(formula_opt_prefix("ohos-sdk-native"), buildpath/"node-pty/build/Release/pty.node")
@@ -157,7 +159,7 @@ class CodexDesktop < Formula
     embed_libs.mkpath
     cp formula_opt_prefix("openssl@3")/"lib/libssl.so.3", embed_libs/"libssl.so.3"
     cp formula_opt_prefix("openssl@3")/"lib/libcrypto.so.3", embed_libs/"libcrypto.so.3"
-    cp formula_opt_prefix("bzip2")/"lib/libbz2.so.1.0.8", embed_libs/"libbz2.so.1.0"
+    cp formula_opt_prefix("bzip2")/"lib/libbz2.so.1.0", embed_libs/"libbz2.so.1.0"
     patchelf = formula_opt_bin("patchelf")/"patchelf"
     embedded_elfs = [
       libexec/"codex-embedded",
@@ -247,11 +249,11 @@ class CodexDesktop < Formula
         { "source" => (formula_opt_bin("node")/"node").to_s, "target" => "libs/arm64-v8a/node.bin",
           "mode" => 0755, "stored" => true, "executable" => true },
         { "source" => (embed_libs/"libssl.so.3").to_s,
-          "target" => "libs/arm64-v8a/libssl.so.3", "mode" => 0644 },
+          "target" => "libs/arm64-v8a/libssl.so.3", "mode" => 0644, "soname" => "libssl.so.3" },
         { "source" => (embed_libs/"libcrypto.so.3").to_s,
-          "target" => "libs/arm64-v8a/libcrypto.so.3", "mode" => 0644 },
+          "target" => "libs/arm64-v8a/libcrypto.so.3", "mode" => 0644, "soname" => "libcrypto.so.3" },
         { "source" => (embed_libs/"libbz2.so.1.0").to_s,
-          "target" => "libs/arm64-v8a/libbz2.so.1.0", "mode" => 0644 },
+          "target" => "libs/arm64-v8a/libbz2.so.1.0", "mode" => 0644, "soname" => "libbz2.so.1.0" },
       ],
       "trees" => [
         { "source" => (libexec/"node-pty").to_s,
@@ -260,7 +262,8 @@ class CodexDesktop < Formula
     )
     embedded_hap = buildpath/"codex-desktop-embedded-unsigned.hap"
     system "python3", tap_root/"Resources/_shared/embed-hap-files.py",
-           source/"dist/codex-desktop-unsigned.hap", embedded_hap, "--spec", embed_spec
+           source/"dist/codex-desktop-unsigned.hap", embedded_hap, "--spec", embed_spec,
+           "--readelf", formula_opt_prefix("ohos-sdk-native")/"llvm/bin/llvm-readelf"
 
     libexec.install embedded_hap => "codex-desktop-unsigned.hap"
     hap = libexec/"codex-desktop-unsigned.hap"
@@ -340,7 +343,7 @@ class CodexDesktop < Formula
     assert_equal "com.social4hyq.hybrora.gpt", descriptor.dig("artifact", "bundle_id")
     assert_equal version.to_s, descriptor.dig("artifact", "version_name")
     major, minor, build = version.to_s.split(".").map(&:to_i)
-    code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000) + 3
+    code = (major * 10_000_000) + (minor * 1_000) + (build / 1_000) + 4
     assert_operator code, :<=, (2**31) - 1
     assert_equal code, descriptor.dig("artifact", "version_code")
     assert_equal "acl", descriptor.dig("variants", "default")

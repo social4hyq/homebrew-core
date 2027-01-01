@@ -6,7 +6,7 @@ class T3CodeDesktop < Formula
   # The unsigned HAP combines the MIT-licensed client shell with CPF-Electron.
   license :cannot_represent
 
-  revision 8
+  revision 9
   livecheck do
     url :stable
     strategy :github_latest
@@ -27,8 +27,12 @@ class T3CodeDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/electron-ohos-kit/v1/PermissionGuide.ets
+    Resources/_shared/electron-ohos-kit/v1/SystemProxy.ets
+    Resources/_shared/electron-ohos-kit/v1/system-proxy.cjs
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/hap-app/window-tray.cjs
     Resources/_shared/hap-app/window-tray.test.cjs
     Resources/_shared/window-chrome/window-chrome-main.cjs
@@ -42,7 +46,6 @@ class T3CodeDesktop < Formula
     Resources/t3-code-desktop/app/waiting.html
     Resources/t3-code-desktop/embedded/native-preload.cjs
     Resources/t3-code-desktop/ohos/EntryAbility.ets
-    Resources/t3-code-desktop/ohos/PermissionGuide.ets
     Resources/t3-code-desktop/tests/backend.test.cjs
     Resources/t3-code-desktop/tests/pairing.test.cjs
     Resources/t3-code-desktop/tests/sideload.test.cjs
@@ -82,6 +85,7 @@ class T3CodeDesktop < Formula
     rm package_file
     package_file.write JSON.generate(package.merge("version" => version.to_s))
     cp buildpath/"apps/web/public/icon-512x512.png", app/"app-icon.png"
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/hap-app/window-tray.cjs", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
@@ -110,10 +114,11 @@ class T3CodeDesktop < Formula
                                           '"bundleName": "com.social4hyq.t3code"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs and earlier sideload builds of the same version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -137,8 +142,20 @@ class T3CodeDesktop < Formula
     # before Electron starts; debug ACL HAPs start directly.
     cp res/"ohos/EntryAbility.ets",
        shell/"electron/src/main/ets/entryability/EntryAbility.ets"
-    cp res/"ohos/PermissionGuide.ets",
-       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    guide = (tap_root/"Resources/_shared/electron-ohos-kit/v1/PermissionGuide.ets").read
+    labels = {
+      "__APP_NAME__"         => "T3 Code",
+      "__RESTART_REQUIRED__" => "t3RestartRequired",
+      "__PERMISSION_GRANTED__" => "t3codePermissionGranted",
+      "__RESTART_APP__"      => "t3RestartApp",
+      "__PERMISSION_REASON__" => "T3 Code 需要访问本机用户目录以读写本地配置并启动内置运行时。",
+      "__BUTTON_COLOR__"     => "#2563eb",
+      "__LINK_COLOR__"       => "#60a5fa",
+    }
+    (shell/"electron/src/main/ets/pages/PermissionGuide.ets").write guide.gsub(/__[A-Z_]+__/, labels)
+    cp tap_root/"Resources/_shared/electron-ohos-kit/v1/SystemProxy.ets",
+       shell/"electron/src/main/ets/entryability/SystemProxy.ets"
+    cp tap_root/"Resources/_shared/electron-ohos-kit/v1/system-proxy.cjs", app
     pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
     pages = JSON.parse(pages_file.read)
     pages.fetch("src") << "pages/PermissionGuide" unless pages.fetch("src").include?("pages/PermissionGuide")

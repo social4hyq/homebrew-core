@@ -91,10 +91,11 @@ class HarborDesktop < Formula
     cp runtime_bin, rawfile_dir/"ohos-systemd.bin"
     chmod 0755, rawfile_dir/"ohos-systemd.bin"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +2 for Developer ID sideload .app installs so they can replace
-    # debug ACL HAPs of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 4
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace hap_dir/"AppScope/app.json5", /"versionCode":\s*\d+/,
               "\"versionCode\": #{version_code}"
     inreplace hap_dir/"AppScope/app.json5", /"versionName":\s*"[^"]+"/,
@@ -247,7 +248,7 @@ class HarborDesktop < Formula
     refute_includes acl_permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
-    assert_equal 1004, descriptor.dig("artifact", "version_code")
+    assert_equal 11_000_053, descriptor.dig("artifact", "version_code")
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/harbor-desktop/app-package.json").read)

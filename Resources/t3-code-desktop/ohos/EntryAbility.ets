@@ -9,6 +9,7 @@ import fs from '@ohos.file.fs';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 import { WebAbility } from 'web_engine';
+import { SystemProxy } from './SystemProxy';
 
 const TAG: string = 'T3CodeEntryAbility';
 const HOST_HOME: string = '/storage/Users/currentUser';
@@ -16,6 +17,7 @@ const FULL_DISK_PERMISSION: Permissions = 'ohos.permission.ACCESS_USER_FULL_DISK
 const WATCHED_PERMISSIONS: Permissions[] = [FULL_DISK_PERMISSION];
 
 export default class EntryAbility extends WebAbility {
+  private readonly systemProxy: SystemProxy = new SystemProxy();
   private contentStarted: boolean = false;
   private grantedAtLaunch: boolean = false;
   private restartRequested: boolean = false;
@@ -186,6 +188,7 @@ export default class EntryAbility extends WebAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
     this.grantedAtLaunch = this.hasWeakSandboxAccess();
+    this.systemProxy.refresh(this.context.filesDir);
     this.context.eventHub.on('t3codePermissionGranted', this.onPermissionGrantedEvent);
     this.context.eventHub.on('t3RestartApp', this.onRestartAppEvent);
     if (!this.grantedAtLaunch) {
@@ -195,6 +198,7 @@ export default class EntryAbility extends WebAbility {
   }
 
   async onDestroy(): Promise<void> {
+    this.systemProxy.cancel();
     this.unregisterPermissionWatcher();
     this.unregisterWindowStageWatcher();
     this.context.eventHub.off('t3codePermissionGranted', this.onPermissionGrantedEvent);
@@ -236,6 +240,7 @@ export default class EntryAbility extends WebAbility {
 
   onForeground() {
     super.onForeground();
+    this.systemProxy.refresh(this.context.filesDir);
     this.startContentIfPossible(true);
   }
 

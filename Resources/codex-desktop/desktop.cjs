@@ -6,6 +6,9 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { prepareRendererArchive } = require('./import.cjs');
 
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
+
 const entry = '.vite/build/early-bootstrap.js';
 
 function desktopPayload(runtime, pins) {
@@ -72,6 +75,11 @@ function proxyEnvironment(explicit, system) {
 }
 
 function launchDesktop({ root, runtime, pins, host, onWindowReady }) {
+  const cleanedParentEnv = hostSpawnEnv(process.env, { bundleLibraryDirs: [path.dirname(process.execPath)] });
+  for (const key of ['HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'LD_LIBRARY_PATH']) {
+    if (cleanedParentEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = cleanedParentEnv[key];
+  }
   const installed = require('./runtime-paths.cjs')(root);
   const hostEnv = { ...host, ...installed, codex: installed.codexCli || host.codex };
   const { directory, archive, version } = desktopPayload(runtime, pins);

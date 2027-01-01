@@ -199,7 +199,25 @@ for f in "${ASSET_FILES[@]}"; do
     while IFS= read -r rb; do
       ASSET_FORMULAE[$(basename "$rb" .rb)]=1
       ASSET_CHANGED[$(basename "$rb" .rb)]+="$f"$'\n'
-    done < <(grep -rlF "\"Resources/_shared/$second" Formula/ 2>/dev/null || true)
+    done < <(
+      # Match quoted paths, %w entries, and statically referenced subtrees.
+      # Passing the group as a string keeps dots and other path characters literal.
+      grep -rlF "Resources/_shared/$second" Formula/ 2>/dev/null |
+        while IFS= read -r candidate; do
+          awk -v ref="Resources/_shared/$second" '
+            { line = $0
+              while (at = index(line, ref)) {
+                next_char = substr(line, at + length(ref), 1)
+                if (next_char == "" || next_char ~ /[[:space:]\/\042\047\])]/) {
+                  found = 1; exit
+                }
+                line = substr(line, at + length(ref))
+              }
+            }
+            END { exit !found }
+          ' "$candidate" && printf '%s\n' "$candidate"
+        done || true
+    )
   elif [[ -n "$first" && "$first" != _shared ]]; then
     for rb in Formula/*/"$first".rb; do
       if [ -f "$rb" ]; then

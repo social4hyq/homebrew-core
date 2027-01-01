@@ -10,7 +10,7 @@
 +        if default_dir.is_dir()
 +            && start_dir
 +                .as_ref()
-+                .map_or(true, |dir| dir.starts_with(Path::new(&home_dir)))
++                .map_or(true, |dir| dir == Path::new(&home_dir))
 +        {
 +            log::info!(
 +                "OHOS using default shell working directory {}",

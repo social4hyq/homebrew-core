@@ -370,6 +370,12 @@ pub fn merge_desktop_inventory(
     apps
 }
 
+/// Degraded catalogue for devices without Harmonybrew: keep the website's
+/// sideload store usable while all brew-backed debug inventory stays empty.
+pub fn sideload_only_catalogue(sideload: Vec<SideloadApp>) -> Vec<DesktopApp> {
+    merge_sideload_catalogue(Vec::new(), sideload)
+}
+
 /// Merge the website's sideload `.app` catalogue into the local debug
 /// catalogue. Apps are matched by Formula name so both channels appear on one
 /// row; sideload-only apps remain visible even without a local tap entry.
@@ -911,6 +917,15 @@ mod tests {
         assert!(demo.sideload_downloadable());
         assert_eq!(demo.primary_action(), None);
         assert!(demo.complete_uninstall_steps().is_empty());
+    }
+
+    #[test]
+    fn no_brew_degraded_view_keeps_sideload_store_downloadable() {
+        let merged = sideload_only_catalogue(vec![sideload("demo-desktop", "Demo", "1.2.0")]);
+        assert_eq!(merged.len(), 1);
+        assert!(merged[0].sideload_downloadable());
+        assert!(!merged[0].formula_installed);
+        assert!(!merged[0].has_debug_channel());
     }
 
     #[test]

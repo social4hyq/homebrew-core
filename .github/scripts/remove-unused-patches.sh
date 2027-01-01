@@ -32,6 +32,15 @@ while IFS= read -r -d '' formula; do
     if [[ "$line" =~ (Patches/[^\"\'*]*/)(\*\*/)?\*\.patch ]]; then
       DYNAMIC_PREFIXES+=("${BASH_REMATCH[1]}")
     fi
+    # A formula may build a path object pointing at a patch directory and then
+    # join file names onto it (for example patch_dir/"0001.patch"). Retain that
+    # directory conservatively instead of treating every file below it as unused.
+    if [[ "$line" =~ Patches/[A-Za-z0-9@+._/-]+ ]]; then
+      prefix="${BASH_REMATCH[0]}"
+      if [[ -d "$prefix" ]]; then
+        DYNAMIC_PREFIXES+=("${prefix%/}/")
+      fi
+    fi
   done < "$formula"
 done < <(find Formula -type f -name '*.rb' -print0)
 
@@ -65,6 +74,11 @@ if [ -d Resources ]; then
   while IFS= read -r -d '' dir; do
     name="${dir#Resources/}"
     if [ "$name" = "_shared" ]; then
+      while IFS= read -r -d '' file; do
+        if ! grep -rqF "$file" Formula/ 2>/dev/null; then
+          UNUSED+=("$file")
+        fi
+      done < <(find "$dir" -mindepth 1 -maxdepth 1 -type f -print0 | sort -z)
       while IFS= read -r -d '' sub; do
         if ! grep -rqF "$sub" Formula/ 2>/dev/null; then
           while IFS= read -r -d '' f; do UNUSED+=("$f"); done < <(find "$sub" -type f -print0 | sort -z)

@@ -419,6 +419,83 @@ def test_icon_sync(work):
               "pack_app.py did not sync app_icon.png to icon.png")
 
 
+def test_pack_script_elf_validation(work):
+    scripts = work / ".github/scripts"
+    scripts.mkdir(parents=True)
+    for name in ("pack_app.py", "lib.sh", "pack-app.sh"):
+        shutil.copyfile(PACKER.with_name(name), scripts / name)
+    base = work / "elf-base.hap"
+    make_hap(base)
+    spec_dir = work / "Resources/test-desktop"
+    (spec_dir / "bin").mkdir(parents=True)
+    (spec_dir / "lib").mkdir(parents=True)
+    (spec_dir / "bin/hello").write_bytes(b"\x7fELF" + b"0" * 60)
+    (spec_dir / "lib/libfoo.so.1").write_bytes(b"\x7fELF" + b"0" * 60)
+    (spec_dir / "app-package.json").write_text(json.dumps({
+        "schema_version": 1, "id": "TestApp", "base_hap": "base.hap",
+        "cli": [{"path": "bin/hello", "name": "hello.bin", "needed": ["libc.so"]}],
+        "libs": [{"path": "lib/libfoo.so.1", "name": "libfoo.so.1", "needed": ["libc.so"]}],
+    }))
+    bin_dir = work / "elf-bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text(f"#!{sys.executable}\n" + """
+import os, shutil, sys
+args = sys.argv[1:]
+if args[0] == "exec" and args[2] == "bash":
+    print("/fake/keg")
+elif args[0] == "exec":
+    assert args[2:] == ["test", "-f", "/fake/keg/base.hap"], args
+elif args[0] == "cp":
+    shutil.copyfile(os.environ["FAKE_BASE_HAP"], args[-1])
+else:
+    sys.exit(1)
+""")
+    docker.chmod(0o700)
+    readelf = bin_dir / "readelf"
+    readelf.write_text(f"#!{sys.executable}\n" + """
+import os, sys
+path = sys.argv[-1]
+soname = os.environ.get("FAKE_SONAME", "libfoo.so.1" if path.endswith("libfoo.so.1") else "")
+print("Dynamic section at offset 0x0 contains 2 entries:")
+print("  0x0000000000000001 (NEEDED) Shared library: [libc.so]")
+if soname:
+    print(f"  0x000000000000000e (SONAME) Library soname: [{soname}]")
+""")
+    readelf.chmod(0o700)
+    run_dir = work / "elf-run"
+    run_dir.mkdir()
+    output = run_dir / "github-output"
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_WORKSPACE": str(work), "FORMULA": "test-desktop",
+        "GITHUB_OUTPUT": str(output), "FAKE_BASE_HAP": str(base),
+    }
+    result = subprocess.run(["bash", str(scripts / "pack-app.sh")], cwd=run_dir,
+                            capture_output=True, text=True, env=env)
+    check(result.returncode == 0, f"ELF-validated staging failed: {result.stderr}")
+    if result.returncode:
+        return
+    check("signed=false" in output.read_text(), "unsigned staging did not report signed=false")
+
+    spec = json.loads((spec_dir / "app-package.json").read_text())
+    spec["cli"][0]["needed"] = ["libmissing.so"]
+    (spec_dir / "app-package.json").write_text(json.dumps(spec))
+    result = subprocess.run(["bash", str(scripts / "pack-app.sh")], cwd=run_dir,
+                            capture_output=True, text=True, env=env)
+    combined = result.stdout + result.stderr
+    check(result.returncode != 0 and "missing DT_NEEDED entry libmissing.so" in combined,
+          f"missing DT_NEEDED was not rejected: {combined}")
+
+    spec["cli"][0]["needed"] = ["libc.so"]
+    (spec_dir / "app-package.json").write_text(json.dumps(spec))
+    result = subprocess.run(["bash", str(scripts / "pack-app.sh")], cwd=run_dir,
+                            capture_output=True, text=True, env={**env, "FAKE_SONAME": "libwrong.so.1"})
+    combined = result.stdout + result.stderr
+    check(result.returncode != 0 and "has SONAME 'libwrong.so.1'" in combined,
+          f"wrong SONAME was not rejected: {combined}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -429,6 +506,7 @@ def main():
         test_main_entry_validation(work)
         test_icon_sync(work)
         test_ci_signing_secret(work / "ci")
+        test_pack_script_elf_validation(work / "elf")
     if failures:
         print(f"test-pack-app: {len(failures)} failure(s)")
         return 1

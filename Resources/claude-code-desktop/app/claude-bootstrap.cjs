@@ -1,5 +1,8 @@
 'use strict';
 
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
+
 // OpenHarmony Claude Desktop shell. The installer injects a per-host config
 // into the signed HAP (see claude-host-config.json). With the local ACL profile
 // the Electron process can spawn the imported Claude Code CLI launcher
@@ -112,7 +115,7 @@ function optionIndex(args) {
 }
 
 function hostEnvironment(inherited = process.env) {
-  const env = { ...inherited };
+  const env = { ...hostSpawnEnv(inherited, { bundleLibraryDirs: [path.dirname(process.execPath)] }) };
   env.HOME = hostHome;
   delete env.HOMEBREW_PREFIX;
   env.PATH = hostPath;

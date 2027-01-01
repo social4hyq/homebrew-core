@@ -1,11 +1,9 @@
 diff --git a/crates/herdr-core/src/resume.rs b/crates/herdr-core/src/resume.rs
 --- a/crates/herdr-core/src/resume.rs
 +++ b/crates/herdr-core/src/resume.rs
-@@ -15,6 +15,43 @@ use std::io::{self, Write};
- pub(crate) const TOKEN: &str = "OSC7577_TOKEN";
+@@ -16,4 +16,41 @@
  const EXIT_GRACE_MS: u64 = 2000;
  const RAPID_LOSS_MS: u64 = 10_000;
--
 +
 +/// Adopt the portable records staged by the desktop app during its one-time
 +/// move to Harbor. The new core binds them to its own UID and issues new tokens.
@@ -43,9 +41,8 @@ diff --git a/crates/herdr-core/src/resume.rs b/crates/herdr-core/src/resume.rs
 +    crate::paths::write_atomic(&state.join("terminals.json"), &registry)?;
 +    crate::paths::write_atomic(&marker, b"complete\n")
 +}
-+
+
  pub(crate) fn prepare_state(state: &std::path::Path, registry: &mut crate::terminals::Registry) {
-     let unavailable = platform::secure_state_dir(state)
 diff --git a/crates/herdr-core/src/runtime.rs b/crates/herdr-core/src/runtime.rs
 --- a/crates/herdr-core/src/runtime.rs
 +++ b/crates/herdr-core/src/runtime.rs

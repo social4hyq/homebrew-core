@@ -74,6 +74,7 @@ class ClaudeCodeDesktop < Formula
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hybrora-import/import-preload.cjs
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/hybrora-import/import.css
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
@@ -290,6 +291,7 @@ class ClaudeCodeDesktop < Formula
     rm_r app if app.exist?
     app.mkpath
     RESOURCE_FILES.grep(%r{/app/}).each { |file| cp tap_root/file, app/File.basename(file) }
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app

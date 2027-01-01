@@ -79,6 +79,15 @@ def check_resources(root, name, rel, text):
         if path not in listed:
             fail(rel, f"{path} is not listed in RESOURCE_FILES")
 
+    # Shared resources referenced directly by install code must appear in the
+    # manifest too. Directory copies account for each file they can stage.
+    for reference in re.findall(r"""["'](Resources/_shared/[^"'\n#]+)["'](?!\s*/)""", text):
+        target = os.path.join(root, reference)
+        required = tree_files(root, reference) if os.path.isdir(target) else [reference]
+        for path in required:
+            if path not in listed:
+                fail(rel, f"{path} is used by the formula but is not listed in RESOURCE_FILES")
+
 
 def check_tap_install(rel, text):
     for number, line in enumerate(text.splitlines(), 1):

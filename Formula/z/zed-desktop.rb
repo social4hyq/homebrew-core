@@ -282,10 +282,11 @@ class ZedDesktop < Formula
     cp res/"livekit/client_sdk.har", hap/"hars/client_sdk.har"
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs and earlier sideload builds of the same version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""

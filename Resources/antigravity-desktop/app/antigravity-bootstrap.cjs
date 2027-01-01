@@ -9,6 +9,9 @@ const { spawn } = childProcess;
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
+
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
 let rawFs = fs;
 try { rawFs = require('original-fs'); } catch (_) { /* vm test fallback */ }
 const { readSystemProxy, proxyEnvironment, resolveProxyEnvironmentSync } = require('./system-proxy.cjs');
@@ -68,7 +71,9 @@ const absolute = (name, value) => {
 const hostHome = absolute('home', cfg.home);
 const engine = absolute('engine', cfg.engine);
 const runtimeDir = path.join(path.dirname(engine), 'glibc');
-const engineLibraryPath = () => [runtimeDir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+const bundleLibraryDirs = typeof process.execPath === 'string' && process.execPath ? [path.dirname(process.execPath)] : [];
+const cleanHostEnv = hostSpawnEnv(process.env, { bundleLibraryDirs });
+const engineLibraryPath = () => [runtimeDir, cleanHostEnv.LD_LIBRARY_PATH].filter(Boolean).join(':');
 const compatPreload = path.join(path.dirname(engine), 'libagy_compat.so');
 const preloadEnv = () => {
   if (!fs.existsSync(compatPreload)) return {};
@@ -116,7 +121,7 @@ async function startServer() {
   ];
   // Use the same home and runtime paths as the selected engine.
   const env = {
-    ...process.env,
+    ...cleanHostEnv,
     HOME: hostHome,
     PATH: cfg.path || process.env.PATH,
     LD_LIBRARY_PATH: engineLibraryPath(),

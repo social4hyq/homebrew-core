@@ -35,6 +35,7 @@ class ZcodeDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/web-shell/tray.cjs
     Resources/_shared/window-chrome/window-chrome-main.cjs
     Resources/_shared/window-chrome/window-chrome-preload.cjs
@@ -94,6 +95,7 @@ class ZcodeDesktop < Formula
       cp res/"app"/name, app/name
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
@@ -108,10 +110,11 @@ class ZcodeDesktop < Formula
                                           '"bundleName": "com.social4hyq.zcode"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace earlier HAP and .app builds of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -427,9 +430,9 @@ class ZcodeDesktop < Formula
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort
-    assert_equal %w[bun.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
-    assert_equal "zcode", package_spec.fetch("trees").first.fetch("target")
-    assert_empty package_spec.fetch("app_files")
+    assert_nil package_spec["cli"]
+    assert_nil package_spec["trees"]
+    assert_nil package_spec["app_files"]
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc")
     assert_includes bytecode.force_encoding(Encoding::BINARY), "ACCESS_USER_FULL_DISK"
     assert_includes bytecode.force_encoding(Encoding::BINARY), "CUSTOM_SANDBOX"

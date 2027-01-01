@@ -2,7 +2,10 @@ diff --git a/src/core_bin.rs b/src/core_bin.rs
 index a0ce378..3d30d1b 100644
 --- a/src/core_bin.rs
 +++ b/src/core_bin.rs
-@@ -138,8 +138,23 @@ pub fn find(configured: Option<&str>) -> Result<Option<PathBuf>, String> {
+@@ -138,8 +138,26 @@ pub fn find(configured: Option<&str>) -> Result<Option<PathBuf>, String> {
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    return install_ohos().map(Some);
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
      Ok(find_host(configured))
  }
  

@@ -6,7 +6,7 @@ use crate::console::{ConsoleHistory, TextSelection};
 use crate::desktop::{
     DesktopAppAction, DesktopCompletionRefresh, DesktopTaskStep, bulk_upgrade_eligible,
     desktop_action_refresh, desktop_completion_refresh, filtered_desktop_apps,
-    merge_desktop_inventory, merge_sideload_catalogue, next_desktop_steps,
+    merge_desktop_inventory, merge_sideload_catalogue, next_desktop_steps, sideload_only_catalogue,
     sync_desktop_formula_outdated,
 };
 use crate::edit::{EditHistory, TextEditState};
@@ -1880,24 +1880,39 @@ impl BrewUi {
                 .background_executor()
                 .spawn(async move {
                     let mut warnings = Vec::new();
-                    let snapshot = match host::query_desktop_apps(&env2) {
-                        Ok(snapshot) => snapshot,
-                        Err(error) => {
-                            warnings.push(format!("本地桌面应用状态：{error}"));
+                    let brew_available = env2.brew_available;
+                    let (snapshot, debug_catalogue) = if brew_available {
+                        let snapshot = match host::query_desktop_apps(&env2) {
+                            Ok(snapshot) => snapshot,
+                            Err(error) => {
+                                warnings.push(format!("本地桌面应用状态：{error}"));
+                                host::DesktopSnapshot {
+                                    apps: Vec::new(),
+                                    formula_ids: Vec::new(),
+                                }
+                            }
+                        };
+                        let debug_catalogue =
+                            match host::load_desktop_catalogue(&env2, &snapshot.formula_ids, refresh) {
+                                Ok(catalogue) => catalogue,
+                                Err(error) => {
+                                    warnings.push(format!("调试目录：{error}"));
+                                    Vec::new()
+                                }
+                            };
+                        (snapshot, debug_catalogue)
+                    } else {
+                        warnings.push(
+                            "未检测到 Harmonybrew：当前为纯侧载应用商店降级视图，仅提供可下载的侧载安装包。".to_string(),
+                        );
+                        (
                             host::DesktopSnapshot {
                                 apps: Vec::new(),
                                 formula_ids: Vec::new(),
-                            }
-                        }
+                            },
+                            Vec::new(),
+                        )
                     };
-                    let debug_catalogue =
-                        match host::load_desktop_catalogue(&env2, &snapshot.formula_ids, refresh) {
-                            Ok(catalogue) => catalogue,
-                            Err(error) => {
-                                warnings.push(format!("调试目录：{error}"));
-                                Vec::new()
-                            }
-                        };
                     let sideload_catalogue = match host::load_sideload_catalogue(&env2, refresh) {
                         Ok(catalogue) => catalogue,
                         Err(error) => {
@@ -1905,10 +1920,14 @@ impl BrewUi {
                             Vec::new()
                         }
                     };
-                    let apps = merge_sideload_catalogue(
-                        merge_desktop_inventory(debug_catalogue, snapshot.apps),
-                        sideload_catalogue,
-                    );
+                    let apps = if brew_available {
+                        merge_sideload_catalogue(
+                            merge_desktop_inventory(debug_catalogue, snapshot.apps),
+                            sideload_catalogue,
+                        )
+                    } else {
+                        sideload_only_catalogue(sideload_catalogue)
+                    };
                     let warning = (!warnings.is_empty()).then(|| warnings.join("；"));
                     Ok((apps, warning))
                 })

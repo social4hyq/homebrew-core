@@ -7,7 +7,7 @@ class OhosApp < Formula
   version "1.0.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 29
+  revision 30
 
   livecheck do
     skip "Source lives in this tap"
@@ -27,6 +27,8 @@ class OhosApp < Formula
   # plus the driver, helper, tests, and contract fingerprint. Literal paths are
   # required by the tap's check-hap-formulae.py (orphan-resource audit).
   RESOURCE_FILES = %w[
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
+    Resources/_shared/spawn-env/v1/test-vectors.json
     Resources/ohos-app/ohos-app.cjs
     Resources/ohos-app/module-overlay.cjs
     Resources/ohos-app/test-ohos-app.cjs
@@ -57,7 +59,12 @@ class OhosApp < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     RESOURCE_FILES.each do |file|
       odie "missing tap resource: #{file}" unless (tap_root/file).exist?
-      dst = libexec/"ohos-app"/Pathname(file).relative_path_from(Pathname("Resources/ohos-app"))
+      relative = if file.start_with?("Resources/ohos-app/")
+        Pathname(file).relative_path_from(Pathname("Resources/ohos-app"))
+      else
+        File.basename(file)
+      end
+      dst = libexec/"ohos-app"/relative
       dst.dirname.mkpath
       cp tap_root/file, dst
     end

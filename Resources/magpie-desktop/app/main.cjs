@@ -1,5 +1,8 @@
 'use strict';
 
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
+
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
@@ -48,7 +51,7 @@ function readyLink(line, key) {
 }
 
 function environment(key) {
-  const env = { ...process.env, ...config.host, MAGPIE_WEB_KEY: key, NO_COLOR: '1' };
+  const env = { ...hostSpawnEnv(process.env, { bundleLibraryDirs: [path.dirname(process.execPath)] }), ...config.host, MAGPIE_WEB_KEY: key, NO_COLOR: '1' };
   if (embedded) {
     const data = app.getPath('userData');
     const dirs = { HOME: 'home', TMPDIR: 'tmp', XDG_CONFIG_HOME: 'config', XDG_DATA_HOME: 'data',

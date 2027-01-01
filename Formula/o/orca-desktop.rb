@@ -3,13 +3,11 @@ class OrcaDesktop < Formula
   homepage "https://github.com/stablyai/orca"
   # Version follows the Orca release; shell sources live in Resources/orca-desktop
   # and the embedded runtime is staged from the `orca` formula (same upstream tag).
-  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.326.tar.gz"
-  sha256 "11c3b986cc600765eb3ef4559ae05ca4f45d818e249d08bf25963dabb47b0519"
+  url "https://github.com/stablyai/orca/archive/refs/tags/v1.4.329.tar.gz"
+  sha256 "b5e99e9f124075227855184e3b468bab161eee3bc81cf18749b4f50e990e3397"
   # Tap-authored shell scripts (MIT) on the CPF-Electron runtime (mixed
   # MIT/BSD/LGPL).
   license :cannot_represent
-
-  revision 14
 
   livecheck do
     url :stable
@@ -33,12 +31,16 @@ class OrcaDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/electron-ohos-kit/v1/PermissionGuide.ets
+    Resources/_shared/electron-ohos-kit/v1/SystemProxy.ets
+    Resources/_shared/electron-ohos-kit/v1/system-proxy.cjs
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/hap-app/quit-confirmation.cjs
     Resources/_shared/waiting-page/render-waiting.cjs
     Resources/_shared/waiting-page/waiting.html.in
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/web-shell/tray.cjs
     Resources/orca-desktop/app-package.json
     Resources/orca-desktop/app/attach.cjs
@@ -54,7 +56,6 @@ class OrcaDesktop < Formula
     Resources/orca-desktop/assets/tray-icon.png
     Resources/orca-desktop/embedded/native-preload.cjs
     Resources/orca-desktop/ohos/EntryAbility.ets
-    Resources/orca-desktop/ohos/PermissionGuide.ets
     Resources/orca-desktop/personalize/prepare.cjs
     Resources/orca-desktop/tests/attach.test.cjs
     Resources/orca-desktop/tests/cloud-auth.test.cjs
@@ -101,6 +102,7 @@ class OrcaDesktop < Formula
     system "node", tap_root/"Resources/_shared/waiting-page/render-waiting.cjs",
            tap_root/"Resources/_shared/waiting-page/waiting.html.in",
            res/"app/waiting.json", app/"waiting.html"
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
 
@@ -111,10 +113,11 @@ class OrcaDesktop < Formula
                                           '"bundleName": "com.social4hyq.orca"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +4 for local Developer ID sideload .app installs so they can
-    # replace earlier builds of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 4
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -139,8 +142,20 @@ class OrcaDesktop < Formula
     # before Electron starts; debug ACL HAPs start directly.
     cp res/"ohos/EntryAbility.ets",
        shell/"electron/src/main/ets/entryability/EntryAbility.ets"
-    cp res/"ohos/PermissionGuide.ets",
-       shell/"electron/src/main/ets/pages/PermissionGuide.ets"
+    guide = (tap_root/"Resources/_shared/electron-ohos-kit/v1/PermissionGuide.ets").read
+    labels = {
+      "__APP_NAME__"         => "Orca",
+      "__RESTART_REQUIRED__" => "orcaRestartRequired",
+      "__PERMISSION_GRANTED__" => "orcaPermissionGranted",
+      "__RESTART_APP__"      => "orcaRestartApp",
+      "__PERMISSION_REASON__" => "Orca 需要访问本机用户目录以启动运行时并打开项目。",
+      "__BUTTON_COLOR__"     => "#2f80ed",
+      "__LINK_COLOR__"       => "#6cb2ff",
+    }
+    (shell/"electron/src/main/ets/pages/PermissionGuide.ets").write guide.gsub(/__[A-Z_]+__/, labels)
+    cp tap_root/"Resources/_shared/electron-ohos-kit/v1/SystemProxy.ets",
+       shell/"electron/src/main/ets/entryability/SystemProxy.ets"
+    cp tap_root/"Resources/_shared/electron-ohos-kit/v1/system-proxy.cjs", app
     pages_file = shell/"electron/src/main/resources/base/profile/main_pages.json"
     pages = JSON.parse(pages_file.read)
     unless pages.fetch("src").include?("pages/PermissionGuide")
@@ -230,14 +245,14 @@ class OrcaDesktop < Formula
           "target" => "libs/arm64-v8a/node.bin", "mode" => 0755,
           "stored" => true, "executable" => true },
         { "source" => (formula_opt_bin("ripgrep")/"rg").to_s,
-          "target" => "libs/arm64-v8a/rg.bin", "mode" => 0755,
+          "target" => "libs/arm64-v8a/rg.bin", "mode" => 0755, "needed" => ["libpcre2-8.so.0"],
           "stored" => true, "executable" => true },
         { "source" => (orca_libexec/"node_modules/node-pty/build/orca-napi-openharmony-arm64/pty.node").to_s,
           "target" => "libs/arm64-v8a/pty.node", "mode" => 0644 },
         { "source" => (orca_libexec/"node_modules/@parcel/watcher/build/Release/watcher.node").to_s,
           "target" => "libs/arm64-v8a/watcher.node", "mode" => 0644 },
-        { "source" => (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0.17.0").to_s,
-          "target" => "libs/arm64-v8a/libpcre2-8.so.0", "mode" => 0644 },
+        { "source" => (formula_opt_prefix("pcre2")/"lib/libpcre2-8.so.0").to_s,
+          "target" => "libs/arm64-v8a/libpcre2-8.so.0", "mode" => 0644, "soname" => "libpcre2-8.so.0" },
         { "source" => (res/"embedded/native-preload.cjs").to_s,
           "target" => "resources/resfile/resources/app/native-preload.cjs", "mode" => 0644 },
       ],
@@ -250,7 +265,8 @@ class OrcaDesktop < Formula
     system formula_opt_bin("python@3.15")/"python3",
            tap_root/"Resources/_shared/embed-hap-files.py",
            shell/"electron/build/default/outputs/default/electron-default-unsigned.hap",
-           embedded_hap, "--spec", embed_spec
+           embedded_hap, "--spec", embed_spec,
+           "--readelf", clt/"sdk/default/openharmony/native/llvm/bin/llvm-readelf"
     libexec.install embedded_hap => "orca-desktop-unsigned.hap"
 
     # ACL variant runs the bundled Orca runtime; the kernel ACLs keep WebAssembly
@@ -356,15 +372,10 @@ class OrcaDesktop < Formula
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE ohos.permission.READ_PASTEBOARD],
                  package_spec.fetch("sideload_permissions").sort
-    assert_equal %w[node.bin rg.bin], package_spec.fetch("cli").map { |entry| entry.fetch("name") }
-    # The addons live in the signed libs directory; the preload redirects their
-    # loads there because app resources are mounted noexec. Ripgrep and its
-    # pcre2 dependency are staged there for the same reason.
-    assert_equal %w[pty.node watcher.node libpcre2-8.so.0],
-                 package_spec.fetch("libs").map { |entry| entry.fetch("name") }
-    assert_equal "orca", package_spec.fetch("trees").first.fetch("target")
-    assert_equal ["native-preload.cjs"],
-                 package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
+    assert_nil package_spec["cli"]
+    assert_nil package_spec["libs"]
+    assert_nil package_spec["trees"]
+    assert_nil package_spec["app_files"]
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "libs/arm64-v8a/libelectron.so", listing

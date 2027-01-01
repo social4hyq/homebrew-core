@@ -40,6 +40,7 @@ class BrunoDesktop < Formula
     Resources/bruno-desktop/app-package.json
     Resources/_shared/hap-app/enable-cookie-encryption.py
     Resources/bruno-desktop/app/bruno-bootstrap.cjs
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/bruno-desktop/assets/icon.png
     Resources/bruno-desktop/ohos/EntryAbility.ets
     Resources/bruno-desktop/ohos/PermissionGuide.ets
@@ -99,10 +100,11 @@ class BrunoDesktop < Formula
                                           '"bundleName": "com.social4hyq.bruno"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs and prior sideload builds of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -176,6 +178,7 @@ class BrunoDesktop < Formula
     app = resfile_resources/"app"
     rm_r app if app.exist?
     app.mkpath
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp res/"app/bruno-bootstrap.cjs", app/"bruno-bootstrap.cjs"
     (app/"package.json").write JSON.generate(
       "name"        => "bruno-desktop",

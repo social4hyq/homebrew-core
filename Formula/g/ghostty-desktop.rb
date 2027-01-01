@@ -4,7 +4,7 @@ class GhosttyDesktop < Formula
   url "https://github.com/ghostty-org/ghostty/archive/refs/tags/v1.4.0.tar.gz"
   sha256 "2e2a2516f9bea89a4991ad7c9401b77682eed366387a5b1d7c629472b5d11a43"
   license "MIT"
-  revision 80
+  revision 81
 
   livecheck do
     url :stable
@@ -45,8 +45,10 @@ class GhosttyDesktop < Formula
     Resources/ghostty-desktop/platform-source/ohos/hvigorfile.ts
     Resources/ghostty-desktop/platform-source/ohos/native/renderer.cpp
     Resources/ghostty-desktop/platform-source/ohos/native/renderer.h
+    Resources/ghostty-desktop/platform-source/ohos/native/spawn_env.h
     Resources/ghostty-desktop/platform-source/ohos/native/terminal.c
     Resources/ghostty-desktop/platform-source/ohos/oh-package.json5
+    Resources/ghostty-desktop/tests/spawn-env-helper.c
     Resources/ghostty-desktop/app-package.json
   ].freeze
 
@@ -300,7 +302,7 @@ class GhosttyDesktop < Formula
     major, minor, patch = version.to_s.split(".").map(&:to_i)
     # Reserve +3 for local Developer ID sideload .app installs so they can
     # replace earlier HAPs of the same upstream version.
-    version_code = (major * 10_000) + (minor * 100) + patch + 3
+    version_code = (major * 10_000) + (minor * 100) + patch + 4
     app_json = buildpath/"ohos/AppScope/app.json5"
     inreplace app_json, '"versionCode": 10000', "\"versionCode\": #{version_code}"
     inreplace app_json, '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""

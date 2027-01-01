@@ -200,6 +200,34 @@ commit "shared: edit lib"
 expect "a shared Resources change after the write-back rebuilds the formula using it" \
   "gamma-app" "$(detect "$MAIN9B" "$(git rev-parse HEAD)")"
 
+# A literal manifest and an install path both establish a consumer. Root
+# files map independently from sibling names; a group can have two consumers.
+git checkout -q main
+git checkout -q -b pr-shared-contract
+mkdir -p Formula/d Resources/_shared/lib-extra
+cat > Formula/d/delta-app.rb <<'EOF'
+class DeltaApp < Formula
+  RESOURCE_FILES = %w[
+    Resources/_shared/lib/x.sh
+    Resources/_shared/root.sh
+  ].freeze
+end
+EOF
+sed -i '/def install/a\    cp "Resources/_shared/root.sh", pkgshare' Formula/g/gamma-app.rb
+echo root > Resources/_shared/root.sh
+echo sibling > Resources/_shared/lib-extra/x.sh
+commit "shared: add literal consumers"
+SHARED_BASE=$(git rev-parse HEAD)
+echo new-root > Resources/_shared/root.sh
+echo new-lib > Resources/_shared/lib/x.sh
+commit "shared: change both consumers"
+expect "quoted paths and %w consumers share group and root changes" \
+  "delta-app,gamma-app" "$(detect "$SHARED_BASE" "$(git rev-parse HEAD)")"
+SIBLING_BASE=$(git rev-parse HEAD)
+echo new-sibling > Resources/_shared/lib-extra/x.sh
+commit "shared: change an unreferenced sibling"
+expect "shared group prefix does not match siblings" "" "$(detect "$SIBLING_BASE" "$(git rev-parse HEAD)")"
+
 # 10. caveats is user-facing hint text that never lands in the bottle.
 #     Adding/removing it alone must not rebuild; a caveats edit together with
 #     a real code change still must (the strip must not hide real changes).

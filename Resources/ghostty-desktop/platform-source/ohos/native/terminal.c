@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "renderer.h"
+#include "spawn_env.h"
 
 #define MAX_TABS 24
 #define MAX_EXTRA_WINDOWS 4
@@ -1700,6 +1701,12 @@ typedef struct {
     char fish_dir[4300];
     char fish_xdg[4400];
     char resources_dir[4400];
+    char executable_path[4400];
+    char home_path[4300];
+    char tmp_path[4300];
+    char runtime_path[4300];
+    char xdg_config_path[4300];
+    char library_path[4300];
 } ShellEnvPaths;
 
 static bool shell_basename_is(const char *path, const char *name) {
@@ -1720,17 +1727,43 @@ static int build_env_vars(ghostty_env_var_s *env_vars, int max,
                           char *zdotdir_buf, size_t zdotdir_cap,
                           ShellEnvPaths *paths) {
     int n = 0;
-    const char *shell_home = "/storage/Users/currentUser";
-    if (access(shell_home, X_OK) != 0) shell_home = working_directory;
+    const char *shell_home = NULL;
+    if (paths && gse_host_path("HOME", getenv("HOME"), NULL, paths->home_path, sizeof(paths->home_path))) {
+        shell_home = paths->home_path;
+    } else if (access("/storage/Users/currentUser", R_OK | X_OK) == 0) {
+        shell_home = "/storage/Users/currentUser";
+    } else {
+        shell_home = "/data/storage/el2/base/haps/entry/files";
+    }
+    const char *shell_tmp = "/data/storage/el2/base/haps/entry/cache";
+    if (paths && gse_host_path("TMPDIR", getenv("TMPDIR"), shell_home, paths->tmp_path, sizeof(paths->tmp_path))) {
+        shell_tmp = paths->tmp_path;
+    }
+    const char *shell_runtime = "/data/storage/el2/base/haps/entry/cache";
+    if (paths && gse_host_path("XDG_RUNTIME_DIR", getenv("XDG_RUNTIME_DIR"), shell_home, paths->runtime_path, sizeof(paths->runtime_path))) {
+        shell_runtime = paths->runtime_path;
+    }
+    const char *shell_xdg_config = "";
+    if (paths && gse_host_path("XDG_CONFIG_HOME", getenv("XDG_CONFIG_HOME"), shell_home, paths->xdg_config_path, sizeof(paths->xdg_config_path))) {
+        shell_xdg_config = paths->xdg_config_path;
+    }
     if (n < max) env_vars[n++] = (ghostty_env_var_s){ "HOME", shell_home };
     if (n < max) env_vars[n++] = (ghostty_env_var_s){ "PWD", working_directory };
     if (n < max) env_vars[n++] = (ghostty_env_var_s){ "SHELL", shell_path };
     if (n < max) env_vars[n++] = (ghostty_env_var_s){ "TERM", "xterm-256color" };
     if (n < max) env_vars[n++] = (ghostty_env_var_s){ "COLORTERM", "truecolor" };
-    if (n < max) env_vars[n++] = (ghostty_env_var_s){ "PATH",
-        "/storage/Users/currentUser/.harmonybrew/bin:/storage/Users/currentUser/.harmonybrew/sbin:"
-        "/storage/Users/currentUser/.local/bin:/storage/Users/currentUser/usr/local/bin:"
-        "/usr/local/bin:/usr/bin:/bin:/system/bin:/vendor/bin:/data/app/bin:/data/service/hnp/bin" };
+    const char *system_path = "/system/bin:/usr/bin:/bin:/vendor/bin:/data/app/bin:/data/service/hnp/bin";
+    const char *brew_bin = "";
+    if (access("/storage/Users/currentUser/.harmonybrew/bin", X_OK) == 0) {
+        brew_bin = "/storage/Users/currentUser/.harmonybrew/bin:";
+    } else if (access("/opt/harmonybrew/bin", X_OK) == 0) {
+        brew_bin = "/opt/harmonybrew/bin:";
+    }
+    snprintf(paths->executable_path, sizeof(paths->executable_path), "%s%s", brew_bin, system_path);
+    if (n < max) env_vars[n++] = (ghostty_env_var_s){ "PATH", paths->executable_path };
+    if (n < max) env_vars[n++] = (ghostty_env_var_s){ "TMPDIR", shell_tmp };
+    if (n < max) env_vars[n++] = (ghostty_env_var_s){ "XDG_RUNTIME_DIR", shell_runtime };
+    if (n < max) env_vars[n++] = (ghostty_env_var_s){ "XDG_CONFIG_HOME", shell_xdg_config };
     if (shell_integration_enabled && n < max) {
         env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_FEATURES", shell_features_env };
     }
@@ -1794,8 +1827,18 @@ static int build_env_vars(ghostty_env_var_s *env_vars, int max,
             if (n < max) env_vars[n++] = (ghostty_env_var_s){ "GHOSTTY_SHELL_INTEGRATION_XDG_DIR", paths->fish_dir };
         }
     }
-    if (shell_lib_path[0] && n < max) {
-        env_vars[n++] = (ghostty_env_var_s){ "LD_LIBRARY_PATH", shell_lib_path };
+    const char *library_path = shell_lib_path;
+    if (library_path[0] == '\0') {
+        static const char *const bundle_dirs[] = {
+            "/data/storage/el1/bundle", "/data/storage/el2/base"
+        };
+        if (paths && gse_host_library_path(getenv("LD_LIBRARY_PATH"), bundle_dirs, 2,
+                                           paths->library_path, sizeof(paths->library_path))) {
+            library_path = paths->library_path;
+        }
+    }
+    if (n < max) {
+        env_vars[n++] = (ghostty_env_var_s){ "LD_LIBRARY_PATH", library_path };
     }
     return n;
 }
@@ -5856,7 +5899,7 @@ static napi_value set_shell(napi_env env, napi_callback_info info) {
     if (strstr(shell_path, "zsh") != NULL) {
         char zshrc[4200];
         const char *shell_home = "/storage/Users/currentUser";
-        if (access(shell_home, X_OK) != 0) shell_home = working_directory;
+        if (access(shell_home, R_OK | X_OK) != 0) shell_home = "/data/storage/el2/base/haps/entry/files";
         snprintf(zshrc, sizeof(zshrc), "%s/.zshrc", shell_home);
         int fd = open(zshrc, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (fd >= 0) {

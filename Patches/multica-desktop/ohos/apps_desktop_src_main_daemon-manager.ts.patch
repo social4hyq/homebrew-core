@@ -9,7 +9,7 @@
  import { homedir, hostname } from "os";
  import type {
    CodexHookSetting,
-@@ -331,7 +331,8 @@
+@@ -336,7 +336,8 @@
    const controller = new AbortController();
    const timeout = setTimeout(() => controller.abort(), timeoutMs);
    try {
@@ -19,17 +19,17 @@
        signal: controller.signal,
      });
      if (!res.ok) return null;
-@@ -396,7 +397,8 @@
-         include_git: includeGit ? "true" : "false",
-         refresh: refresh ? "true" : "false",
-       });
--      const res = await fetch(`http://127.0.0.1:${port}/disk-usage?${qs.toString()}`, {
-+      const request = process.platform === "openharmony" ? net.fetch : fetch;
-+      const res = await request(`http://127.0.0.1:${port}/disk-usage?${qs.toString()}`, {
-         signal: controller.signal,
-       });
-       if (!res.ok) {
-@@ -455,7 +457,8 @@
+@@ -388,7 +389,8 @@
+ async function fetchStorageReport(opts?: StorageFetchOptions): Promise<StorageFetchResult> {
+   const port = await resolveRunningDaemonPort();
+   if (port !== null) {
+-    const result = await fetchStorageReportAt(port, opts);
++    const request = process.platform === "openharmony" ? net.fetch : fetch;
++    const result = await fetchStorageReportAt(port, opts, request);
+     if (result.ok && result.report.workspaces_root) {
+       lastObservedWorkspacesRoot = result.report.workspaces_root;
+     }
+@@ -443,7 +445,8 @@
    const controller = new AbortController();
    const timer = setTimeout(() => controller.abort(), 60_000);
    try {
@@ -39,7 +39,7 @@
        method: "POST",
        headers: { "Content-Type": "application/json" },
        body: JSON.stringify(req),
-@@ -808,6 +811,7 @@
+@@ -796,6 +799,7 @@
   *   `app.asar.unpacked/`, so we swap the path segment to execute it.
   */
  function bundledCliPath(): string {
@@ -47,7 +47,7 @@
    const binName = process.platform === "win32" ? "multica.exe" : "multica";
    return join(app.getAppPath(), "resources", "bin", binName).replace(
      "app.asar",
-@@ -878,6 +882,8 @@
+@@ -866,6 +870,8 @@
        }
      }
  
@@ -56,16 +56,19 @@
      const managed = managedCliPath();
      if (existsSync(managed)) {
        const version = await probeCliBinary(managed, "managed");
-@@ -2030,7 +2036,7 @@
-       ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+@@ -2019,7 +2025,10 @@
+     return { confirmed: response !== options.cancelId, checkboxChecked };
    };
    const handleQuit = createDaemonQuitHandler({
 -    loadPrefs,
-+    loadPrefs: async () => process.platform === "openharmony" ? { autoStop: true } : loadPrefs(),
++    loadPrefs: async () => {
++      const prefs = await loadPrefs();
++      return process.platform === "openharmony" ? { ...prefs, autoStop: true } : prefs;
++    },
      activity: quitActivity,
      update: () => options.updater?.quitUpdate(),
-     confirm: (activity, stopping) => show(quitConfirmationOptions(currentLanguage(), activity, stopping)),
-@@ -2098,7 +2104,8 @@
+     confirm: (activity, stopping) => confirm(quitConfirmationOptions(currentLanguage(), activity, stopping)),
+@@ -2087,7 +2096,8 @@
      },
      quit: (install) => {
        stopLogTail();

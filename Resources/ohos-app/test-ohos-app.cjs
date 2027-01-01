@@ -400,8 +400,31 @@ test("install: drives sign then device, streams events, and records the deployme
   assert.equal(new Date(installed_at).toISOString(), installed_at);
   assert.deepEqual(record, {
     artifact_sha256: app.doc.artifact.sha256, bundle_id: "com.example.app",
-    version_name: "1.0", version_code: 1, variant: "basic",
+    version_name: "1.0", version_code: 1, variant: "basic", device: "device-1",
   });
+});
+
+test("install and sync inherit an installed variant and accept an explicit default", () => {
+  const app = makeApp("variant-desktop", {
+    variants: { default: "acl", definitions: { acl: {}, "acl-harbor": {} } },
+  });
+  const installVariant = (...args) => {
+    const result = run(["install", "variant-desktop", ...args], env);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    return JSON.parse(result.stdout.trim().split("\n").pop()).variant;
+  };
+  assert.equal(installVariant("--variant", "acl-harbor"), "acl-harbor");
+  assert.equal(installVariant(), "acl-harbor");
+  assert.equal(installVariant("--device", "device-2"), "acl");
+  assert.equal(installVariant("--device", "device-1"), "acl-harbor");
+  for (const command of ["state", "sync"]) {
+    const result = run([command, "variant-desktop", "--json", "--dry-run"], env);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const report = JSON.parse(result.stdout);
+    assert.equal((report.apps || [report])[0].variant, "acl-harbor");
+  }
+  assert.equal(installVariant("--variant", "default"), "acl");
+  assert.equal(readLedger()[app.doc.id].variant, "acl");
 });
 
 test("install: only records confirmed deployments under ~/.config when XDG_CONFIG_HOME is unset", () => {

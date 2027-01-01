@@ -59,6 +59,49 @@ fi
 rm -rf "$WORK"
 mkdir -p "$WORK/cli" "$WORK/stage" "$WORK/final"
 
+# Validate the ELF metadata of staged host binaries before upload. Shared
+# libraries must carry the SONAME promised by the spec, and every declared
+# DT_NEEDED entry (plus every staged ELF when `needed` is set) must actually be
+# present in the binary's dynamic section.
+validate_elf() {
+  local host_path="$1" label="$2" name="$3" needed="$4" require_soname="$5"
+  local magic dynamic actual_needed soname lib
+  magic=$(LC_ALL=C od -An -tx1 -N4 "$host_path" | tr -d ' \n')
+  if [ "$magic" != "7f454c46" ]; then
+    if [ "$require_soname" = 1 ]; then
+      echo "::error::Shared library $label is not an ELF file"
+      exit 1
+    fi
+    return 0
+  fi
+  if ! dynamic=$(LC_ALL=C readelf -W -d "$host_path" 2>&1); then
+    echo "::error::cannot read dynamic section of $label: $dynamic"
+    exit 1
+  fi
+  if [ "$require_soname" = 1 ]; then
+    soname=$(printf '%s\n' "$dynamic" | sed -n 's/.*(SONAME).*\[\([^]]*\)\].*/\1/p')
+    if [ "$soname" != "$name" ]; then
+      echo "::error::Shared library $label has SONAME '$soname', expected '$name'"
+      exit 1
+    fi
+  fi
+  actual_needed=$(printf '%s\n' "$dynamic" | sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p')
+  if [ -n "$needed" ]; then
+    local old_ifs="$IFS"
+    IFS=','
+    for lib in $needed; do
+      IFS="$old_ifs"
+      [ -n "$lib" ] || continue
+      if ! printf '%s\n' "$actual_needed" | grep -Fxq "$lib"; then
+        echo "::error::$label is missing DT_NEEDED entry $lib"
+        exit 1
+      fi
+      IFS=','
+    done
+    IFS="$old_ifs"
+  fi
+}
+
 # Some CLI formulae defer downloading their executable to a post-install
 # script. A side-load package may need that runtime even when bottle install
 # did not run the user-facing post-install hook, so allow an app spec to
@@ -115,9 +158,9 @@ docker cp "$CONTAINER:$HAP_IN_CONTAINER" "$WORK/base.hap"
 
 # Resolve each CLI inside the container (brew --prefix), copy it to the host,
 # and rewrite the spec so the host packager sees only absolute paths.
-jq -r '.cli[]? | [.formula // "", .path, .name] | @tsv' "$SPEC" > "$WORK/clis.tsv"
+jq -r '.cli[]? | [(.formula // ""), .path, .name, ((.needed // []) | join(","))] | join("\u001f")' "$SPEC" > "$WORK/clis.tsv"
 : > "$WORK/cli-map.tsv"
-while IFS=$'\t' read -r formula path name; do
+while IFS=$'\x1f' read -r formula path name needed; do
   [ -n "$name" ] || continue
   if [ -n "$formula" ]; then
     prefix=$(cbrew "--prefix $formula")
@@ -133,14 +176,15 @@ while IFS=$'\t' read -r formula path name; do
     host_path="$GITHUB_WORKSPACE/Resources/$FORMULA/$path"
     [ -f "$host_path" ] || { echo "::error::CLI not found: $host_path"; exit 1; }
   fi
+  validate_elf "$host_path" "CLI $path" "$name" "$needed" 0
   printf '%s\t%s\t%s\n' "$formula" "$path" "$host_path" >> "$WORK/cli-map.tsv"
 done < "$WORK/clis.tsv"
 
 # Shared libraries are small; resolve and copy them the same way as CLIs.
 mkdir -p "$WORK/lib"
-jq -r '.libs[]? | [.formula // "", .path, .name] | @tsv' "$SPEC" > "$WORK/libs.tsv"
+jq -r '.libs[]? | [(.formula // ""), .path, .name, ((.needed // []) | join(","))] | join("\u001f")' "$SPEC" > "$WORK/libs.tsv"
 : > "$WORK/lib-map.tsv"
-while IFS=$'\t' read -r formula path name; do
+while IFS=$'\x1f' read -r formula path name needed; do
   [ -n "$name" ] || continue
   if [ -n "$formula" ]; then
     prefix=$(cbrew "--prefix $formula")
@@ -149,12 +193,16 @@ while IFS=$'\t' read -r formula path name; do
       echo "::error::shared library not found in container: $formula -> $src"
       exit 1
     fi
+    src=$(docker exec "$CONTAINER" realpath "$src")
     docker cp "$CONTAINER:$src" "$WORK/lib/$name"
     host_path="$GITHUB_WORKSPACE/$WORK/lib/$name"
   else
     host_path="$GITHUB_WORKSPACE/Resources/$FORMULA/$path"
     [ -f "$host_path" ] || { echo "::error::shared library not found: $host_path"; exit 1; }
   fi
+  local_soname=0
+  [[ "$name" == *.so.* ]] && local_soname=1
+  validate_elf "$host_path" "Shared library $path" "$name" "$needed" "$local_soname"
   printf '%s\t%s\t%s\n' "$formula" "$path" "$host_path" >> "$WORK/lib-map.tsv"
 done < "$WORK/libs.tsv"
 

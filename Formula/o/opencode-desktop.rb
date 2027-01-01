@@ -263,8 +263,11 @@ class OpencodeDesktop < Formula
     end
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + revision
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
 
@@ -450,8 +453,8 @@ class OpencodeDesktop < Formula
 
     package_spec = JSON.parse((tap_root/"Resources/opencode-desktop/app-package.json").read)
     assert_equal "libexec/opencode-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal ["opencode.bin"], package_spec.fetch("cli").map { |item| item.fetch("name") }
-    assert_equal [], package_spec.fetch("trees")
+    assert_nil package_spec["cli"]
+    assert_nil package_spec["trees"]
     assert_nil package_spec["app_files"]
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET

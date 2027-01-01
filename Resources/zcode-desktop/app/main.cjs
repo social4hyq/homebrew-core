@@ -1,4 +1,7 @@
 'use strict';
+
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
 // ZCode desktop shell. The embedded package stages Bun and the CLI alongside
 // the same app files; the base HAP uses install-time host connection settings.
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
@@ -105,7 +108,7 @@ function logServeLine(line) {
 // cgroup. It needs the host HOME/PATH/XDG values and the sandbox's temp path.
 function hostLaunch() {
   const host = config.host && typeof config.host === 'object' ? config.host : {};
-  const env = { ...process.env };
+  const env = { ...hostSpawnEnv(process.env, { bundleLibraryDirs: [path.dirname(process.execPath)] }) };
   if (typeof host.home === 'string' && host.home) env.HOME = host.home;
   if (typeof host.path === 'string' && host.path) env.PATH = host.path;
   for (const [key, envKey] of [['xdgConfig', 'XDG_CONFIG_HOME'], ['xdgData', 'XDG_DATA_HOME'], ['xdgState', 'XDG_STATE_HOME']]) {
@@ -125,7 +128,7 @@ function embeddedLaunch() {
     || hostPrefixes.find((prefix) => fs.existsSync(path.join(prefix, 'bin')))
     || hostPrefixes[hostPrefixes.length - 1];
   const hostBin = path.join(hostPrefix, 'bin');
-  const env = { ...process.env, ...dirs,
+  const env = { ...hostSpawnEnv(process.env, { bundleLibraryDirs: [libs] }), ...dirs,
     PATH: `${libs}:${hostBin}:/system/bin:/usr/bin:/bin`,
     HOMEBREW_PREFIX: hostPrefix,
     ZCODE_CREDENTIAL_SECRET_FILE: secretFile,

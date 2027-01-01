@@ -1,4 +1,7 @@
 'use strict';
+
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
 const fs = require('node:fs');
 const path = require('node:path');
 const electron = require('electron');
@@ -61,6 +64,11 @@ const libs = path.dirname(process.execPath);
 const prefixes = ['/opt/harmonybrew', '/storage/Users/currentUser/.harmonybrew'];
 const prefix = prefixes.find(p => fs.existsSync(path.join(p, 'bin', 'brew')))
   || prefixes.find(p => fs.existsSync(path.join(p, 'bin'))) || prefixes[1];
+const cleanedParentEnv = hostSpawnEnv(process.env, { bundleLibraryDirs: [libs] });
+for (const key of ['HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'LD_LIBRARY_PATH']) {
+  if (cleanedParentEnv[key] === undefined) delete process.env[key];
+  else process.env[key] = cleanedParentEnv[key];
+}
 Object.assign(process.env, {
   HOME: home,
   TMPDIR: path.join(home, 'tmp'),

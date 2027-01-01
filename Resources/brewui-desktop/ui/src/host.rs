@@ -33,6 +33,7 @@ pub struct HostEnv {
     pub files_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub resource_dir: PathBuf,
+    pub brew_available: bool,
     pub proxy_file: PathBuf,
     pub ca_cert_file: PathBuf,
     pub token: String,
@@ -79,9 +80,11 @@ impl HostEnv {
         let token = injected_token
             .or_else(|| read_token_file(&Path::new(&files_dir).join("brewui-direct-token")))
             .ok_or_else(|| "BrewUI 尚未初始化本机执行端令牌。".to_string())?;
+        let brew_available = Path::new(&prefix).join("bin/brew").is_file();
         Ok(Self {
             home: home.into(),
             prefix: prefix.into(),
+            brew_available,
             files_dir: files_dir.into(),
             cache_dir: cache_dir.into(),
             resource_dir: resource_dir.into(),

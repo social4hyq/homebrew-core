@@ -1,6 +1,6 @@
 --- a/crates/warp_terminal/src/local_tty/unix.rs
 +++ b/crates/warp_terminal/src/local_tty/unix.rs
-@@ -453,6 +453,27 @@
+@@ -453,6 +453,42 @@
  
      if let Some(start_dir) = start_dir {
          builder.env("WARP_INITIAL_WORKING_DIR", start_dir);
@@ -17,7 +17,22 @@
 +        if user_home.is_dir() {
 +            builder.env("HOME", user_home);
 +        }
++        let mut path = Vec::new();
++        for prefix in [user_home.join(".harmonybrew"), "/opt/harmonybrew".into()] {
++            let bin = prefix.join("bin");
++            if bin.is_dir() {
++                path.push(bin);
++            }
++        }
++        path.extend(["/system/bin", "/usr/bin", "/bin", "/data/app/bin"].map(std::path::PathBuf::from));
++        if let Ok(path) = std::env::join_paths(path) {
++            builder.env("PATH", path);
++        }
++        let tmp = "/data/storage/el2/base/haps/entry/cache";
++        builder.env("TMPDIR", tmp);
++        builder.env("XDG_RUNTIME_DIR", tmp);
 +        for key in [
++            "LD_LIBRARY_PATH",
 +            "XDG_CONFIG_HOME",
 +            "XDG_DATA_HOME",
 +            "XDG_STATE_HOME",

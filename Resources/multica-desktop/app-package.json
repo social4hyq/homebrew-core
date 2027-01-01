@@ -9,19 +9,5 @@
     "ohos.permission.MICROPHONE",
     "ohos.permission.CUSTOM_SANDBOX",
     "ohos.permission.ACCESS_USER_FULL_DISK"
-  ],
-  "main": "main.cjs",
-  "cli": [
-    {
-      "formula": "multica",
-      "path": "libexec/multica-cli",
-      "name": "multica.bin"
-    }
-  ],
-  "app_files": [
-    {
-      "source": "embedded/main.cjs",
-      "target": "main.cjs"
-    }
   ]
 }

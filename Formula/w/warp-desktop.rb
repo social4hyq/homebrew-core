@@ -5,7 +5,7 @@ class WarpDesktop < Formula
   version "0.2026.12.13.dev-8bf2b55"
   sha256 "5fcb9fcd922930248afae517bcd117340b09073ffca46cc11c19cd6b03a98490"
   license "AGPL-3.0-only"
-  revision 47
+  revision 48
 
   bottle do
     root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/warp-desktop-v0.2026.12.13.dev-8bf2b55-r51"
@@ -62,12 +62,14 @@ class WarpDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/warp-desktop/lockfiles/Cargo.lock
+    Resources/warp-desktop/tests/spawn-env-helper.rs
     Resources/warp-desktop/platform-source/app/src/ohos_app_menu.rs
     Resources/warp-desktop/platform-source/app/src/terminal/audible_bell/ohos.rs
     Resources/warp-desktop/platform-source/crates/voice_input/src/ohos_audio.rs
     Resources/warp-desktop/platform-source/crates/warp_ohos/Cargo.toml
     Resources/warp-desktop/platform-source/crates/warp_ohos/build.rs
     Resources/warp-desktop/platform-source/crates/warp_ohos/src/lib.rs
+    Resources/warp-desktop/platform-source/crates/warp_ohos/src/spawn_env.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/platform/ohos.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/fonts/ohos.rs
     Resources/warp-desktop/platform-source/crates/warpui/src/windowing/winit/notifications/ohos.rs
@@ -201,8 +203,11 @@ class WarpDesktop < Formula
       cp_r resource, bundled
     end
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 1) && minor.between?(0, 9_999) &&
+                                                     patch.between?(0, 999) && code_revision.between?(0, 99)
+
+    version_code = (major * 1_000_000_000) + (minor * 100_000) + (patch * 100) + code_revision
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""

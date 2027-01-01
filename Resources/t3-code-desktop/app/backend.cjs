@@ -1,5 +1,8 @@
 'use strict';
 
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
+
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -206,7 +209,7 @@ function createBackendController(config, dependencies = {}) {
       throw codedError('The host T3 data directory is not configured', 'T3_HOME_NOT_CONFIGURED');
     }
     const env = {
-      ...process.env,
+      ...hostSpawnEnv(process.env, { bundleLibraryDirs: [path.dirname(process.execPath)] }),
       ...config.env,
       HOME: config.home,
       PATH: config.env && config.env.PATH ? config.env.PATH : process.env.PATH,

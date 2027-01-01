@@ -9,13 +9,5 @@
     "ohos.permission.MICROPHONE",
     "ohos.permission.CUSTOM_SANDBOX",
     "ohos.permission.ACCESS_USER_FULL_DISK"
-  ],
-  "cli": [
-    {
-      "formula": "opencode",
-      "path": "bin/opencode",
-      "name": "opencode.bin"
-    }
-  ],
-  "trees": []
+  ]
 }

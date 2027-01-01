@@ -18,7 +18,8 @@ one desktop formula it:
 
 Requires GH_TOKEN/GITHUB_TOKEN (contents:write, actions:read), ATOMGIT_TOKEN,
 APP_SIGN_MATERIAL_JSON, java on PATH, and HAP_SIGNER_JAR pointing at the
-verified hap-sign-tool.jar.
+verified hap-sign-tool.jar for repairs. Promotion copies device-accepted
+.app bytes directly and requires neither signing keys nor Java.
 """
 import argparse
 import base64
@@ -159,6 +160,16 @@ def upload_github(repo, tag, files, token):
            "--clobber", "-R", repo]
     env = dict(os.environ, GH_TOKEN=token)
     subprocess.run(cmd, check=True, env=env)
+
+
+def verify_github_assets(repo, tag, paths, token):
+    release = github_json(f"https://api.github.com/repos/{repo}/releases/tags/{tag}", token)
+    assets = {asset["name"]: asset.get("digest") for asset in release.get("assets", [])}
+    for path in paths:
+        expected = f"sha256:{desktop_apps.sha256_file(path)}"
+        if assets.get(path.name) != expected:
+            raise SystemExit(f"GitHub upload verification failed for {tag}/{path.name}")
+
 
 
 def delete_github_asset(repo, tag, name, token):
@@ -356,12 +367,94 @@ def sign_outer_app(unsigned_app, signed_app, material, work_dir, jar_path):
     shutil.rmtree(sign_dir, ignore_errors=True)
 
 
+def verify_candidate_source(root, formula, commit):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise SystemExit("Candidate source commit is invalid")
+    known = subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=root, capture_output=True)
+    if known.returncode:
+        subprocess.run(["git", "fetch", "--no-tags", "origin", commit], cwd=root, check=True)
+    formula_path = f"Formula/{formula[0]}/{formula}.rb"
+    candidate_contents = subprocess.check_output(
+        ["git", "show", f"{commit}:{formula_path}"], cwd=root, text=True,
+    )
+    current_contents = (root / formula_path).read_text()
+    bottle_block = re.compile(r"^  bottle do\n.*?^  end\n(?:\n)?", re.MULTILINE | re.DOTALL)
+    if bottle_block.sub("", candidate_contents) != bottle_block.sub("", current_contents):
+        raise SystemExit("Candidate formula differs from the current release formula")
+    subprocess.run([
+        "git", "diff", "--exit-code", commit, "HEAD", "--",
+        f"Resources/{formula}", f"Patches/{formula}", "Resources/_shared",
+        ".github/scripts/pack-app.sh", ".github/scripts/pack_app.py",
+    ], cwd=root, check=True)
+
+
+def approved_candidate(args, root, token, work_dir, expected_version):
+    artifact = github_json(
+        f"https://api.github.com/repos/{args.repo}/actions/artifacts/{args.candidate_id}",
+        token,
+    )
+    if (artifact.get("expired") or not re.fullmatch(
+            rf"candidate-app-{re.escape(args.formula)}-run[0-9]+", artifact.get("name", ""))):
+        raise SystemExit("Artifact is not a current candidate for this formula")
+    zip_path = work_dir / "candidate.zip"
+    download_artifact(artifact, token, args.repo, zip_path)
+    with ZipFile(zip_path) as archive:
+        apps = [name for name in archive.namelist() if re.fullmatch(r"[A-Za-z0-9._+-]+[.]app", name)]
+        if len(apps) != 1 or archive.namelist().count("report.json") != 1:
+            raise SystemExit("Candidate must contain one .app and one report.json")
+        if archive.namelist().count("source-commit") != 1:
+            raise SystemExit("Candidate must identify its build source")
+        verify_candidate_source(root, args.formula, archive.read("source-commit").decode().strip())
+        report = json.loads(archive.read("report.json"))
+        if (report.get("version_name") != expected_version or
+                report.get("app_sha256") != args.accepted_sha256):
+            raise SystemExit("Candidate report does not match the released version and accepted SHA-256")
+        app = work_dir / apps[0]
+        with archive.open(apps[0]) as source, app.open("wb") as destination:
+            shutil.copyfileobj(source, destination)
+    if desktop_apps.sha256_file(app) != args.accepted_sha256:
+        raise SystemExit("Candidate bytes do not match the accepted SHA-256")
+    return app
+
+
+def previous_app_metadata(repo, assets, name, token):
+    sidecar = next((asset for asset in assets if asset.get("name") == name), None)
+    if sidecar is None:
+        return None
+    payload = desktop_apps._api_get(
+        f"https://api.github.com/repos/{repo}/releases/assets/{sidecar['id']}",
+        token, accept="application/octet-stream",
+    )
+    return json.loads(payload)
+
+
+def check_candidate_version(previous, current):
+    if previous is None or previous.get("sha256") == current["sha256"]:
+        return
+    if int(current["version_code"]) <= int(previous["version_code"]):
+        raise SystemExit("Promoted .app needs a higher versionCode than the current release")
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--formula", required=True)
     parser.add_argument("--repo", default=desktop_apps.REPO)
     parser.add_argument("--root", default=".")
+    parser.add_argument("--candidate-id", type=int)
+    parser.add_argument("--accepted-sha256")
     args = parser.parse_args()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*-desktop", args.formula):
+        parser.error("invalid desktop formula")
+    if args.candidate_id is not None:
+        if args.candidate_id <= 0 or not re.fullmatch(r"[0-9a-f]{64}", args.accepted_sha256 or ""):
+            parser.error("promotion requires a positive artifact ID and the accepted SHA-256")
+    elif args.accepted_sha256 is not None:
+        parser.error("--accepted-sha256 requires --candidate-id")
+    elif args.formula in {"orca-desktop", "rscode-desktop"}:
+        print(f"{args.formula}: awaiting an explicitly approved candidate")
+        return
+
     root = Path(args.root).resolve()
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
     atomgit_token = os.environ.get("ATOMGIT_TOKEN") or ""
@@ -370,7 +463,7 @@ def main():
         raise SystemExit("GH_TOKEN/GITHUB_TOKEN is required")
     if not atomgit_token:
         raise SystemExit("ATOMGIT_TOKEN is required")
-    if not jar_path:
+    if args.candidate_id is None and not jar_path:
         raise SystemExit("HAP_SIGNER_JAR is required")
 
     atomgit_tag, mirror_tag, expected_version, package_spec = formula_info(root, args.formula)
@@ -394,6 +487,12 @@ def main():
         and (asset.get("name", "").endswith(".app.tar.xz")
              or asset.get("name", "").endswith(".app"))
     ]
+    previous = previous_app_metadata(
+        args.repo, assets, f"{args.formula}-{expected_version}.app.json", token,
+    ) if args.candidate_id is not None or assets else None
+    if args.candidate_id is None and previous and previous.get("candidate_artifact_id"):
+        print(f"{args.formula}: current release was promoted from an approved candidate")
+        return
     existing_app = next(
         (asset for asset in assets
          if asset.get("name", "").endswith(".app.tar.xz")
@@ -403,7 +502,10 @@ def main():
 
     work_dir = Path(tempfile.mkdtemp(prefix=f"desktop-repair-{args.formula}-"))
     try:
-        if existing_app:
+        if args.candidate_id is not None:
+            candidate = approved_candidate(args, root, token, work_dir, expected_version)
+            hap_path, source_label = extract_signed_hap(candidate, work_dir)
+        elif existing_app:
             print(f"source: GitHub release asset {existing_app['name']} ({existing_app.get('size')} bytes)")
             local_source = work_dir / existing_app["name"]
             github_download(
@@ -442,11 +544,14 @@ def main():
             raise SystemExit(
                 f"{args.formula}: HAP version {app_meta.get('versionName')} != expected {expected_version}")
 
-        unsigned_app = work_dir / "unsigned.app"
-        wrap_installer_app(hap_path, unsigned_app)
-        material = load_signing_material(args.formula)
-        signed_app = work_dir / "signed.app"
-        sign_outer_app(unsigned_app, signed_app, material, work_dir, jar_path)
+        if args.candidate_id is not None:
+            signed_app = candidate
+        else:
+            unsigned_app = work_dir / "unsigned.app"
+            wrap_installer_app(hap_path, unsigned_app)
+            material = load_signing_material(args.formula)
+            signed_app = work_dir / "signed.app"
+            sign_outer_app(unsigned_app, signed_app, material, work_dir, jar_path)
 
         stage_dir = work_dir / "stage"
         stage_dir.mkdir()
@@ -481,6 +586,11 @@ def main():
         metadata = json.loads(metadata_path.read_text())
         with ZipFile(signed_app) as signed_zip:
             metadata["manifest"] = json.loads(signed_zip.read("manifest.json"))
+        if args.candidate_id is not None:
+            if metadata["sha256"] != args.accepted_sha256:
+                raise SystemExit("Staged .app differs from the accepted candidate")
+            check_candidate_version(previous, metadata)
+            metadata["candidate_artifact_id"] = args.candidate_id
         metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
         print(json.dumps({
             "formula": args.formula,
@@ -492,20 +602,6 @@ def main():
             "atomgit_tag": atomgit_tag,
             "github_tag": mirror_tag,
         }, ensure_ascii=False))
-
-        if release is None:
-            env = dict(os.environ, GH_TOKEN=token)
-            subprocess.run([
-                "gh", "release", "create", mirror_tag, "-R", args.repo,
-                "--title", mirror_tag,
-                "--notes", f"Desktop app package for {mirror_tag} (AtomGit release: {atomgit_tag}).",
-            ], check=True, env=env)
-            print(f"created GitHub mirror release {mirror_tag}")
-        upload_github(args.repo, mirror_tag, [github_archive, metadata_path], token)
-        print(f"uploaded to GitHub release {mirror_tag}: {github_archive.name}, {metadata_path.name}")
-        for name in legacy_assets:
-            delete_github_asset(args.repo, mirror_tag, name, token)
-            print(f"removed legacy GitHub asset {mirror_tag}/{name}")
 
         atomgit_release_data = atomgit_release(atomgit_tag, atomgit_token)
         if atomgit_release_data is None:
@@ -543,6 +639,23 @@ def main():
                 if asset_id:
                     atomgit_delete_asset(atomgit_tag, asset_id, atomgit_token)
                     print(f"removed legacy AtomGit asset {atomgit_tag}/{asset_name}")
+        if release is None:
+            env = dict(os.environ, GH_TOKEN=token)
+            subprocess.run([
+                "gh", "release", "create", mirror_tag, "-R", args.repo,
+                "--title", mirror_tag,
+                "--notes", f"Desktop app package for {mirror_tag} (AtomGit release: {atomgit_tag}).",
+            ], check=True, env=env)
+            print(f"created GitHub mirror release {mirror_tag}")
+        uploaded_paths = [github_archive, metadata_path]
+        upload_github(args.repo, mirror_tag, uploaded_paths, token)
+        if args.candidate_id is not None:
+            verify_github_assets(args.repo, mirror_tag, uploaded_paths, token)
+        print(f"uploaded to GitHub release {mirror_tag}: {github_archive.name}, {metadata_path.name}")
+        for name in legacy_assets:
+            delete_github_asset(args.repo, mirror_tag, name, token)
+            print(f"removed legacy GitHub asset {mirror_tag}/{name}")
+
         update_release_notes(args.repo, mirror_tag, metadata, token)
         print(f"desktop app repair complete: {args.formula} {metadata['version']}")
     finally:

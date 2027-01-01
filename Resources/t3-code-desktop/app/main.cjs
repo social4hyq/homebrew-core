@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const path = require('node:path');
+const { applySystemProxy } = require('./system-proxy.cjs');
 const { createBackendController } = require('./backend.cjs');
 const { attachWindowTray } = require('./window-tray.cjs');
 const { registerWindowChrome } = require('./window-chrome-main.cjs');
@@ -101,7 +102,7 @@ function logLine(line) {
 // wrapper only mirrors the streams into the log, it never drains them.
 function spawnLogged(command, args, options) {
   logLine(`spawn ${command} ${args.join(' ')}`);
-  const child = spawn(command, args, options);
+  const child = spawn(command, args, { ...options, env: applySystemProxy(options.env || process.env) });
   for (const [name, stream] of [['stdout', child.stdout], ['stderr', child.stderr]]) {
     if (!stream) continue;
     stream.on('data', (chunk) => {

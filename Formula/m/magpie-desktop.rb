@@ -1,12 +1,11 @@
 class MagpieDesktop < Formula
   desc "Desktop shell for the Magpie model gateway"
   homepage "https://github.com/yetone/magpie"
-  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.6658.tar.gz"
-  sha256 "56f6a2947bac60789c1f6622588ecea65198d236d5a377cca783e944febd1c23"
+  url "https://github.com/yetone/magpie/archive/refs/tags/v0.1.8185.tar.gz"
+  sha256 "18150e78603f3c27a7084ee3bdc54b6c1a5a68ac0b5ccba486cfbdf588e506fe"
   # The unsigned HAP combines the MIT-licensed Magpie UI with the
   # CPF-Electron runtime (mixed MIT/BSD/LGPL).
   license :cannot_represent
-  revision 16
 
   livecheck do
     url :stable
@@ -40,6 +39,7 @@ class MagpieDesktop < Formula
   RESOURCE_FILES = %w[
     Resources/_shared/embed-hap-files.py
     Resources/_shared/hap-app/quit-confirmation.cjs
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/hap-app/electron-tray-close.patch
     Resources/_shared/electron-tray-close.test.cjs
     Resources/_shared/magpie-web/shared-web.cjs
@@ -79,6 +79,7 @@ class MagpieDesktop < Formula
       cp res/"app"/name, app/name
     end
     cp tap_root/"Resources/_shared/hap-app/quit-confirmation.cjs", app
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/magpie-web/shared-web.cjs", app
     cp tap_root/"Resources/_shared/web-shell/tray.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
@@ -94,10 +95,11 @@ class MagpieDesktop < Formula
     # The Electron template version is not useful on a device: write the
     # upstream tag version and a monotonic versionCode into the HAP.
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 so this revision replaces earlier sideload .app and debug ACL
-    # HAP installs of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -312,7 +314,8 @@ class MagpieDesktop < Formula
     system "node", "--check", tap_root/"Resources/magpie-desktop/app/main.cjs"
     package_spec = JSON.parse((tap_root/"Resources/magpie-desktop/app-package.json").read)
     assert_equal "libexec/magpie-desktop-unsigned.hap", package_spec.fetch("base_hap")
-    assert_equal "magpie.bin", package_spec.fetch("cli").first.fetch("name")
+    assert_nil package_spec["cli"]
+    assert_nil package_spec["app_files"]
     assert_nil package_spec["module_overlay"]
     sideload_permissions = package_spec.fetch("sideload_permissions").sort
     assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET

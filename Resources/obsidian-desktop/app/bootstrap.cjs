@@ -14,6 +14,15 @@ const { EventEmitter } = require('node:events');
 const electron = require('electron');
 const { app, dialog, protocol } = electron;
 
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
+
+const cleanedHostEnv = hostSpawnEnv(process.env, { bundleLibraryDirs: [path.dirname(process.execPath)] });
+for (const key of ['HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'LD_LIBRARY_PATH']) {
+  if (cleanedHostEnv[key] === undefined) delete process.env[key];
+  else process.env[key] = cleanedHostEnv[key];
+}
+
 function log(msg) {
   console.log('[OBSIDIAN-HOST] ' + msg);
 }

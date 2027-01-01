@@ -110,8 +110,11 @@ class ChromiumDesktop < Formula
     cp_r "#{runtime_dir}/resources/resfile/.", resfile_target
 
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + revision
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace "AppScope/app.json5", /"versionCode": \d+/, "\"versionCode\": #{version_code}"
     inreplace "AppScope/app.json5", /"versionName": "[^"]+"/, "\"versionName\": \"#{version}\""
 

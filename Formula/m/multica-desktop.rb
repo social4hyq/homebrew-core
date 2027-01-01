@@ -1,11 +1,10 @@
 class MulticaDesktop < Formula
   desc "Desktop shell for the Multica AI agent workspace (Electron HAP for OpenHarmony)"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.18.0.tar.gz"
-  sha256 "b13158b76ddd03b42c02d747391cb6c865ded29b01839dd8aaf69f15233b4939"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.19.2.tar.gz"
+  sha256 "fe74fe557fbcdf6ed7c841776590fa83fae4091291d7324719be124d00e952cc"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
-  revision 10
   livecheck do
     url :stable
     strategy :github_latest
@@ -46,6 +45,7 @@ class MulticaDesktop < Formula
     Resources/multica-desktop/platform-source/apps/desktop/src/main/ohos-tray.ts
     Resources/multica-desktop/platform-source/libelectron/ohos_hap/electron/src/main/ets/pages/PermissionGuide.ets
     Resources/_shared/hap-app/electron-tray-close.patch
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/system-theme/system-theme.cjs
     Resources/_shared/system-theme/system-theme.test.cjs
@@ -83,7 +83,7 @@ class MulticaDesktop < Formula
     super
 
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
-    upstream_lock_sha = "7a34aa770c26897ede2775e4cc01ea472422f681ee0890d232dbff7666b7c1a9"
+    upstream_lock_sha = "2a4ea344d089d389fd80c7e599b15c5c12373e20629e899ea3a0f68d94687d70"
     if Digest::SHA256.file(buildpath/"pnpm-lock.yaml").hexdigest != upstream_lock_sha
       odie "upstream lockfile changed; regenerate the OHOS lockfile"
     end
@@ -116,8 +116,11 @@ class MulticaDesktop < Formula
                                            '"bundleName": "com.social4hyq.multica"'
     inreplace shell/"AppScope/app.json5", '"vendor": "example"', '"vendor": "social4hyq"'
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',
@@ -143,7 +146,7 @@ class MulticaDesktop < Formula
     odie "pnpm lockfile missing packages or snapshots section" if packages_start.nil? || snapshots_start.nil?
     packages = lines[packages_start...snapshots_start]
                .reject { |line| line.start_with?("    deprecated: ") }.join
-    ohos_packages_sha = "df7198ddd230fb22eeeb37343e34446fbe0ea16886c673091dd577ae07663040"
+    ohos_packages_sha = "6195df4c5a66a0b782a8a96134f6a0dcd4ca4e8b5d49eba5c9f6d627b3946cb2"
     if Digest::SHA256.hexdigest(packages) != ohos_packages_sha
       odie "OHOS pnpm resolved packages changed"
     end
@@ -166,6 +169,7 @@ class MulticaDesktop < Formula
 
     app = shell/"web_engine/src/main/resources/resfile/resources/app"
     cp tap_root/"Resources/multica-desktop/embedded/main.cjs", app
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-main.cjs", app
     cp tap_root/"Resources/_shared/window-chrome/window-chrome-preload.cjs", app
@@ -399,10 +403,9 @@ class MulticaDesktop < Formula
     package_spec = JSON.parse((tap_root/"Resources/multica-desktop/app-package.json").read)
     assert_equal "libexec/multica-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
-    assert_equal "main.cjs", package_spec.fetch("main")
-    assert_equal %w[multica.bin],
-                 package_spec.fetch("cli").map { |entry| entry.fetch("name") }
-    assert_equal %w[main.cjs], package_spec.fetch("app_files").map { |entry| entry.fetch("target") }
+    assert_nil package_spec["main"]
+    assert_nil package_spec["cli"]
+    assert_nil package_spec["app_files"]
     assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
                     ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET
                     ohos.permission.MICROPHONE], package_spec.fetch("sideload_permissions").sort

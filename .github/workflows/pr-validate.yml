@@ -32,6 +32,7 @@ name: pr-validate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
     paths: ['Formula/**', 'Patches/**', 'Resources/**',
             '.github/scripts/check-hap-formulae.py',
@@ -41,8 +42,10 @@ on:
             '.github/scripts/desktop_apps.py', '.github/scripts/test-desktop-apps.py',
             '.github/scripts/download_counter_worker.mjs', '.github/scripts/test-download-counter-worker.mjs',
             '.github/scripts/download_counter_schema.sql', '.github/scripts/deploy-download-counter.py',
-            '.github/scripts/backfill_desktop_apps.py', '.github/scripts/atomgit-upload.sh',
+            '.github/scripts/backfill_desktop_apps.py', '.github/scripts/test-desktop-app-promotion.py',
+            '.github/scripts/atomgit-upload.sh',
             '.github/scripts/detect-changes.sh', '.github/scripts/test-detect-changes.sh',
+            '.github/scripts/remove-unused-patches.sh', '.github/scripts/test-shared-resource-contract.sh',
             '.github/scripts/test-waiting-page.sh', '.github/scripts/publish.sh',
             '.github/scripts/set-ci-label.sh']
 
@@ -101,6 +104,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Check HAP app formulae
         run: python3 .github/scripts/check-hap-formulae.py
       - name: Test the app packager
@@ -110,18 +115,28 @@ jobs:
       - name: Test version-scoped bottle mirror tags
         run: python3 .github/scripts/test-bottle-mirror-tags.py
       - name: Check desktop standards
-        run: python3 .github/scripts/check-desktop-standards.py --strict
+        env:
+          VERSION_BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/check-desktop-standards.py --strict --base "$VERSION_BASE"
       - name: Test desktop standards
         run: python3 .github/scripts/test-desktop-standards.py
       - name: Test desktop download tooling
         run: |
           python3 .github/scripts/test-desktop-apps.py
+          python3 .github/scripts/test-desktop-app-promotion.py
           node .github/scripts/test-download-counter-worker.mjs
           bash -n .github/scripts/publish.sh
           bash -n .github/scripts/atomgit-upload.sh
           python3 -I -c 'import ast, pathlib; [ast.parse(pathlib.Path(p).read_text()) for p in [".github/scripts/desktop_apps.py", ".github/scripts/backfill_desktop_apps.py", ".github/scripts/deploy-download-counter.py"]]'
+      - name: Test shared spawn environment
+        run: |
+          node -e 'const assert = require("node:assert/strict"); const kit = "./Resources/_shared/spawn-env/v1"; const {hostSpawnEnv} = require(kit + "/spawn-env.cjs"); for (const v of require(kit + "/test-vectors.json")) assert.deepEqual(hostSpawnEnv(v.parent, v.options), v.expected, v.name)'
+      - name: Test native spawn environment vectors
+        run: python3 Resources/_shared/spawn-env/v1/test_native.py
       - name: Test change detection
         run: .github/scripts/test-detect-changes.sh
+      - name: Test shared resource contracts
+        run: bash .github/scripts/test-shared-resource-contract.sh
       - name: Test the shared waiting page
         run: .github/scripts/test-waiting-page.sh
 
@@ -192,6 +207,7 @@ jobs:
     # upload=true pushes the bottle commit back to the PR branch.
     permissions:
       contents: write
+      pull-requests: read
     needs: [detect, lint-commits, hap-checks]
     if: needs.detect.outputs.build != '[]' && needs.lint-commits.result == 'success' && needs.hap-checks.result == 'success'
     strategy:
@@ -202,7 +218,7 @@ jobs:
     uses: ./.github/workflows/bottle-build.yml
     with:
       formula: ${{ matrix.formula }}
-      upload: true
+      upload: ${{ !github.event.pull_request.draft }}
       push_ref: ${{ github.event.pull_request.head.ref }}
     secrets: inherit
 

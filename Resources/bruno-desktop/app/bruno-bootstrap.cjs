@@ -10,6 +10,9 @@ const path = require('node:path');
 const Module = require('node:module');
 const { app } = require('electron');
 
+let hostSpawnEnv = (env) => env;
+try { ({ hostSpawnEnv } = require('./spawn-env.cjs')); } catch {}
+
 const vendorDir = path.join(process.resourcesPath, 'vendor');
 const vendor = fs.existsSync(vendorDir) ? vendorDir : path.join(process.resourcesPath, 'vendor.asar');
 
@@ -32,6 +35,11 @@ function hostConfig() {
   } catch (_) {
     return {};
   }
+}
+const cleanedHostEnv = hostSpawnEnv(process.env, { bundleLibraryDirs: [path.dirname(process.execPath)] });
+for (const key of ['HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'LD_LIBRARY_PATH']) {
+  if (cleanedHostEnv[key] === undefined) delete process.env[key];
+  else process.env[key] = cleanedHostEnv[key];
 }
 const config = hostConfig();
 if (typeof config.path === 'string' && config.path) process.env.PATH = config.path;

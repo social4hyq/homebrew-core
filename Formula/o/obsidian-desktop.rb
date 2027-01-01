@@ -26,6 +26,7 @@ class ObsidianDesktop < Formula
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
     Resources/_shared/hybrora-import/import-preload.cjs
+    Resources/_shared/spawn-env/v1/spawn-env.cjs
     Resources/_shared/hybrora-import/import.css
     Resources/_shared/system-theme/electron-system-theme.patch
     Resources/_shared/system-theme/system-theme.cjs
@@ -105,6 +106,7 @@ class ObsidianDesktop < Formula
       cp res/"app"/name, app/name
     end
     cp_r res/"app/node_modules", app/"node_modules"
+    cp tap_root/"Resources/_shared/spawn-env/v1/spawn-env.cjs", app
     cp tap_root/"Resources/_shared/system-theme/system-theme.cjs", app/"system-theme.cjs"
     cp tap_root/"Resources/_shared/hybrora-import/import.css", app/"import.css"
     cp tap_root/"Resources/_shared/hybrora-import/import-preload.cjs", app/"import-preload.cjs"
@@ -115,10 +117,11 @@ class ObsidianDesktop < Formula
     # The shared Electron template ships version 1.0.1/1000001. Write the real
     # formula version into the HAP so device status and upgrades are meaningful.
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    odie "versionCode component out of range" unless major.between?(0, 8) && minor.between?(0, 249) &&
+                                                     patch.between?(0, 9_999) && code_revision.between?(0, 99)
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace shell/"AppScope/app.json5", '"versionCode": 1000001',
                                            "\"versionCode\": #{version_code}"
     inreplace shell/"AppScope/app.json5", '"versionName": "1.0.1"',

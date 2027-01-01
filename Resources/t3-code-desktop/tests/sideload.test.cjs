@@ -11,7 +11,7 @@ const spec = JSON.parse(fs.readFileSync(path.join(root, 'Resources/t3-code-deskt
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
 
 const ability = read('Resources/t3-code-desktop/ohos/EntryAbility.ets');
-const guide = read('Resources/t3-code-desktop/ohos/PermissionGuide.ets');
+const guide = read('Resources/_shared/electron-ohos-kit/v1/PermissionGuide.ets');
 
 test('sideload package uses the base HAP permission set', () => {
   assert.equal(spec.module_overlay, undefined);
@@ -51,9 +51,12 @@ test('EntryAbility waits for weak-sandbox access before starting Electron', () =
 test('permission guide opens the full-disk setting and notifies the ability', () => {
   assert.match(guide, /openPermissionOnSetting/);
   assert.match(guide, /ohos\.permission\.ACCESS_USER_FULL_DISK/);
-  assert.match(guide, /t3codePermissionGranted/);
-  assert.match(guide, /t3RestartRequired/);
-  assert.match(guide, /t3RestartApp/);
+  assert.match(guide, /__PERMISSION_GRANTED__/);
+  assert.match(formula, /"__PERMISSION_GRANTED__" => "t3codePermissionGranted"/);
+  assert.match(guide, /__RESTART_REQUIRED__/);
+  assert.match(formula, /"__RESTART_REQUIRED__" => "t3RestartRequired"/);
+  assert.match(guide, /__RESTART_APP__/);
+  assert.match(formula, /"__RESTART_APP__"\s+=> "t3RestartApp"/);
   assert.match(guide, /setInterval/);
   assert.match(guide, /clearInterval/);
   assert.match(guide, /aboutToDisappear/);

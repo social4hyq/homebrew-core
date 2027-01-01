@@ -136,7 +136,7 @@ function sanitizedEnv(extra = {}) {
   for (const key of ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"]) {
     if (!hostEnvPath(key)) delete env[key];
   }
-  if (env.TMPDIR && !hostEnvPath("TMPDIR", { rejectHome: true })) delete env.TMPDIR;
+  if (env.TMPDIR && !hostEnvPath("TMPDIR")) delete env.TMPDIR;
   return { ...env, ...extra };
 }
 
@@ -163,7 +163,12 @@ function loadDeploymentLedger() {
   catch (err) { fail("ERR_INVALID_REQUEST", `cannot read deployment ledger ${file}: ${err.message}`); }
 }
 
-function updateDeploymentLedger(id, record, operation) {
+function deploymentOn(record, device) {
+  if (!record || !device || !record.device || device === record.device) return record;
+  return Object.hasOwn(record.additional_devices || {}, device) ? record.additional_devices[device] : null;
+}
+
+function updateDeploymentLedger(id, record, operation, device = record?.device) {
   const file = deploymentLedgerPath();
   const lock = `${file}.lock`;
   const temporary = `${file}.${process.pid}-${crypto.randomBytes(6).toString("hex")}.tmp`;
@@ -181,9 +186,24 @@ function updateDeploymentLedger(id, record, operation) {
     }
     try {
       const ledger = readDeploymentLedger(file);
-      if (record) ledger[id] = record;
-      else if (Object.hasOwn(ledger, id)) delete ledger[id];
-      else return;
+      const previous = ledger[id];
+      if (!record && !deploymentOn(previous, device)) return;
+      const others = { ...previous?.additional_devices };
+      if (previous?.device && previous.device !== device) {
+        const { additional_devices, ...lastDeployment } = previous;
+        Object.defineProperty(others, previous.device, {
+          value: lastDeployment, enumerable: true, configurable: true, writable: true,
+        });
+      }
+      delete others[device];
+      const replacementDevice = Object.keys(others)[0];
+      const replacement = record || others[replacementDevice];
+      if (replacement) {
+        if (!record) delete others[replacementDevice];
+        ledger[id] = Object.keys(others).length ? { ...replacement, additional_devices: others } : replacement;
+      } else {
+        delete ledger[id];
+      }
       fs.writeFileSync(temporary, `${JSON.stringify(ledger, null, 2)}\n`, { mode: 0o600, flag: "wx" });
       fs.renameSync(temporary, file);
     } finally {
@@ -318,21 +338,12 @@ function startApp(devBin, doc, device) {
 // socket fail. Treat sandbox-internal, $HOME-rooted and non-absolute values as
 // unset so personalizers fall back to $HOME/.config, $HOME/.local/share,
 // $HOME/.local/state and the app's own temp directory.
-const SANDBOX_ROOTS = ["/data/storage/el1/bundle", "/data/storage/el2/base"];
-const SANDBOX_REAL = /^\/data\/app\/el[0-9]+\/[0-9]+\/(?:base|bundle)\/[^/]+(?:\/|$)/;
-const SANDBOX_STORAGE = /^\/data\/storage\/el[0-9]+\/(?:base|bundle)\/(?:haps(?:\/|$)|files(?:\/|$)|bundle(?:\/|$))/;
+const sharedSpawnEnv = path.join(__dirname, "spawn-env.cjs");
+const { hostPath } = require(fs.existsSync(sharedSpawnEnv) ? sharedSpawnEnv
+  : "../_shared/spawn-env/v1/spawn-env.cjs");
 
-function hostEnvPath(name, { rejectHome = false } = {}) {
-  const value = process.env[name] || "";
-  if (!path.posix.isAbsolute(value)) return "";
-  const normalized = path.posix.normalize(value);
-  if (SANDBOX_REAL.test(normalized) || SANDBOX_STORAGE.test(normalized)) return "";
-  if (name === "TMPDIR" && SANDBOX_ROOTS.some((root) => normalized === root || normalized.startsWith(`${root}/`))) return "";
-  if (rejectHome && process.env.HOME) {
-    const home = path.posix.normalize(process.env.HOME);
-    if (home !== "/" && (normalized === home || normalized.startsWith(`${home}/`))) return "";
-  }
-  return value;
+function hostEnvPath(name) {
+  return hostPath(process.env, name);
 }
 
 function hostContext() {
@@ -342,7 +353,7 @@ function hostContext() {
     xdg_config: hostEnvPath("XDG_CONFIG_HOME"),
     xdg_data: hostEnvPath("XDG_DATA_HOME"),
     xdg_state: hostEnvPath("XDG_STATE_HOME"),
-    tmpdir: hostEnvPath("TMPDIR", { rejectHome: true }),
+    tmpdir: hostEnvPath("TMPDIR"),
     prefix: prefix(),
   };
 }
@@ -989,6 +1000,13 @@ function compareDeploymentVersion(device, delivered) {
   return 0;
 }
 
+function deploymentVariant(doc, deployed, device, requested) {
+  const defaultVariant = doc.variants?.default || "basic";
+  if (requested === "default") return defaultVariant;
+  if (requested) return requested;
+  return deploymentOn(deployed, device)?.variant || defaultVariant;
+}
+
 function deploymentState(doc, dir, devBin, device, deployed) {
   const bundle = doc.artifact.bundle_id;
   const delivered = probeHapIdentity(resolvePath(dir, doc.artifact.path), bundle);
@@ -998,7 +1016,7 @@ function deploymentState(doc, dir, devBin, device, deployed) {
   const distributionType = typeof query.distribution_type === "string" ? query.distribution_type : null;
   const provisionType = typeof query.provision_type === "string" ? query.provision_type : null;
   const isSideloadRelease = distributionType === "developer_id" || provisionType === "release";
-  const recordedSha = deployed?.artifact_sha256;
+  const recordedSha = deploymentOn(deployed, device)?.artifact_sha256;
   const artifactMatched = typeof recordedSha === "string" ? doc.artifact.sha256 === recordedSha : null;
   let state = "unknown";
   let reason = null;
@@ -1031,7 +1049,7 @@ function deploymentState(doc, dir, devBin, device, deployed) {
     installed: query.installed, device: deviceVersion,
     distribution_type: distributionType, provision_type: provisionType,
     running: typeof query.running === "boolean" ? query.running : null,
-    variant: doc.variants ? doc.variants.default : null,
+    variant: doc.variants ? deploymentVariant(doc, deployed, device) : null,
     state, reason, artifact_matched: artifactMatched, error: query.error || null };
 }
 
@@ -1114,6 +1132,7 @@ function cmdSync(o) {
     const action = (app.state === "not_installed" || app.state === "update_available")
       ? "install" : "skip";
     apps.push({ id: app.id, state: app.state, action, reason: app.reason,
+      variant: deploymentVariant(doc, ledger[doc.id], device, o.variant),
       artifact_matched: app.artifact_matched, delivered: app.delivered, device: app.device });
   }
 
@@ -1198,7 +1217,7 @@ function cmdSync(o) {
         index += 1;
         const verb = app.state === "update_available" ? "Updating" : "Installing";
         progress(`==> [${index}/${pending}] ${verb} ${short(app.id)}${detail(app)}`);
-        cmdInstall({ _: ["install", app.id], device, ensure_acl: true,
+        cmdInstall({ _: ["install", app.id], device, variant: app.variant, ensure_acl: true,
           human: true, guided: interactiveSync, no_prompt: o.no_prompt,
           progress_prefix: `[${index}/${pending}]` });
         app.action = "installed";
@@ -1219,7 +1238,7 @@ function cmdSync(o) {
     if (app.action !== "install") continue;
     // sync is the ACL path: refresh the profile against the assembled HAP when
     // needed. Basic variants carry no module overlay, so this is a no-op.
-    cmdInstall({ _: ["install", app.id], device, ensure_acl: true });
+    cmdInstall({ _: ["install", app.id], device, variant: app.variant, ensure_acl: true });
     app.action = "installed";
   }
   const installed = apps.filter((app) => app.action === "installed").length;
@@ -1406,9 +1425,6 @@ function cmdInstall(o) {
   if (!entry) fail("ERR_INVALID_REQUEST", `no installed desktop formula for id: ${canonicalId}`);
   const { doc, dir } = entry;
 
-  // variant selection: default unless --variant; must be declared
-  const variant = o.variant || doc.variants?.default || "basic";
-  if (!doc.variants?.definitions?.[variant]) fail("ERR_INVALID_REQUEST", `undeclared variant: ${variant}`);
   const unsigned = resolvePath(dir, doc.artifact.path);
   const unsignedSha = sha256File(unsigned);
   if (unsignedSha !== doc.artifact.sha256) fail("ERR_INVALID_REQUEST", "unsigned HAP sha256 mismatch (bottle altered?)");
@@ -1418,6 +1434,14 @@ function cmdInstall(o) {
   const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
   if (!fs.existsSync(hapBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-hap not found: ${hapBin}`);
   if (!fs.existsSync(devBin)) fail("ERR_BACKEND_UNAVAILABLE", `ohos-device not found: ${devBin}`);
+
+  ensureDeviceConnected(devBin);
+  const selectedDevice = selectDevice(devBin, o.device);
+  const deployed = o.variant ? null : loadDeploymentLedger()[doc.id];
+  const variant = deploymentVariant(doc, deployed, selectedDevice, o.variant);
+  if (!Object.hasOwn(doc.variants?.definitions || {}, variant)) {
+    fail("ERR_INVALID_REQUEST", `undeclared variant: ${variant}; select --variant default to use the current default`);
+  }
 
   const profileName = o.signing_profile || doc.signing_profile || doc.id.split("/").pop();
   const interactive = o.guided !== false && human && !o.no_prompt &&
@@ -1455,11 +1479,6 @@ function cmdInstall(o) {
   const profileMissing = report.profileMissing === true;
   const profileExpired = report.profileExpired === true;
   const profileKind = report.profileKind || null;
-
-  // Restore a dropped local-emulator target before anything needs the device
-  // (device selection and the UDID-based profile refresh).
-  ensureDeviceConnected(devBin);
-  const selectedDevice = selectDevice(devBin, o.device);
 
   const variantDef = doc.variants.definitions[variant];
   let moduleOverlay = null;
@@ -1618,6 +1637,7 @@ function cmdInstall(o) {
     artifact_sha256: doc.artifact.sha256,
     ...identity,
     variant,
+    device: selectedDevice,
     installed_at: new Date().toISOString(),
   }, "install");
   status("Installed");
@@ -1638,11 +1658,12 @@ function cmdUninstall(o) {
   const { doc } = loadDescriptor(shortToId(id));
   const devBin = process.env.OHOS_APP_DEVICE_BIN || path.join(prefix(), "bin/ohos-device");
   const args = ["uninstall", "--bundle-id", doc.artifact.bundle_id];
-  if (o.device) args.push("--device", o.device);
+  const selectedDevice = selectDevice(devBin, o.device);
+  args.push("--device", selectedDevice);
   if (o.purge) args.push("--purge");
   const r = spawnSync(devBin, args, { stdio: "inherit" });
   if (r.status !== 0) fail("ERR_INSTALL_FAILED", "device uninstall failed");
-  updateDeploymentLedger(doc.id, null, "uninstall");
+  updateDeploymentLedger(doc.id, null, "uninstall", selectedDevice);
   out({ protocol_version: 1, command: "uninstall", id: doc.id, ok: true });
 }
 function cmdLifecycle(o, cmd) {

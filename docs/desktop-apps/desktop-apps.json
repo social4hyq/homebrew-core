@@ -3,6 +3,12 @@
   "apps": [
     {
       "formula": "antigravity-desktop",
+      "capabilities": {
+        "private_data": "导入的应用组件和启动配置",
+        "authorized_workspace": "用户选择的代码项目",
+        "optional_host_toolchain": "已导入的兼容组件及项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "Hybrora AGY",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 Antigravity",
@@ -22,6 +28,12 @@
     },
     {
       "formula": "brewui-desktop",
+      "capabilities": {
+        "private_data": "下载目录、缓存和界面配置",
+        "authorized_workspace": "用户选择的下载位置",
+        "optional_host_toolchain": "Harmonybrew 包管理和 Harbor 服务管理"
+      },
+      "device_acceptance": "pending",
       "title": "BrewUI",
       "category": "self",
       "description": "HarmonyOS PC 上的 Homebrew 图形界面，使用纯 ArkTS 构建，用于浏览、搜索、安装、升级和管理 Homebrew 软件包与服务。",
@@ -39,6 +51,12 @@
     },
     {
       "formula": "bruno-desktop",
+      "capabilities": {
+        "private_data": "应用设置和会话",
+        "authorized_workspace": "API 集合及环境文件",
+        "optional_host_toolchain": "集合所需的外部命令"
+      },
+      "device_acceptance": "pending",
       "title": "Bruno",
       "category": "oss",
       "description": "基于 Bruno 项目构建的 HarmonyOS PC 社区移植版，非 Bruno 官方发布；用于本地调试 REST、GraphQL、gRPC 与 WebSocket 等 API。",
@@ -56,6 +74,12 @@
     },
     {
       "formula": "claude-code-desktop",
+      "capabilities": {
+        "private_data": "导入的组件和应用配置",
+        "authorized_workspace": "用户选择的代码项目",
+        "optional_host_toolchain": "用户提供的 Claude 组件及项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "Hybrora CC",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 Claude Code / Claude Desktop",
@@ -75,6 +99,12 @@
     },
     {
       "formula": "codex-desktop",
+      "capabilities": {
+        "private_data": "导入的组件和本地会话",
+        "authorized_workspace": "用户选择的代码项目",
+        "optional_host_toolchain": "用户提供的桌面组件及项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "Hybrora GPT",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 ChatGPT",
@@ -94,6 +124,12 @@
     },
     {
       "formula": "deepseek-harness-desktop",
+      "capabilities": {
+        "private_data": "内置运行时配置和对话数据",
+        "authorized_workspace": "智能体工作目录",
+        "optional_host_toolchain": "项目命令和工具链"
+      },
+      "device_acceptance": "pending",
       "title": "DSH 社区桌面版",
       "category": "oss",
       "description": "基于 DeepSeek Harness（dsh）开源项目的 HarmonyOS PC 社区桌面封装，提供本地 Web UI 窗口与智能体框架运行入口，非 DeepSeek 官方发布。",
@@ -111,6 +147,12 @@
     },
     {
       "formula": "genoffice-desktop",
+      "capabilities": {
+        "private_data": "应用设置和编辑缓存",
+        "authorized_workspace": "用户打开和保存的文档",
+        "optional_host_toolchain": "用户配置的外部工具"
+      },
+      "device_acceptance": "pending",
       "title": "GenOffice",
       "category": "oss",
       "description": "基于 GenOffice 开源项目的 HarmonyOS PC 社区移植版，提供 Docs、Sheets、Slides、PDF、Markdown、HTML 与内置 AI 面板，非 GenOffice 官方发布。",
@@ -128,6 +170,12 @@
     },
     {
       "formula": "herdr-app-desktop",
+      "capabilities": {
+        "private_data": "内置 core 会话、应用配置和窗口状态",
+        "authorized_workspace": "终端与智能体工作目录",
+        "optional_host_toolchain": "可选 Harbor 托管 core 和项目命令"
+      },
+      "device_acceptance": "pending",
       "title": "Herdr",
       "category": "oss",
       "description": "基于 Herdr 开源项目构建的 HarmonyOS PC 社区移植版，用于运行和管理编程 Agent，非 Herdr 官方发布。",
@@ -145,6 +193,12 @@
     },
     {
       "formula": "magpie-desktop",
+      "capabilities": {
+        "private_data": "本地网关、模型和接入配置",
+        "authorized_workspace": "用户选择导入的配置",
+        "optional_host_toolchain": "接入网关的外部 Agent 和 CLI"
+      },
+      "device_acceptance": "pending",
       "title": "Magpie",
       "category": "oss",
       "description": "开源模型网关项目的 HarmonyOS PC 社区桌面封装，支持统一接入多个 AI 模型与 Agent 服务；使用时请自行遵守各模型服务商的条款与计费规则。",
@@ -162,6 +216,12 @@
     },
     {
       "formula": "multica-desktop",
+      "capabilities": {
+        "private_data": "本地会话和应用配置",
+        "authorized_workspace": "Agent 项目与工作目录",
+        "optional_host_toolchain": "Agent CLI 和项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "Multica",
       "category": "oss",
       "description": "基于 Multica 项目构建的 HarmonyOS PC 社区桌面封装，用于将多个编程 Agent 接入共享看板，非 Multica 官方发布。",
@@ -179,6 +239,12 @@
     },
     {
       "formula": "obsidian-desktop",
+      "capabilities": {
+        "private_data": "导入的组件和全局偏好",
+        "authorized_workspace": "用户授权的笔记库",
+        "optional_host_toolchain": "自选兼容组件和插件的外部命令"
+      },
+      "device_acceptance": "pending",
       "title": "Hybrora OBN",
       "category": "compat",
       "compat": "非官方兼容层 · 兼容 Obsidian",
@@ -198,6 +264,12 @@
     },
     {
       "formula": "opencode-desktop",
+      "capabilities": {
+        "private_data": "应用及 Agent 会话配置",
+        "authorized_workspace": "用户选择的代码项目",
+        "optional_host_toolchain": "Git、解释器和项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "OpenCode",
       "category": "oss",
       "description": "基于 OpenCode 开源项目的 HarmonyOS PC 社区桌面封装，用于运行本地 OpenCode 编程 Agent，非 OpenCode 官方发布。",
@@ -215,6 +287,12 @@
     },
     {
       "formula": "orca-desktop",
+      "capabilities": {
+        "private_data": "内置 Orca 运行时、配对状态和应用配置",
+        "authorized_workspace": "用户授权的项目和 worktree",
+        "optional_host_toolchain": "Git、Agent CLI 与项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "Orca",
       "category": "oss",
       "description": "基于 Orca 开源项目的 HarmonyOS PC 社区桌面封装，用于并行运行和管理多个编程 Agent，非 Orca 官方发布。",
@@ -232,6 +310,12 @@
     },
     {
       "formula": "snow-shot-desktop",
+      "capabilities": {
+        "private_data": "截图工具偏好和编辑缓存",
+        "authorized_workspace": "用户导入或保存的图片及录屏",
+        "optional_host_toolchain": "用户选用的外部图像工具"
+      },
+      "device_acceptance": "pending",
       "title": "Snow Shot",
       "category": "oss",
       "description": "基于 Snow Shot 开源项目构建的 HarmonyOS PC 社区移植版，提供截图、标注、OCR 与录屏等工具能力，非 Snow Shot 官方发布。",
@@ -249,6 +333,12 @@
     },
     {
       "formula": "t3-code-desktop",
+      "capabilities": {
+        "private_data": "内置后端配置与会话",
+        "authorized_workspace": "用户选择的代码项目",
+        "optional_host_toolchain": "可选 Agent CLI、Git 与项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "社区桌面版（基于 T3 Code）",
       "category": "oss",
       "description": "基于 T3 Code 开源项目的 HarmonyOS PC 社区桌面封装，用于在本地运行与连接 T3 Code 服务，非 T3 Code 官方发布。",
@@ -266,6 +356,12 @@
     },
     {
       "formula": "zcode-desktop",
+      "capabilities": {
+        "private_data": "内置运行时配置和会话",
+        "authorized_workspace": "用户选择的代码项目",
+        "optional_host_toolchain": "Git、Agent CLI 与项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "ZCode",
       "category": "oss",
       "description": "基于 ZCode 项目的 HarmonyOS PC 社区桌面封装，提供本地 zcode --web 桌面窗口，非 ZCode 官方发布。",
@@ -283,6 +379,12 @@
     },
     {
       "formula": "ghostty-desktop",
+      "capabilities": {
+        "private_data": "终端偏好与窗口状态",
+        "authorized_workspace": "终端工作目录",
+        "optional_host_toolchain": "宿主 shell 和命令行工具"
+      },
+      "device_acceptance": "pending",
       "title": "Ghostty",
       "category": "oss",
       "description": "基于 Ghostty 开源项目构建的 HarmonyOS PC 社区移植版，提供终端模拟器界面与多标签、分屏等窗口操作，非 Ghostty 官方发布。",
@@ -300,6 +402,12 @@
     },
     {
       "formula": "photocraft-desktop",
+      "capabilities": {
+        "private_data": "编辑器偏好和图像缓存",
+        "authorized_workspace": "用户打开和保存的图像",
+        "optional_host_toolchain": "外部图像处理工具"
+      },
+      "device_acceptance": "no_sideload_spec",
       "title": "PhotoCraft",
       "category": "oss",
       "description": "基于 PhotoCraft 开源项目构建的 HarmonyOS PC 社区移植版，提供原生图层图像编辑界面（启用 HEIF 解码与 Craft 多语言翻译），采用 Linux/Windows 样式窗口内菜单栏并开放 Language 子菜单。",
@@ -317,6 +425,12 @@
     },
     {
       "formula": "harbor-desktop",
+      "capabilities": {
+        "private_data": "托盘界面配置",
+        "authorized_workspace": "用户授权的服务配置和日志",
+        "optional_host_toolchain": "宿主服务、定时器和 Harmonybrew 服务定义"
+      },
+      "device_acceptance": "pending",
       "title": "Harbor",
       "category": "self",
       "description": "Harbor 是 ohos-systemd 的常驻托盘服务管理宿主，用于在 HarmonyOS PC 上管理服务与定时器，属于本项目维护的配套应用。",
@@ -334,6 +448,12 @@
     },
     {
       "formula": "rscode-desktop",
+      "capabilities": {
+        "private_data": "编辑器、扩展宿主和应用状态",
+        "authorized_workspace": "用户打开的文件夹与项目",
+        "optional_host_toolchain": "项目终端命令和开发工具"
+      },
+      "device_acceptance": "pending",
       "title": "RSCode",
       "category": "oss",
       "description": "基于 RSCode 开源项目构建的 HarmonyOS PC 社区移植版，提供代码编辑器界面与 VS Code 兼容配置，非 RSCode 官方发布。",
@@ -351,6 +471,12 @@
     },
     {
       "formula": "warp-desktop",
+      "capabilities": {
+        "private_data": "终端界面、设置与会话状态",
+        "authorized_workspace": "终端及 Agent 工作目录",
+        "optional_host_toolchain": "宿主 shell 与开发工具"
+      },
+      "device_acceptance": "pending",
       "title": "Warp",
       "category": "oss",
       "description": "基于 Warp 开源仓库构建的 HarmonyOS PC 社区移植版，提供桌面终端与开发环境界面，非 Warp 官方发布。",
@@ -368,6 +494,12 @@
     },
     {
       "formula": "zed-desktop",
+      "capabilities": {
+        "private_data": "编辑器、扩展设置和会话",
+        "authorized_workspace": "用户选择的代码项目",
+        "optional_host_toolchain": "语言服务、Git 与项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "Zed",
       "category": "oss",
       "description": "基于 Zed 开源项目构建的 HarmonyOS PC 社区移植版，提供代码编辑与协作界面，非 Zed 官方发布。",
@@ -385,6 +517,12 @@
     },
     {
       "formula": "chromium-desktop",
+      "capabilities": {
+        "private_data": "浏览器配置、书签和会话",
+        "authorized_workspace": "下载位置及选择打开的文件",
+        "optional_host_toolchain": "Playwright 客户端和独立浏览器自动化"
+      },
+      "device_acceptance": "pending",
       "title": "Chromium（社区移植）",
       "category": "oss",
       "description": "基于开源 Chromium 158 及社区 HarmonyOS 桌面移植构建的非官方浏览器，支持官方 Playwright 无头/有头独立实例自动化与本机回环 CDP。",
@@ -403,6 +541,12 @@
     },
     {
       "formula": "vscodium-desktop",
+      "capabilities": {
+        "private_data": "编辑器和扩展配置",
+        "authorized_workspace": "系统选择器授权的文件与文件夹",
+        "optional_host_toolchain": "集成终端、Git 与项目工具"
+      },
+      "device_acceptance": "pending",
       "title": "VSCodium",
       "category": "oss",
       "description": "基于 VSCodium 开源项目构建的 OpenHarmony PC 社区桌面移植版，非 VSCodium 官方发布；提供代码编辑、集成终端与 Open VSX 扩展支持。",
@@ -420,6 +564,12 @@
     },
     {
       "formula": "openidea-desktop",
+      "capabilities": {
+        "private_data": "编辑器偏好和项目缓存",
+        "authorized_workspace": "系统选择器授权的文件与文件夹",
+        "optional_host_toolchain": "项目运行时和构建工具"
+      },
+      "device_acceptance": "pending",
       "title": "OpenIDEA 社区桌面版",
       "category": "oss",
       "description": "灵感源自 IntelliJ IDEA 的开源桌面 IDE（Tauri 原生窗口与本地 IPC + ArkWeb），源码交叉构建为原生 HAP，支持原生文件/文件夹/保存选择器、语法高亮编辑、全局搜索、Git 与原生消息弹窗。",

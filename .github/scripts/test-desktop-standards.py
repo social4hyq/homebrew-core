@@ -96,6 +96,27 @@ def main():
         ("qualified untagged ohos-app flagged", '  depends_on "social4hyq/core/ohos-app"\n', {}, 1),
         ("build-tagged ohos-sdk-toolchains passes", '  depends_on "ohos-sdk-toolchains" => :build\n', {}, 0),
         ("brewui exempt from runtime tool dep rule", '  depends_on "ohos-app"\n', {"formula_name": "brewui-desktop"}, 0),
+        ("legacy truncated versionCode flagged",
+         '  revision 4\n',
+         {"body": '  def install\n    major, minor, patch = version.to_s.split(".").map(&:to_i)\n'
+                  '    version_code = (format("%<major>02d%<minor>04d%<patch>05d",\n'
+                  '                           major: major, minor: minor, patch: patch).to_i / 100) + 3\n  end\n'},
+         1),
+        ("v2 versionCode passes",
+         '  revision 4\n',
+         {"body": '  def install\n    major, minor, patch = version.to_s.split(".").map(&:to_i)\n'
+                  '    code_revision = revision.to_i\n'
+                  '    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision\n  end\n'},
+         0),
+        ("v2 revision out of range flagged",
+         '  revision 100\n',
+         {"body": '  def install\n    major, minor, patch = version.to_s.split(".").map(&:to_i)\n'
+                  '    code_revision = revision.to_i\n'
+                  '    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision\n  end\n'},
+         1),
+        ("hard-coded library minor version flagged", "",
+         {"body": '  def install\n    cp "lib/libbz2.so.1.0.8", prefix\n  end\n'},
+         1),
     ]
     for label, extra, opts, expect in rule_cases:
         opts = opts or {}

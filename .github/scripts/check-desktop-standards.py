@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 
 ELECTRON_URL = re.compile(r"/CPF-Electron/Electron/releases/download/")
 STABLE_URL = re.compile(r'^  url "([^"]+?)"', re.M)
@@ -57,7 +58,7 @@ def formula_version(text):
     if not m:
         return None
     url = m.group(1)
-    m = re.search(r"/refs/tags/(?:dsh-)?v([0-9][^/]*)\.tar\.gz", url)
+    m = re.search(r"/refs/tags/(?:dsh-)?v?([0-9][^/]*)\.tar\.gz", url)
     if m:
         return m.group(1).removesuffix("_snow-shot")
     # releases/download/v<ver>/<file>-<ver><suffix>: the file name must carry the tag's version.
@@ -156,10 +157,99 @@ def check_version_pins(name, rel, text, root):
 
 
 
+VERSION_CODE_V2 = "version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision"
+VERSION_CODE_STYLES = [
+    ("version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision",
+     lambda major, minor, patch, revision: 10_000_000 + major * 250_000_000 + minor * 1_000_000 + patch * 100 + revision,
+     8, 249, 9_999),
+    ("version_code = (major * 50_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision",
+     lambda major, minor, patch, revision: major * 50_000_000 + minor * 1_000_000 + patch * 100 + revision,
+     39, 99, 9_999),
+    ("version_code = (major * 1_000_000_000) + (minor * 1_000_000) + (patch_num * 100) + code_revision",
+     lambda major, minor, patch, revision: major * 1_000_000_000 + minor * 1_000_000 + patch * 100 + revision,
+     1, 999, 99_999),
+    ("version_code = (major * 1_000_000_000) + (minor * 100_000) + (patch * 100) + code_revision",
+     lambda major, minor, patch, revision: major * 1_000_000_000 + minor * 100_000 + patch * 100 + revision,
+     1, 9_999, 999),
+]
+
+def check_cli_pair(root, name, rel, text):
+    cli = name.removesuffix("-desktop")
+    if not re.search(rf'depends_on "(?:social4hyq/core/)?{re.escape(cli)}"(?:\s|$)', text):
+        return
+    cli_path = os.path.join(root, "Formula", cli[0], cli + ".rb")
+    if not os.path.isfile(cli_path):
+        return
+    with open(cli_path, encoding="utf-8") as source:
+        cli_version = formula_version(source.read())
+    pair = (formula_version(text), cli_version)
+    if pair[0] != pair[1]:
+        report(rel, f"{name} version {pair[0]} differs from paired CLI {cli} version {pair[1]}")
+
+
+def check_library_paths(root, name, rel, text):
+    spec = os.path.join(root, "Resources", name, "app-package.json")
+    if os.path.isfile(spec):
+        with open(spec, encoding="utf-8") as source:
+            paths = [entry.get("path", "") for entry in json.load(source).get("libs", [])]
+    else:
+        paths = []
+    paths += re.findall(r"""["'](lib/[^"']+[.]so(?:[.][0-9]+)+)["']""", text)
+    for path in sorted(set(paths)):
+        if re.search(r"[.]so[.]\d+[.]\d+[.]\d+(?:$|[.])", path):
+            report(rel, f"use a SONAME symlink for {path} instead of the version-specific file")
+
+
+def code_for_formula(text):
+    version = formula_version(text) or ""
+    match = re.match(r"^[v]?(\d+)[.](\d+)[.](\d+)(?:$|[.\-+_])", version)
+    if not match:
+        return None
+    major, minor, patch = map(int, match.groups())
+    m = re.search(r"^  revision (\d+)$", text, re.MULTILINE)
+    revision = int(m[1]) if m else 0
+    for marker, compute, max_major, max_minor, max_patch in VERSION_CODE_STYLES:
+        if marker in text:
+            if (major > max_major or minor > max_minor or patch > max_patch
+                    or revision > 99):
+                return None
+            code = compute(major, minor, patch, revision)
+            return code if 1 <= code <= (2 ** 31) - 1 else None
+    legacy = re.search(r"[.]to_i / 100\)(?:[ \t]*[+][ \t]*(revision(?:[.]to_i)?|\d+))?", text)
+    if legacy:
+        extra = legacy[1] or "0"
+        return (major * 1_000_000_000 + minor * 100_000 + patch) // 100 + (
+            revision if extra.startswith("revision") else int(extra)
+        )
+    return None
+
+
+def check_version_code(root, rel, text, base):
+    current = code_for_formula(text)
+    if any(style[0] in text for style in VERSION_CODE_STYLES) and current is None:
+        report(rel, "versionCode components exceed the allocated version or revision slots")
+    if ".to_i / 100" in text:
+        report(rel, "replace the truncated versionCode encoding that drops the patch tail and revision")
+    if not base:
+        return
+    result = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=root, text=True, capture_output=True)
+    if result.returncode:
+        return
+    old_version = formula_version(result.stdout)
+    new_version = formula_version(text)
+    previous = code_for_formula(result.stdout)
+    if previous is None or current is None:
+        return
+    if current < previous or (current == previous and old_version != new_version):
+        report(rel, f"versionCode {current} must advance from {previous} on a new upstream release")
+
+
+
 def main():
     global strict
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true")
+    ap.add_argument("--base", help="Git base commit for versionCode monotonicity checks")
     ap.add_argument("--changed", help="JSON list of formula names (default: all)")
     ap.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     args = ap.parse_args()
@@ -175,6 +265,9 @@ def main():
         check_zip_dependency(formulae[name], text)
         check_quit_confirmation_ref(name, formulae[name], text, root)
         check_runtime_tool_deps(name, formulae[name], text)
+        check_cli_pair(root, name, formulae[name], text)
+        check_library_paths(root, name, formulae[name], text)
+        check_version_code(root, formulae[name], text, args.base)
     check_clt(root, formulae)
 
     print(f"check-desktop-standards: {len(wanted & set(formulae))} formula(e) checked, {len(findings)} finding(s)")

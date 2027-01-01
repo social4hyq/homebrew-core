@@ -4,7 +4,7 @@ class HerdrCore < Formula
   url "https://github.com/herdrdev/herdr-core/archive/refs/tags/v0.1.23.tar.gz"
   sha256 "1f37912409e40df1214345201cd7cbe74cc6e429ed093864125cbde6d10595cd"
   license "Apache-2.0"
-  revision 11
+  revision 12
   head "https://github.com/herdrdev/herdr-core.git", branch: "master"
 
   livecheck do
@@ -85,8 +85,13 @@ class HerdrCore < Formula
     file "Patches/herdr-core/0009-resume-state-machine.patch"
   end
 
+  patch do
+    file "Patches/herdr-core/0010-ohos-spawn-environment.patch"
+  end
+
   RESOURCE_FILES = %w[
     Resources/herdr-core/herdr-core-service
+    Resources/herdr-core/tests/pty-resize.test.rb
   ].freeze
 
   def install
@@ -138,6 +143,8 @@ class HerdrCore < Formula
   end
 
   test do
+    tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
+    system "ruby", tap_root/"Resources/herdr-core/tests/pty-resize.test.rb"
     assert_match version.to_s, shell_output("#{bin}/hc --version")
     assert_predicate libexec/"herdr-core-service", :executable?
     assert_match "ExecStart=\"#{opt_libexec}/herdr-core-service\"", service.to_systemd_unit

@@ -7,11 +7,5 @@
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
     "ohos.permission.MICROPHONE"
-  ],
-  "cli": [
-    {"formula": "magpie", "path": "libexec/bin/magpie", "name": "magpie.bin"}
-  ],
-  "app_files": [
-    {"source": "embedded/config.json", "target": "config.json"}
   ]
 }
