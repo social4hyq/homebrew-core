@@ -953,6 +953,7 @@ test("install: --human prints the preflight checklist and fix steps", () => {
   assert.match(res.stdout, /正在检查安装环境/);
   assert.match(res.stdout, /调试设备连接/);
   assert.match(res.stdout, /打开开发者模式/);
+  assert.doesNotMatch(res.stdout, /\n\n/);
   assert.match(res.stderr, /Error:/);
 });
 
@@ -1324,6 +1325,7 @@ test("sync: human output shows signing, device install, and summary", () => {
   assert.match(res.stdout, /==> \[1\/1\] Installing on device-1/);
   assert.match(res.stdout, /==> \[1\/1\] Installed/);
   assert.match(res.stdout, /==> Summary: 1 installed, 0 skipped/);
+  assert.doesNotMatch(res.stdout, /\n\n/);
 });
 
 test("sync: human mode reports a plain error when no device is connected", () => {
