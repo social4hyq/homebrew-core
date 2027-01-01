@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 48
+  revision 49
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r50"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "f63e7bdc30683275bfd7308cf78152e9baad9f39ac902207257af2d8e4cda326"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r51"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "8ded4884a6abef297d20512e0fe211d65beb683bf61e6c5cfe29460c972275fb"
   end
 
   depends_on "node" => :build
