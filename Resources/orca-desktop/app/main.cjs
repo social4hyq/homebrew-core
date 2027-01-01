@@ -227,6 +227,10 @@ function stagedRuntimePath(dataRoot) {
     const source = path.join(libs, name);
     if (fs.existsSync(source)) stageVerifiedFile(source, dir, name, 0o755);
   }
+  // Child processes cannot read shared libraries from the bundle libs
+  // directory either; stage ripgrep's PCRE2 dependency beside it.
+  const pcre2Source = path.join(libs, 'libpcre2-8.so.0');
+  if (fs.existsSync(pcre2Source)) stageVerifiedFile(pcre2Source, dir, 'libpcre2-8.so.0', 0o755);
   const rgSource = path.join(libs, 'rg.bin');
   if (fs.existsSync(rgSource)) {
     const rg = stageVerifiedFile(rgSource, dir, 'rg.bin', 0o755);
@@ -286,6 +290,10 @@ function spawnServer() {
     // shell window stay on 127.0.0.1. Extra flags land after orca.sh's own
     // default --bind, and orcad's public-source guard still applies.
     const serverBin = embedded ? stagedRuntimePath(env.ORCA_USER_DATA) : config.orca;
+    if (embedded) {
+      const runtimeDir = path.join(env.ORCA_USER_DATA, 'runtime');
+      env.LD_LIBRARY_PATH = [runtimeDir, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+    }
     const args = embedded ? [cliPath, '--bind', '0.0.0.0', '--web-client-root', webRoot,
       '--port', '0', '--json'] : ['serve', '--port', String(config.port), '--json', '--bind', '0.0.0.0'];
     child = spawn(serverBin, args, {

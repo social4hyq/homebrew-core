@@ -284,6 +284,7 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   fs.writeFileSync(path.join(libs, 'node.bin'),
     `#!/bin/sh\nprintf '%s\\n' "$0" >> "${nodeBinLog}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
+  fs.writeFileSync(path.join(libs, 'libpcre2-8.so.0'), 'PCRE2-LIB');
   fs.writeFileSync(path.join(libs, 'pty.node'), 'ADDON-PTY');
   fs.writeFileSync(path.join(libs, 'watcher.node'), 'ADDON-WATCHER');
   const fakeLog = path.join(ctx.dir, 'fake-orca.log');
@@ -297,8 +298,8 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
     '--port', '0', '--json']);
   const pathDirs = childStart.path.split(':');
   assert.deepEqual(pathDirs.slice(0, 3), [libs, shimDir, pathDirs[2]]);
-  assert.equal(childStart.ldLibraryPath, libs);
   const userData = path.join(ctx.dir, 'userData');
+  assert.equal(childStart.ldLibraryPath, path.join(userData, 'orca-data', 'runtime') + ':' + libs);
   if (fs.existsSync('/storage/Users/currentUser')) {
     assert.equal(childStart.home, '/storage/Users/currentUser');
     assert.equal(childStart.cwd, '/storage/Users/currentUser');
@@ -316,6 +317,7 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'pty.node'), 'utf8'), 'ADDON-PTY');
   assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'watcher.node'), 'utf8'), 'ADDON-WATCHER');
   assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'rg.bin'), 'utf8'), 'stub');
+  assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'libpcre2-8.so.0'), 'utf8'), 'PCRE2-LIB');
   assert.equal(fs.readlinkSync(path.join(shimDir, 'rg')), path.join(stagedRuntimeDir, 'rg.bin'));
   assert.equal(childStart.bundleLibDir, stagedRuntimeDir);
   const hostGit = path.join(pathDirs[2], 'git');
@@ -356,6 +358,7 @@ test('embedded runtime staging survives cold starts and refreshes after upgrade 
     fs.writeFileSync(path.join(libs, 'pty.node'), `ADDON-PTY-${tag}`);
     fs.writeFileSync(path.join(libs, 'watcher.node'), `ADDON-WATCHER-${tag}`);
     fs.writeFileSync(path.join(libs, 'rg.bin'), `RG-${tag}`, { mode: 0o755 });
+    fs.writeFileSync(path.join(libs, 'libpcre2-8.so.0'), `PCRE2-${tag}`, { mode: 0o755 });
   };
   writeRuntime('v1');
   const start = () => ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1' });
@@ -369,18 +372,19 @@ test('embedded runtime staging survives cold starts and refreshes after upgrade 
   assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v1');
   assert.equal(fs.readFileSync(staged('watcher.node'), 'utf8'), 'ADDON-WATCHER-v1');
   assert.equal(fs.readFileSync(staged('rg.bin'), 'utf8'), 'RG-v1');
+  assert.equal(fs.readFileSync(staged('libpcre2-8.so.0'), 'utf8'), 'PCRE2-v1');
   assert.match(fs.readFileSync(staged('node.bin'), 'utf8'), /echo "v1"/);
   assert.equal(fs.statSync(staged('node.bin')).mode & 0o777, 0o700);
   assert.equal(fs.statSync(staged('rg.bin')).mode & 0o777, 0o755);
   assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin/rg')), staged('rg.bin'));
-  const firstInodes = Object.fromEntries(['node.bin', 'pty.node', 'watcher.node', 'rg.bin']
+  const firstInodes = Object.fromEntries(['node.bin', 'pty.node', 'watcher.node', 'rg.bin', 'libpcre2-8.so.0']
     .map((name) => [name, fs.statSync(staged(name)).ino]));
   await stop(run);
 
   // A second cold start verifies the existing copies and leaves them in place.
   run = start();
   await until(() => run.events.some(isLink), 'second embedded pairing link');
-  for (const name of ['node.bin', 'pty.node', 'watcher.node', 'rg.bin']) {
+  for (const name of ['node.bin', 'pty.node', 'watcher.node', 'rg.bin', 'libpcre2-8.so.0']) {
     assert.equal(fs.statSync(staged(name)).ino, firstInodes[name], `cold start reuses ${name}`);
   }
   assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v1');
@@ -395,9 +399,10 @@ test('embedded runtime staging survives cold starts and refreshes after upgrade 
   assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v2');
   assert.equal(fs.readFileSync(staged('watcher.node'), 'utf8'), 'ADDON-WATCHER-v2');
   assert.equal(fs.readFileSync(staged('rg.bin'), 'utf8'), 'RG-v2');
+  assert.equal(fs.readFileSync(staged('libpcre2-8.so.0'), 'utf8'), 'PCRE2-v2');
   assert.match(fs.readFileSync(staged('node.bin'), 'utf8'), /echo "v2"/);
   assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin/rg')), staged('rg.bin'));
-  for (const name of ['node.bin', 'pty.node', 'watcher.node', 'rg.bin']) {
+  for (const name of ['node.bin', 'pty.node', 'watcher.node', 'rg.bin', 'libpcre2-8.so.0']) {
     assert.notEqual(fs.statSync(staged(name)).ino, firstInodes[name], `upgrade refreshes ${name}`);
   }
   await stop(run);
