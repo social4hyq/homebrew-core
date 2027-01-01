@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 59
+  revision 60
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r63"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "114bd28fd16976650166623d34b5230ab59530ac5303f3b71603dd547e5bb7d0"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r64"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7d1035bcc7e6d9268fb2f9cf91f5a7b34c0346d410d90d7de8ddb1607a86ee79"
   end
 
   depends_on "node" => :build
@@ -219,6 +219,10 @@ class BrewuiDesktop < Formula
     cp ndk/"llvm/lib/aarch64-linux-ohos/libc++_shared.so", libs/"libc++_shared.so"
 
     system "node", clt/"ohpm/bin/pm-cli.js", "install"
+    ability_root = Dir.glob("oh_modules/.ohpm/@ohos-rs+ability@*/oh_modules/@ohos-rs/ability").first
+    odie "brewui-desktop: missing @ohos-rs/ability package sources" if ability_root.nil?
+    system "patch", "-d", ability_root, "-p1", "-i",
+           (tap_root/"Patches/brewui-desktop/ohos-ability-root-hittest.patch").to_s
     system hap_clt.to_s, "hvigor", clt.to_s, "assembleHap",
            "--mode", "module", "-p", "product=default", "--no-daemon"
 

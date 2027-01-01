@@ -1,0 +1,11 @@
+--- a/src/main/ets/components/DefaultXComponent.ets
++++ b/src/main/ets/components/DefaultXComponent.ets
+@@ -568,7 +568,7 @@
+       this.root = new FrameNode(uiContext);
+       // An empty custom FrameNode otherwise measures to zero even when its
+       // NodeContainer fills the surface. Keep the plugin root in that same box.
+-      this.root.commonAttribute.width("100%").height("100%");
++      this.root.commonAttribute.width("100%").height("100%").hitTestBehavior(HitTestMode.None);
+     }
+     return this.root;
+   }
