@@ -16,8 +16,8 @@ class OhosHap < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r24"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ffa7e91ef79e8805f023c9238aab3418e71bf1f1a072676dfc73c6f1bd093073"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-hap-v1.0.0-r25"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7af75a1bc1aec2c16693490eeacdb59ca7357fe88d818575ccbf61792a7886f0"
   end
 
   depends_on "bash" # auth/profile run bash
