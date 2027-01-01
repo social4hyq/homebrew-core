@@ -81,6 +81,7 @@ struct HostPaths {
     prefix: PathBuf,
     brew: PathBuf,
     ohos_app: PathBuf,
+    ohos_hap: PathBuf,
     brew_services: PathBuf,
 }
 
@@ -104,12 +105,14 @@ impl HostPaths {
             });
         let brew = prefix.join("bin/brew");
         let ohos_app = prefix.join("bin/ohos-app");
+        let ohos_hap = prefix.join("bin/ohos-hap");
         let brew_services = prefix.join("bin/brew-services");
         Self {
             home,
             prefix,
             brew,
             ohos_app,
+            ohos_hap,
             brew_services,
         }
     }
@@ -121,6 +124,7 @@ impl HostPaths {
             prefix: PathBuf::from("/opt/harmonybrew"),
             brew: PathBuf::from("/opt/harmonybrew/bin/brew"),
             ohos_app: PathBuf::from("/opt/harmonybrew/bin/ohos-app"),
+            ohos_hap: PathBuf::from("/opt/harmonybrew/bin/ohos-hap"),
             brew_services: PathBuf::from("/opt/harmonybrew/bin/brew-services"),
         }
     }
@@ -491,7 +495,47 @@ fn classify_ohos_app(paths: &HostPaths, arguments: &[String]) -> Result<JobKind,
         }
         return Ok(JobKind::Write);
     }
+    if command == "sync" {
+        let mut dry_run = false;
+        let mut seen_flag = false;
+        for arg in rest {
+            match arg.as_str() {
+                "--dry-run" => {
+                    dry_run = true;
+                    seen_flag = true;
+                }
+                "--json" => {
+                    seen_flag = true;
+                }
+                value if !seen_flag && valid_desktop_lifecycle_id(paths, value) => {
+                    let short = value.split('/').next_back().unwrap_or("");
+                    if is_self_managed(short) {
+                        return Err(
+                            "Manage this application from the Harmonybrew terminal".into(),
+                        );
+                    }
+                }
+                _ => return Err("Unsupported ohos-app operation".into()),
+            }
+        }
+        return Ok(if dry_run {
+            JobKind::Read
+        } else {
+            JobKind::Write
+        });
+    }
     Err("Unsupported ohos-app operation".into())
+}
+
+fn classify_ohos_hap(arguments: &[String]) -> Result<JobKind, String> {
+    if arguments.len() != 3 || arguments[0] != "ohos-hap" || arguments[1] != "auth" {
+        return Err("Unsupported ohos-hap operation".into());
+    }
+    match arguments[2].as_str() {
+        "status" => Ok(JobKind::Read),
+        "login" => Ok(JobKind::Write),
+        _ => Err("Unsupported ohos-hap operation".into()),
+    }
 }
 
 fn classify_brew_services(arguments: &[String]) -> Result<JobKind, String> {
@@ -527,6 +571,10 @@ fn resolve_command(
     if arguments[0] == "ohos-app" {
         let kind = classify_ohos_app(paths, arguments)?;
         return Ok((paths.ohos_app.clone(), arguments[1..].to_vec(), kind));
+    }
+    if arguments[0] == "ohos-hap" {
+        let kind = classify_ohos_hap(arguments)?;
+        return Ok((paths.ohos_hap.clone(), arguments[1..].to_vec(), kind));
     }
     if arguments[0] == "brew-services" {
         let kind = classify_brew_services(arguments)?;
@@ -2800,11 +2848,30 @@ mod tests {
             &["ohos-app", "start", "demo-desktop", "--json"][..],
             &["ohos-app", "stop", "demo-desktop", "--json"][..],
             &["ohos-app", "uninstall", "demo-desktop"][..],
+            &["ohos-app", "sync"][..],
+            &["ohos-app", "sync", "demo-desktop", "--json"][..],
         ] {
             let (_, argv, kind) = resolve_command(&paths, &args(command)).unwrap();
             assert_eq!(argv, args(&command[1..]));
             assert_eq!(kind, JobKind::Write);
         }
+        let (exe, argv, kind) =
+            resolve_command(&paths, &args(&["ohos-app", "sync", "--dry-run", "--json"])).unwrap();
+        assert_eq!(exe, paths.ohos_app);
+        assert_eq!(argv, args(&["sync", "--dry-run", "--json"]));
+        assert_eq!(kind, JobKind::Read);
+
+        let (exe, argv, kind) =
+            resolve_command(&paths, &args(&["ohos-hap", "auth", "status"])).unwrap();
+        assert_eq!(exe, paths.ohos_hap);
+        assert_eq!(argv, args(&["auth", "status"]));
+        assert_eq!(kind, JobKind::Read);
+
+        let (exe, argv, kind) =
+            resolve_command(&paths, &args(&["ohos-hap", "auth", "login"])).unwrap();
+        assert_eq!(exe, paths.ohos_hap);
+        assert_eq!(argv, args(&["auth", "login"]));
+        assert_eq!(kind, JobKind::Write);
     }
 
     #[test]
@@ -2844,6 +2911,9 @@ mod tests {
             &["ohos-app", "uninstall", "demo-desktop", "--purge"][..],
             &["ohos-app", "stop", "brewui-desktop"][..],
             &["ohos-app", "uninstall", "brewui-desktop"][..],
+            &["ohos-app", "sync", "brewui-desktop"][..],
+            &["ohos-hap", "auth", "logout"][..],
+            &["ohos-hap", "profile", "remove", "demo-desktop"][..],
         ] {
             assert!(
                 resolve_command(&paths, &args(command)).is_err(),
@@ -2977,6 +3047,7 @@ mod tests {
             prefix,
             brew: PathBuf::from("/unused"),
             ohos_app: PathBuf::from("/unused"),
+            ohos_hap: PathBuf::from("/unused"),
             brew_services: PathBuf::from("/unused"),
         };
         let reply = desktop_apps_reply(&paths);
