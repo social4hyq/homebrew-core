@@ -4,7 +4,7 @@ class ChromiumDesktop < Formula
   url "https://github.com/nimmi114514/chromium-desktop-ohos/archive/refs/tags/v1.1.3.tar.gz"
   sha256 "96725c5992a1b68d03f6d07bae170e992e9c8ae9b328400a5763e852e5a866ca"
   license "BSD-3-Clause"
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -205,7 +205,7 @@ class ChromiumDesktop < Formula
       "launch"          => { "module" => "chromium", "ability" => "EntryAbility" },
       "signing_profile" => "chromium-desktop",
       "variants"        => {
-        "default"     => "basic",
+        "default"     => "acl",
         "definitions" => {
           "basic" => {},
           "acl"   => { "module_overlay" => "module-acl.json",
@@ -219,12 +219,13 @@ class ChromiumDesktop < Formula
   def caveats
     <<~EOS
       Install the HAP (requires social4hyq/core/ohos-app):
-        ohos-app install chromium-desktop            # basic variant, no ACL needed
-        ohos-app install chromium-desktop --variant acl --start
+        ohos-app install chromium-desktop --start    # default acl variant (full JIT/Wasm/Playwright)
+        ohos-app install chromium-desktop --variant basic  # basic variant, no ACL needed
 
-      The basic variant omits the 5 ACL permissions (so WebAssembly/JIT and
-      restricted clipboard/FIDO2 features are limited); use --variant acl with
-      a profile covering them for full Playwright use. CDP listens on 127.0.0.1:9222.
+      The default acl variant includes the 5 ACL permissions (WebAssembly/JIT,
+      restricted clipboard/FIDO2, etc.) and refreshes the signing profile
+      automatically; use --variant basic if you cannot grant ACL permissions.
+      CDP listens on 127.0.0.1:9222.
 
       To use a DeveloperID profile for com.social4hyq.chromium without Huawei login:
         ohos-hap profile add chromium-desktop --keystore <p12> --cert <cer> --p7b <p7b> \\
@@ -263,7 +264,7 @@ class ChromiumDesktop < Formula
     assert_equal "com.social4hyq.chromium", descriptor.dig("artifact", "bundle_id")
     assert_equal "chromium", descriptor.dig("launch", "module")
     assert_equal "EntryAbility", descriptor.dig("launch", "ability")
-    assert_equal "basic", descriptor.dig("variants", "default")
+    assert_equal "acl", descriptor.dig("variants", "default")
     assert_equal "chromium-desktop", descriptor["signing_profile"]
     assert_equal Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
