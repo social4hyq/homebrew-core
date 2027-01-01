@@ -2086,19 +2086,21 @@ impl BrewUi {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(12.0))
-            .p(px(16.0))
+            .gap(px(10.0))
+            .px(px(16.0))
+            .py(px(12.0))
             .border_b_1()
             .border_color(p.border_soft)
-            .child(page_header(
-                l10n::text("服务", "Services"),
-                format!(
-                    "{} {}",
-                    running_count,
-                    l10n::text("个服务正在运行", "services running")
-                ),
-                p,
-            ))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(p.muted)
+                    .child(format!(
+                        "{} {}",
+                        running_count,
+                        l10n::text("个服务正在运行", "services running")
+                    )),
+            )
             .child(command_block(
                 this.clone(),
                 "services-command",
