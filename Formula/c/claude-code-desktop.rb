@@ -1,19 +1,18 @@
 class ClaudeCodeDesktop < Formula
   desc "Hybrora CC compatibility shell for user-imported Claude Desktop"
   homepage "https://code.claude.com/docs/en/desktop-linux"
-  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_20.10192.1_arm64.deb"
-  version "20.10192.1"
-  sha256 "742553fe4c8b27408a54ab02e5e0366e8a3e135188966396da9e48cf98f4273e"
+  url "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_20.12914.0_arm64.deb"
+  version "20.12914.0"
+  sha256 "af7de212e15b2a93118597d3c046428ec3433d68395f4643a5fcb0294fe0db14"
   license :cannot_represent # Anthropic Legal Agreements (Commercial ToS)
-  revision 7
   livecheck do
     url "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-arm64/Packages"
     regex(%r{^Filename: pool/main/c/claude-desktop/claude-desktop_(\d+(?:\.\d+)+)_arm64\.deb$}i)
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.10192.1-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "d589780ca6216e03814b68fc35b6870c4fe28d60ad7012b23d8f6cc0ce16113e"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/claude-code-desktop-v20.12914.0-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "df7d434f98127f75c180e9a9cc232bb95f3e23dde4f432847dee92222c8a239b"
   end
 
   depends_on "gnu-tar" => :build
