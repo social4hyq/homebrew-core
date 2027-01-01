@@ -4,7 +4,10 @@ const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electro
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
+const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
+const { applySystemProxy } = require('./system-proxy.cjs');
+const { hostSpawnEnv } = require('./spawn-env.cjs');
 const attach = require('./attach.cjs');
 const ready = require('./ready.cjs');
 const tray = require('./tray.cjs');
@@ -157,7 +160,10 @@ function hostEnv() {
   // another app's sandbox, so keep them in this shell's own temp directory.
   env.TMPDIR = app.getPath('temp');
   env.XDG_RUNTIME_DIR = app.getPath('temp');
-  return env;
+  const ordinaryEnv = hostSpawnEnv(env, { bundleLibraryDirs: [libs] });
+  ordinaryEnv.TMPDIR = env.TMPDIR;
+  ordinaryEnv.XDG_RUNTIME_DIR = env.XDG_RUNTIME_DIR;
+  return ordinaryEnv;
 }
 
 function childEnv() {
@@ -166,6 +172,7 @@ function childEnv() {
     PATH: [libs, shimDir, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
     HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
+    ORCA_BUNDLE_LIB_DIR: libs,
     XDG_RUNTIME_DIR: dirs.TMPDIR,
     // Keep V8 JIT and WebAssembly enabled for the runtime and its child Node
     // processes; only the native-addon preload is inherited. XPM blocks JIT
@@ -176,37 +183,45 @@ function childEnv() {
     NODE_OPTIONS: `--require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
-  if (systemProxyUrl && !env.HTTP_PROXY && !env.http_proxy && !env.HTTPS_PROXY && !env.https_proxy) {
-    for (const key of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy']) env[key] = systemProxyUrl;
-    if (!env.NO_PROXY && !env.no_proxy) env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1';
-  }
-  return env;
+  return applySystemProxy(env, systemProxyUrl);
 }
 
 // XPM refuses executable JIT pages for binaries launched from the HAP bundle
 // libs directory under this profile, but allows the same binary (with its
 // self-signature) from the app data directory. Stage node.bin there and run it
 // from there so orcad and agent CLIs keep full JIT support.
+function runtimeDigest(file) {
+  const hash = createHash('sha256');
+  const fd = fs.openSync(file, 'r');
+  try {
+    const bytes = Buffer.allocUnsafe(256 * 1024);
+    let count;
+    while ((count = fs.readSync(fd, bytes)) !== 0) hash.update(bytes.subarray(0, count));
+    return hash.digest('hex');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+let packagedRuntimeDigest;
 function stagedRuntimePath(dataRoot) {
   const dir = path.join(dataRoot, 'runtime');
   const dst = path.join(dir, 'node.bin');
-  const srcStat = fs.statSync(runtimePath);
-  let needsCopy = true;
+  packagedRuntimeDigest ||= runtimeDigest(runtimePath);
   try {
-    const dstStat = fs.statSync(dst);
-    needsCopy = dstStat.size !== srcStat.size || Math.abs(dstStat.mtimeMs - srcStat.mtimeMs) > 1;
-  } catch {}
-  if (needsCopy) {
-    fs.mkdirSync(dir, { recursive: true });
-    const tmp = `${dst}.${process.pid}.tmp`;
-    try {
-      fs.copyFileSync(runtimePath, tmp);
-      fs.chmodSync(tmp, 0o755);
-      fs.utimesSync(tmp, srcStat.atime, srcStat.mtime);
-      fs.renameSync(tmp, dst);
-    } finally {
-      try { fs.unlinkSync(tmp); } catch {}
-    }
+    if (fs.lstatSync(dst).isFile() && runtimeDigest(dst) === packagedRuntimeDigest) return dst;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = path.join(dir, `node-${randomUUID()}.tmp`);
+  try {
+    fs.copyFileSync(runtimePath, tmp, fs.constants.COPYFILE_EXCL);
+    if (runtimeDigest(tmp) !== packagedRuntimeDigest) throw new Error('Orca runtime copy failed verification');
+    fs.chmodSync(tmp, 0o700);
+    fs.renameSync(tmp, dst);
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
   return dst;
 }

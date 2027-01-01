@@ -9,10 +9,12 @@ import fs from '@ohos.file.fs';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 import { WebAbility } from 'web_engine';
+import { SystemProxy } from './SystemProxy';
 
 const HOST_HOME = '/storage/Users/currentUser';
 
 export default class EntryAbility extends WebAbility {
+  private readonly systemProxy: SystemProxy = new SystemProxy();
   private contentStarted: boolean = false;
   private grantedAtLaunch: boolean = false;
   private restartRequested: boolean = false;
@@ -183,6 +185,7 @@ export default class EntryAbility extends WebAbility {
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
     this.grantedAtLaunch = this.hasWeakSandboxAccess();
+    this.systemProxy.refresh(this.context.filesDir);
     this.context.eventHub.on('orcaPermissionGranted', this.onPermissionGrantedEvent);
     this.context.eventHub.on('orcaRestartApp', this.onRestartAppEvent);
     if (!this.grantedAtLaunch) {
@@ -192,6 +195,7 @@ export default class EntryAbility extends WebAbility {
   }
 
   async onDestroy(): Promise<void> {
+    this.systemProxy.cancel();
     this.unregisterPermissionWatcher();
     this.unregisterWindowStageWatcher();
     this.context.eventHub.off('orcaPermissionGranted', this.onPermissionGrantedEvent);
@@ -233,6 +237,7 @@ export default class EntryAbility extends WebAbility {
 
   onForeground() {
     super.onForeground();
+    this.systemProxy.refresh(this.context.filesDir);
     this.startContentIfPossible(true);
   }
 

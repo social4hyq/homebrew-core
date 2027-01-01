@@ -149,11 +149,19 @@ while IFS=$'\t' read -r formula path name; do
       echo "::error::shared library not found in container: $formula -> $src"
       exit 1
     fi
+    src=$(docker exec "$CONTAINER" realpath "$src")
     docker cp "$CONTAINER:$src" "$WORK/lib/$name"
     host_path="$GITHUB_WORKSPACE/$WORK/lib/$name"
   else
     host_path="$GITHUB_WORKSPACE/Resources/$FORMULA/$path"
     [ -f "$host_path" ] || { echo "::error::shared library not found: $host_path"; exit 1; }
+  fi
+  if [[ "$name" == *.so.* ]]; then
+    soname=$(LC_ALL=C readelf -W -d "$host_path" | sed -n 's/.*(SONAME).*\[\([^]]*\)\].*/\1/p')
+    if [ "$soname" != "$name" ]; then
+      echo "::error::Shared library $path has SONAME '$soname', expected '$name'"
+      exit 1
+    fi
   fi
   printf '%s\t%s\t%s\n' "$formula" "$path" "$host_path" >> "$WORK/lib-map.tsv"
 done < "$WORK/libs.tsv"

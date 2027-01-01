@@ -10,37 +10,5 @@
     "ohos.permission.CUSTOM_SANDBOX",
     "ohos.permission.ACCESS_USER_FULL_DISK",
     "ohos.permission.READ_PASTEBOARD"
-  ],
-  "cli": [
-    {"formula": "node", "path": "bin/node", "name": "node.bin"},
-    {"formula": "ripgrep", "path": "bin/rg", "name": "rg.bin"}
-  ],
-  "libs": [
-    {
-      "formula": "orca",
-      "path": "libexec/orcad/node_modules/node-pty/build/orca-napi-openharmony-arm64/pty.node",
-      "name": "pty.node"
-    },
-    {
-      "formula": "orca",
-      "path": "libexec/orcad/node_modules/@parcel/watcher/build/Release/watcher.node",
-      "name": "watcher.node"
-    },
-    {
-      "formula": "pcre2",
-      "path": "lib/libpcre2-8.so.0.17.0",
-      "name": "libpcre2-8.so.0"
-    }
-  ],
-  "trees": [
-    {
-      "formula": "orca",
-      "path": "libexec/orcad",
-      "target": "orca",
-      "root": "app"
-    }
-  ],
-  "app_files": [
-    {"source": "embedded/native-preload.cjs", "target": "native-preload.cjs"}
   ]
 }

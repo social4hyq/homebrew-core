@@ -34,6 +34,8 @@ async function setup(t) {
   const home = path.join(dir, 'home');
   fs.mkdirSync(home, { recursive: true });
   fs.copyFileSync(path.join(__dirname, '../../_shared/web-shell/tray.cjs'), path.join(app, 'tray.cjs'));
+  fs.copyFileSync(path.join(__dirname, '../../_shared/spawn-env/v1/spawn-env.cjs'), path.join(app, 'spawn-env.cjs'));
+  fs.copyFileSync(path.join(__dirname, '../../_shared/electron-ohos-kit/v1/system-proxy.cjs'), path.join(app, 'system-proxy.cjs'));
   const bin = path.join(dir, 'orca');
   fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${fakeOrca}" "$@"\n`, { mode: 0o755 });
   const port = await freePort();
