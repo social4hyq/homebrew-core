@@ -435,5 +435,23 @@ test("diagnose: missing selected device reports DEVICE_NOT_FOUND", () => {
   assert.equal(d.fix.kind, "command");
 });
 
+test("query: reports distribution_type and provision_type from bm dump", () => {
+  const dump = "com.example.app:\n" + JSON.stringify({
+    applicationInfo: {
+      bundleName: "com.example.app",
+      appDistributionType: "developer_id",
+      appProvisionType: "release",
+    },
+    versionName: "1.1.3",
+    versionCode: 10001004,
+  }, null, 2);
+  const res = run(["query", "--bundle-id", "com.example.app"], hdc, { FAKE_BM_DUMP: dump });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const q = events(res)[0];
+  assert.equal(q.installed, true);
+  assert.equal(q.distribution_type, "developer_id");
+  assert.equal(q.provision_type, "release");
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
