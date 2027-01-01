@@ -1,0 +1,22 @@
+--- a/native/crates/app/src/extension_host_start.rs
++++ b/native/crates/app/src/extension_host_start.rs
+@@ -109,6 +109,9 @@
+                 if let Err(error) = run_extension_host(window_state, main_thread, replies, inbox, &status, &shutdown)
+                     && !shutdown.is_closed()
+                 {
++                    if let Some(dir) = std::env::var_os("RSCODE_USER_DATA") {
++                        let _ = std::fs::write(Path::new(&dir).join("exthost-error.log"), format!("{error:#}\n"));
++                    }
+                     if runs_tests {
+                         eprintln!("{FAILED_PREFIX}{error:#}");
+                         let _ = status.unbounded_send(format!("{TESTS_EXIT_PREFIX}1"));
+@@ -225,7 +228,8 @@
+             };
+             let nls = crate::nls::extension_host_env(exthost::language_packs::nls());
+             let extra_env = std::iter::once(nls).chain(host_debug.env).chain(files::unc::utility_process_env()).collect();
+-            ExtensionHost::start(HostOptions { runtime, entry: &entry, extra_env, extra_args, inbox }, &init)?
++            ExtensionHost::start(HostOptions { runtime, entry: &entry, extra_env, extra_args, inbox }, &init)
++                .map_err(|error| anyhow::anyhow!("start extension host ({runtime:?}, entry {}): {error:#}", entry.display()))?
+         }
+         #[cfg(test)]
+         HostProcess::Silent(opened) => {
