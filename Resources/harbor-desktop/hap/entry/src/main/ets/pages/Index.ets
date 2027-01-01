@@ -159,7 +159,8 @@ struct Index {
     const list = this.daemon.listUnits();
     this.units = list;
     if (this.selectedName.length === 0 && list.length > 0) {
-      this.selectUnit(list[0]);
+      const visible = this.filteredUnits();
+      this.selectUnit(visible.length > 0 ? visible[0] : list[0]);
     } else if (this.selectedName.length > 0 && !this.logPaused) {
       const cur = this.findUnit(this.selectedName);
       if (cur !== undefined) {
@@ -192,11 +193,17 @@ struct Index {
 
   private filteredUnits(): ServiceUnit[] {
     const kw = this.query.trim().toLowerCase();
-    return this.units.filter((u: ServiceUnit) => {
+    const matched = this.units.filter((u: ServiceUnit) => {
       if (this.filter === 'active' && u.active_state !== 'active') return false;
       if (this.filter === 'failed' && !this.daemon.isAbnormalUnit(u)) return false;
       if (kw.length === 0) return true;
       return u.name.toLowerCase().includes(kw) || u.description.toLowerCase().includes(kw);
+    });
+    return matched.sort((a: ServiceUnit, b: ServiceUnit) => {
+      const rank = (u: ServiceUnit): number => this.daemon.isAbnormalUnit(u) ? 0
+        : (u.active_state === 'active' ? 1 : (u.enabled === 'enabled' ? 2 : 3));
+      const diff = rank(a) - rank(b);
+      return diff !== 0 ? diff : (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0));
     });
   }
 
@@ -251,7 +258,8 @@ struct Index {
       parts.push(s >= 3600 ? Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm' : (s >= 60 ? Math.floor(s / 60) + 'm' : s + 's'));
     }
     if (u.restarts > 0) parts.push(this.t('重启 ', 'Restarts ') + u.restarts);
-    return parts.length > 0 ? parts.join(' · ') : this.statusLabel(u);
+    if (parts.length > 0) return parts.join(' · ');
+    return u.description.length > 0 ? u.description : u.name;
   }
 
   private runCmd(cmd: string, name: string): void {
@@ -387,8 +395,7 @@ struct Index {
   leftPane() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
-        Image($r('app.media.startIcon')).width(22).height(22).borderRadius(6)
-        Text(this.t('服务坞', 'Harbor')).fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink')).layoutWeight(1)
+        Text(this.t('服务列表', 'Services')).fontSize(13.5).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink')).layoutWeight(1)
         Button('+', { type: ButtonType.Normal }).width(28).height(28).padding(0).fontSize(15).fontColor('#FFFFFF')
           .backgroundColor($r('app.color.accent')).borderRadius(6).onClick(() => this.openNewModal())
         Button('Env', { type: ButtonType.Normal }).height(28).padding({ left: 8, right: 8 }).fontSize(11).fontColor($r('app.color.ink'))
@@ -400,8 +407,8 @@ struct Index {
 
       Row({ space: 6 }) {
         TextInput({ placeholder: this.t('搜索服务名称或描述…', 'Search services…'), text: this.query })
-          .height(30).fontSize(12).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
-          .backgroundColor(Color.Transparent).padding({ left: 8, right: 4 }).layoutWeight(1)
+          .height(32).fontSize(12).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+          .backgroundColor(Color.Transparent).padding({ left: 10, right: 6, top: 0, bottom: 0 }).layoutWeight(1)
           .onChange((v: string) => { this.query = v; })
         if (this.query.length > 0) {
           Text('×').fontSize(14).fontColor($r('app.color.muted')).padding({ left: 4, right: 8 })
@@ -551,7 +558,8 @@ struct Index {
         if (this.tab === 'logs') {
           Row({ space: 6 }) {
             TextInput({ placeholder: this.t('搜索日志关键字…', 'Filter logs…'), text: this.logQuery })
-              .height(30).fontSize(11.5).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+              .height(32).fontSize(12).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+              .padding({ left: 10, right: 10, top: 0, bottom: 0 })
               .backgroundColor($r('app.color.bg_surface')).border({ width: 1, color: $r('app.color.border') }).borderRadius(6).layoutWeight(1)
               .onChange((v: string) => { this.logQuery = v; })
             Row({ space: 2 }) {
