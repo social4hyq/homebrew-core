@@ -519,6 +519,9 @@ fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str,
             p.warning_soft,
         );
     }
+    if app.state == "sideload_installed" {
+        return (l10n::text("已侧载", "Sideloaded"), p.info, p.info_soft);
+    }
     if app.state == "device_newer" {
         return (
             l10n::text("设备版本较新", "Newer on device"),
@@ -705,6 +708,11 @@ fn desktop_reason_text(app: &DesktopApp) -> String {
         "device_newer" => l10n::text(
             "设备版本较新，请先升级本机 formula",
             "The device has a newer version. Upgrade the local formula first",
+        )
+        .to_string(),
+        "sideload_installed" => l10n::text(
+            "设备已安装侧载版，请通过 .app 更新或先卸载后再切换调试通道",
+            "Sideload release installed; update via .app or uninstall before switching to debug channel",
         )
         .to_string(),
         "artifact_changed" => l10n::text(
@@ -1416,6 +1424,48 @@ impl BrewUi {
             p,
             |ui, window, cx| ui.reload_desktop_apps(window, cx),
         );
+        let sync_all = action_button(
+            this.clone(),
+            "desktop-sync-all",
+            l10n::text("同步全部", "Sync all"),
+            if updates > 0 {
+                BtnKind::Primary
+            } else {
+                BtnKind::Secondary
+            },
+            !self.desktop_loading && !state_loading && !task_running,
+            p,
+            |ui, window, cx| {
+                ui.run_write(
+                    window,
+                    cx,
+                    l10n::text("同步已安装桌面应用", "Sync installed desktop apps").to_string(),
+                    vec!["ohos-app".to_string(), "sync".to_string()],
+                    AfterJob::DesktopCatalogue,
+                )
+            },
+        );
+        let huawei_login = action_button(
+            this.clone(),
+            "desktop-huawei-login",
+            l10n::text("华为账号登录", "Huawei login"),
+            BtnKind::Secondary,
+            !task_running,
+            p,
+            |ui, window, cx| {
+                ui.run_write(
+                    window,
+                    cx,
+                    l10n::text("登录华为开发者账号", "Sign in to Huawei Developer").to_string(),
+                    vec![
+                        "ohos-hap".to_string(),
+                        "auth".to_string(),
+                        "login".to_string(),
+                    ],
+                    AfterJob::None,
+                )
+            },
+        );
         let update_index = action_button(
             this.clone(),
             "desktop-update-index",
@@ -1499,6 +1549,8 @@ impl BrewUi {
                         },
                     ))
                     .child(div().flex_1())
+                    .child(sync_all)
+                    .child(huawei_login)
                     .child(update_index)
                     .child(refresh),
             )
@@ -4060,6 +4112,27 @@ impl BrewUi {
                     move |ui, window, cx| ui.diagnose_desktop(doctor_id.clone(), window, cx),
                 ));
             }
+            debug_actions = debug_actions.child(action_button(
+                this.clone(),
+                "desktop-inspector-login",
+                l10n::text("华为账号登录", "Huawei login"),
+                BtnKind::Secondary,
+                !task_running,
+                p,
+                |ui, window, cx| {
+                    ui.run_write(
+                        window,
+                        cx,
+                        l10n::text("登录华为开发者账号", "Sign in to Huawei Developer").to_string(),
+                        vec![
+                            "ohos-hap".to_string(),
+                            "auth".to_string(),
+                            "login".to_string(),
+                        ],
+                        AfterJob::None,
+                    )
+                },
+            ));
             let mut debug_info = div()
                 .w_full()
                 .flex()
