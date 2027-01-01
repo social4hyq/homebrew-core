@@ -573,5 +573,42 @@ test("doctor: reports remaining days for valid p7b without flagging expired", ()
   assert.ok(d.profile.p7b_expires_in_days >= 9 && d.profile.p7b_expires_in_days <= 10);
 });
 
+test("profile: import loads external-material from a directory with auto-discovery", () => {
+  const bundleDir = path.join(tmp, "corp-bundle");
+  fs.mkdirSync(bundleDir, { recursive: true });
+  fs.writeFileSync(path.join(bundleDir, "corp.p12"), "p12");
+  fs.writeFileSync(path.join(bundleDir, "corp.cer"), "cer");
+  fs.writeFileSync(path.join(bundleDir, "corp.p7b"), JSON.stringify({ "bundle-name": "com.corp.demo" }));
+  fs.writeFileSync(path.join(bundleDir, "store.pwd"), "secret\n");
+  const cfg = path.join(tmp, "import-dir-cfg");
+  const res = run(["profile", "import", "corp-demo", "--from", bundleDir, "--alias", "release-key"], doctorEnv(cfg));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.imported, "corp-demo");
+  assert.equal(d.profile.kind, "external-material");
+  assert.equal(d.profile.bundle_id, "com.corp.demo");
+  assert.equal(d.profile.store_password_ref, `file:${path.join(bundleDir, "store.pwd")}`);
+});
+
+test("profile: import loads relative paths from manifest JSON and enforces --force on overwrite", () => {
+  const bundleDir = path.join(tmp, "corp-json");
+  fs.mkdirSync(bundleDir, { recursive: true });
+  fs.writeFileSync(path.join(bundleDir, "a.p12"), "p12");
+  fs.writeFileSync(path.join(bundleDir, "a.cer"), "cer");
+  fs.writeFileSync(path.join(bundleDir, "a.p7b"), "p7b");
+  const manifest = path.join(bundleDir, "profile.json");
+  fs.writeFileSync(manifest, JSON.stringify({
+    keystore_path: "a.p12", certificate_path: "a.cer", p7b_path: "a.p7b",
+    key_alias: "k1", store_password_ref: "env:CORP_PWD", bundle_id: "com.corp.app",
+  }));
+  const cfg = path.join(tmp, "import-json-cfg");
+  const first = run(["profile", "import", "corp-app", "--from", manifest], doctorEnv(cfg));
+  assert.equal(first.status, 0, first.stderr);
+  const dup = run(["profile", "import", "corp-app", "--from", manifest], doctorEnv(cfg));
+  assert.notEqual(dup.status, 0);
+  const forced = run(["profile", "import", "corp-app", "--from", manifest, "--force"], doctorEnv(cfg));
+  assert.equal(forced.status, 0, forced.stderr);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

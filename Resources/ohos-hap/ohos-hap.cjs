@@ -30,7 +30,8 @@ function usage() {
   ohos-hap inspect --hap FILE [--json]
   ohos-hap verify --hap FILE
   ohos-hap doctor [--profile NAME] [--check-auth]
-  ohos-hap profile list|show|add|remove|refresh
+  ohos-hap profile list|show|add|import|remove|refresh
+  ohos-hap profile import <name> --from <dir-or-json> [--alias ALIAS] [--store-password-ref REF] [--force]
   ohos-hap profile acl-covers <name> (--hap FILE | --permissions LIST)
   ohos-hap auth login|logout|status
 \n`);
@@ -42,6 +43,7 @@ function parseArgs(args) {
     const k = args[i];
     if (k === "--help" || k === "-h") { o.help = true; continue; }
     if (k === "--check-auth") { o.check_auth = true; continue; }
+    if (k === "--force") { o.force = true; continue; }
     if (k.startsWith("--")) {
       const v = args[++i];
       if (!v) fail("ERR_INVALID_REQUEST", `missing value for ${k}`);
@@ -664,6 +666,88 @@ function cmdProfile(o) {
     doc.profiles[name] = profile;
     writeProfiles(doc);
     out({ protocol_version: 1, added: name, profile });
+    return;
+  }
+  if (sub === "import") {
+    const name = o._[2];
+    if (!name) fail("ERR_INVALID_REQUEST", "profile import needs <name>");
+    if (!o.from) fail("ERR_INVALID_REQUEST", "profile import needs --from <dir-or-json>");
+    const doc = readProfiles();
+    if (doc.profiles?.[name] && !o.force) {
+      fail("ERR_INVALID_REQUEST", `profile already exists: ${name} (pass --force to overwrite)`);
+    }
+    const sourcePath = path.resolve(o.from);
+    if (!fs.existsSync(sourcePath)) fail("ERR_INVALID_REQUEST", `import source not found: ${sourcePath}`);
+    const stat = fs.statSync(sourcePath);
+    let baseDir = stat.isDirectory() ? sourcePath : path.dirname(sourcePath);
+    let manifest = null;
+    if (stat.isFile()) {
+      try { manifest = JSON.parse(fs.readFileSync(sourcePath, "utf8")); }
+      catch (e) { fail("ERR_INVALID_REQUEST", `cannot parse profile manifest: ${e.message}`); }
+    } else if (fs.existsSync(path.join(sourcePath, "profile.json"))) {
+      try { manifest = JSON.parse(fs.readFileSync(path.join(sourcePath, "profile.json"), "utf8")); }
+      catch (e) { fail("ERR_INVALID_REQUEST", `cannot parse profile.json: ${e.message}`); }
+    }
+    const resolveRel = (val) => (val ? path.resolve(baseDir, val) : null);
+    const resolveSecretRef = (ref) => {
+      if (!ref || typeof ref !== "string") return null;
+      if (!/^(env:|file:)/.test(ref)) {
+        fail("ERR_INVALID_REQUEST", "password ref must be an env: or file: reference");
+      }
+      if (ref.startsWith("file:")) {
+        return `file:${path.resolve(baseDir, ref.slice(5))}`;
+      }
+      return ref;
+    };
+    const pickUnique = (ext) => {
+      if (!stat.isDirectory()) return null;
+      const hits = fs.readdirSync(sourcePath).filter((f) => f.toLowerCase().endsWith(ext));
+      if (hits.length === 1) return path.join(sourcePath, hits[0]);
+      if (hits.length > 1) fail("ERR_INVALID_REQUEST", `multiple *${ext} files found in ${sourcePath}; specify a profile.json`);
+      return null;
+    };
+    const keystorePath = resolveRel(o.keystore || manifest?.keystore_path) || pickUnique(".p12");
+    const certPath = resolveRel(o.cert || manifest?.certificate_path) || pickUnique(".cer");
+    const p7bPath = resolveRel(o.p7b || manifest?.p7b_path) || pickUnique(".p7b");
+    const keyAlias = o.alias || manifest?.key_alias || null;
+    let storePasswordRef = resolveSecretRef(o.store_password_ref || manifest?.store_password_ref);
+    if (!storePasswordRef && stat.isDirectory() && fs.existsSync(path.join(sourcePath, "store.pwd"))) {
+      storePasswordRef = `file:${path.join(sourcePath, "store.pwd")}`;
+    }
+    let keyPasswordRef = resolveSecretRef(o.key_password_ref || manifest?.key_password_ref);
+    if (!keyPasswordRef && stat.isDirectory() && fs.existsSync(path.join(sourcePath, "key.pwd"))) {
+      keyPasswordRef = `file:${path.join(sourcePath, "key.pwd")}`;
+    }
+    if (!keystorePath) fail("ERR_INVALID_REQUEST", "profile import could not locate keystore (.p12)");
+    if (!certPath) fail("ERR_INVALID_REQUEST", "profile import could not locate certificate (.cer)");
+    if (!p7bPath) fail("ERR_INVALID_REQUEST", "profile import could not locate provisioning profile (.p7b)");
+    if (!keyAlias) fail("ERR_INVALID_REQUEST", "profile import needs key_alias (in manifest or --alias)");
+    if (!storePasswordRef) fail("ERR_INVALID_REQUEST", "profile import needs store_password_ref (in manifest, store.pwd, or --store-password-ref)");
+    const required = { keystore_path: keystorePath, certificate_path: certPath, p7b_path: p7bPath };
+    checkFiles(required, ["keystore_path", "certificate_path", "p7b_path"]);
+    let bundleId = o.bundle_id || manifest?.bundle_id || null;
+    if (!bundleId) {
+      try {
+        const rawP7b = fs.readFileSync(p7bPath, "utf8");
+        bundleId = /"bundle-name"\s*:\s*"([^"]+)"/.exec(rawP7b)?.[1] || null;
+      } catch {}
+    }
+    const profile = {
+      kind: "external-material",
+      keystore_path: keystorePath,
+      certificate_path: certPath,
+      p7b_path: p7bPath,
+      key_alias: keyAlias,
+      store_password_ref: storePasswordRef,
+    };
+    if (keyPasswordRef) profile.key_password_ref = keyPasswordRef;
+    if (o.signer || manifest?.signer_path) profile.signer_path = resolveRel(o.signer || manifest?.signer_path);
+    if (o.sign_alg || manifest?.sign_alg) profile.sign_alg = o.sign_alg || manifest?.sign_alg;
+    if (bundleId) profile.bundle_id = bundleId;
+    doc.profiles = doc.profiles || {};
+    doc.profiles[name] = profile;
+    writeProfiles(doc);
+    out({ protocol_version: 1, imported: name, profile });
     return;
   }
   if (sub === "remove") {
