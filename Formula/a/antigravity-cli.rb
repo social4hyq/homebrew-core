@@ -5,7 +5,7 @@ class AntigravityCli < Formula
   version "1.6.7"
   sha256 "64e6b4a11b351e6b9a7bdd17763671cc0ed1bb49a439c2d0395d6057981b1200"
   license :cannot_represent # Google Terms of Service; the CLI is a closed-source native binary
-  revision 2
+  revision 3
 
   livecheck do
     url "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
@@ -41,7 +41,7 @@ class AntigravityCli < Formula
       set -eu
       export AGY_CLI_DISABLE_AUTO_UPDATE="${AGY_CLI_DISABLE_AUTO_UPDATE:-true}"
       export TMPDIR="${TMPDIR:-/data/storage/el2/base/cache}"
-      vroot="$HOMEBREW_PREFIX/var/#{name}"; exe=""
+      vroot="#{HOMEBREW_PREFIX}/var/#{name}"; exe=""
       if [ -L "$vroot/current" ]; then
         rel=$(readlink "$vroot/current" 2>/dev/null || true)
         case "$rel" in */agy) if [ -x "$vroot/$rel" ]; then exe="$vroot/$rel"; fi ;; esac
