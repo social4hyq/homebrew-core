@@ -3348,7 +3348,7 @@ impl BrewUi {
 
         if managed {
             col = col.child(section_divider(p));
-            let command = format!("ohos-app install {} --ensure-acl", pkg.name);
+            let command = format!("ohos-app install {}", pkg.name);
             col = col.child(
                 div()
                     .w_full()
@@ -3976,14 +3976,7 @@ impl BrewUi {
         }
 
         if has_debug {
-            let command = if app.formula_installed {
-                format!("ohos-app install {} --ensure-acl", app.id)
-            } else {
-                format!(
-                    "brew install --formula {} && ohos-app install {} --ensure-acl",
-                    app.id, app.id
-                )
-            };
+            let command = format!("ohos-app install {}", app.id);
             let device_version = match app.installed {
                 Some(true) => version_text(&app.device_version, app.device_code),
                 Some(false) => l10n::text("设备未安装", "Not installed on device").to_string(),
