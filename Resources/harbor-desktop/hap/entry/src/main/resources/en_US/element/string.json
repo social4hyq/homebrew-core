@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Harbor resident service manager"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Run systemd-userd in the background and reside in the system tray"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Harbor"
+    },
+    {
+      "name": "reason_full_disk",
+      "value": "Harbor needs access to user directories to manage services and timers"
+    }
+  ]
+}

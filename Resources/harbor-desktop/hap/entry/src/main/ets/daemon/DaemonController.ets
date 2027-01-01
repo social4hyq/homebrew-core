@@ -428,10 +428,13 @@ export class DaemonController {
     return pathExists(this.overrideFilePath(unit));
   }
 
-  defaultOverrideTemplate(unit: ServiceUnit): string {
+  defaultOverrideTemplate(unit: ServiceUnit, isZh: boolean = true): string {
     const cmd = unit.exec_start.length > 0 ? unit.exec_start.join(' ') : '/path/to/binary';
+    const hint = isZh
+      ? '# 提示：覆写 ExecStart 前须先写一行空的 ExecStart= 清空原命令'
+      : '# Tip: write an empty ExecStart= line first to clear the original command';
     return '# Drop-in override for ' + unit.name + '\n' +
-      '# 提示：覆写 ExecStart 前须先写一行空的 ExecStart= 清空原命令\n' +
+      hint + '\n' +
       '[Service]\n' +
       '# ExecStart=\n' +
       '# ExecStart=' + cmd + '\n' +
@@ -439,15 +442,15 @@ export class DaemonController {
       '# Environment="KEY=VALUE"\n';
   }
 
-  readOverrideFile(unit: ServiceUnit): string {
+  readOverrideFile(unit: ServiceUnit, isZh: boolean = true): string {
     const path = (unit.override_path !== undefined && unit.override_path !== null && unit.override_path.length > 0)
       ? unit.override_path
       : this.overrideFilePath(unit);
     if (!pathExists(path)) {
-      return this.defaultOverrideTemplate(unit);
+      return this.defaultOverrideTemplate(unit, isZh);
     }
     const raw = readText(path);
-    return raw.length > 0 ? raw : this.defaultOverrideTemplate(unit);
+    return raw.length > 0 ? raw : this.defaultOverrideTemplate(unit, isZh);
   }
 
   saveOverrideFile(unit: ServiceUnit, content: string): CommandResult {
@@ -489,7 +492,7 @@ export class DaemonController {
     return false;
   }
 
-  diagnoseFailure(unit: ServiceUnit, logTail: string): FailureDiagnosis | undefined {
+  diagnoseFailure(unit: ServiceUnit, logTail: string, isZh: boolean = true): FailureDiagnosis | undefined {
     if (!this.isAbnormalUnit(unit)) {
       return undefined;
     }
@@ -497,58 +500,89 @@ export class DaemonController {
     if (sample.indexOf('listen unix') >= 0 && sample.indexOf('operation not permitted') >= 0) {
       return {
         category: 'hmdfs-socket',
-        title: 'HMDFS 文件系统禁止创建 Unix Socket',
-        explanation: '鸿蒙用户存储目录（/storage/Users/currentUser）不支持 bind Unix Domain Socket。',
-        suggestion: '点击「编辑 Override」将 socket 路径改到原生目录或切换为 userspace / TCP 模式。'
+        title: isZh ? 'HMDFS 文件系统禁止创建 Unix Socket' : 'HMDFS forbids Unix Domain Sockets',
+        explanation: isZh
+          ? '鸿蒙用户存储目录（/storage/Users/currentUser）不支持 bind Unix Domain Socket。'
+          : 'The HarmonyOS shared storage (/storage/Users/currentUser) does not allow binding Unix sockets.',
+        suggestion: isZh
+          ? '点击「编辑 Override」将 socket 路径改到原生目录或切换为 userspace / TCP 模式。'
+          : 'Use Edit Override to move the socket path to native storage or switch to userspace / TCP mode.'
       };
     }
     if (sample.indexOf('iptables') >= 0 || sample.indexOf('/dev/net/tun') >= 0 ||
       sample.indexOf('cap_net_admin') >= 0) {
       return {
         category: 'sandbox-priv',
-        title: '需要 root 或内核网络权限（HAP 沙箱受限）',
-        explanation: 'Harbor 托管的服务运行在普通应用沙箱内，无法访问内核 TUN 设备或 iptables。',
-        suggestion: '请通过「编辑 Override」切换为用户态模式（如 tailscaled --tun=userspace-networking）。'
+        title: isZh ? '需要 root 或内核网络权限（HAP 沙箱受限）' : 'Requires root or kernel TUN privileges',
+        explanation: isZh
+          ? 'Harbor 托管的服务运行在普通应用沙箱内，无法访问内核 TUN 设备或 iptables。'
+          : 'Services hosted by Harbor run in a non-root app sandbox without /dev/net/tun or iptables access.',
+        suggestion: isZh
+          ? '请通过「编辑 Override」切换为用户态模式（如 tailscaled --tun=userspace-networking）。'
+          : 'Use Edit Override to switch to userspace mode (e.g. tailscaled --tun=userspace-networking).'
       };
     }
     if (sample.indexOf('cannot create lock') >= 0 || sample.indexOf('permission denied') >= 0) {
       return {
         category: 'permission',
-        title: '文件锁或目录权限被拒绝',
-        explanation: '服务尝试写入无权限的运行目录、锁文件或特权端口（<1024）。',
-        suggestion: '请通过「编辑 Override」调整 WorkingDirectory、监听端口或配置文件中的 pid/lock 路径。'
+        title: isZh ? '文件锁或目录权限被拒绝' : 'File lock or path permission denied',
+        explanation: isZh
+          ? '服务尝试写入无权限的运行目录、锁文件或特权端口（<1024）。'
+          : 'The service tried to write to a restricted runtime/lock path or bind a privileged port (<1024).',
+        suggestion: isZh
+          ? '请通过「编辑 Override」调整 WorkingDirectory、监听端口或配置文件中的 pid/lock 路径。'
+          : 'Use Edit Override to adjust WorkingDirectory, listen port, or pid/lock paths in config.'
       };
     }
     if (sample.indexOf('address already in use') >= 0 || sample.indexOf('eaddrinuse') >= 0) {
       return {
         category: 'port-conflict',
-        title: '端口或监听地址已被占用',
-        explanation: '另一个进程正在占用该服务配置的监听端口或地址。',
-        suggestion: '请检查冲突进程，或通过「编辑 Override」修改监听端口后重启。'
+        title: isZh ? '端口或监听地址已被占用' : 'Port or address already in use',
+        explanation: isZh
+          ? '另一个进程正在占用该服务配置的监听端口或地址。'
+          : 'Another process is already listening on the configured port or address.',
+        suggestion: isZh
+          ? '请检查冲突进程，或通过「编辑 Override」修改监听端口后重启。'
+          : 'Check for conflicting processes or change the listen port via Edit Override.'
       };
     }
     if (sample.indexOf('no such file or directory') >= 0 || sample.indexOf('executable file not found') >= 0) {
       return {
         category: 'missing-path',
-        title: '可执行文件或配置路径不存在',
-        explanation: 'Unit 中引用的二进制程序或配置文件路径缺失。',
-        suggestion: '请确认对应 Homebrew 软件包已完整安装，或检查配置路径是否正确。'
+        title: isZh ? '可执行文件或配置路径不存在' : 'Executable or config path not found',
+        explanation: isZh
+          ? 'Unit 中引用的二进制程序或配置文件路径缺失。'
+          : 'A binary or configuration path referenced by this unit does not exist.',
+        suggestion: isZh
+          ? '请确认对应 Homebrew 软件包已完整安装，或检查配置路径是否正确。'
+          : 'Verify the Homebrew package is installed and check the paths in the unit configuration.'
       };
     }
     if (unit.start_limit_hit === true || unit.sub_state === 'start-limit-hit') {
       return {
         category: 'start-limit',
-        title: '连续崩溃已触发重启熔断',
-        explanation: '服务在短时间内多次异常退出，Harbor 已自动停止无限重试以保护系统资源。',
-        suggestion: '请先在「日志」页排查报错并调整配置，随后点击「重置并重启」。'
+        title: isZh ? '连续崩溃已触发重启熔断' : 'Start-limit circuit breaker tripped',
+        explanation: isZh
+          ? '服务在短时间内多次异常退出，Harbor 已自动停止无限重试以保护系统资源。'
+          : 'The service exited repeatedly within the start window; Harbor paused retries to save resources.',
+        suggestion: isZh
+          ? '请先在「日志」页排查报错并调整配置，随后点击「重置并重启」。'
+          : 'Inspect the Live Logs tab, adjust configuration if needed, then click Reset & Restart.'
       };
     }
     return {
       category: 'generic',
-      title: unit.sub_state === 'auto-restart' ? '服务正在频繁崩溃重启' : '服务异常退出',
-      explanation: '退出码：' + (unit.exit_code !== undefined && unit.exit_code !== null ? '' + unit.exit_code : '未知') +
-        ' · 已重启 ' + unit.restarts + ' 次。',
-      suggestion: '请切换到「日志」页查看详细报错，或通过「编辑 Override」调整启动参数。'
+      title: unit.sub_state === 'auto-restart'
+        ? (isZh ? '服务正在频繁崩溃重启' : 'Service is crash-looping')
+        : (isZh ? '服务异常退出' : 'Service exited unexpectedly'),
+      explanation: isZh
+        ? ('退出码：' + (unit.exit_code !== undefined && unit.exit_code !== null ? '' + unit.exit_code : '未知') +
+          ' · 已重启 ' + unit.restarts + ' 次。')
+        : ('Exit code: ' + (unit.exit_code !== undefined && unit.exit_code !== null ? '' + unit.exit_code : 'unknown') +
+          ' · Restarts: ' + unit.restarts),
+      suggestion: isZh
+        ? '请切换到「日志」页查看详细报错，或通过「编辑 Override」调整启动参数。'
+        : 'Switch to Live Logs to inspect the error, or use Edit Override to adjust startup options.'
     };
   }
 

@@ -7,6 +7,7 @@ import preferences from '@ohos.data.preferences';
 import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
 import uiAppearance from '@ohos.uiAppearance';
 import { CommandResult, DaemonController, FailureDiagnosis, HOME, ServiceUnit } from '../daemon/DaemonController';
+import { detectSystemChinese, pickText, resolveChinese } from '../i18n/Locale';
 
 const COLOR_INK = '#1A1A18';
 const COLOR_MUTED = '#5C5C58';
@@ -128,6 +129,8 @@ struct Index {
   @StorageLink('harborAutoStartupState') autoStartupState: string = 'unknown';
   @StorageLink('harborDaemonError') daemonError: string = '';
   @StorageLink('harborSystemDark') systemDark: boolean = false;
+  @StorageLink('harborSystemZh') systemZh: boolean = true;
+  @StorageLink('harborLanguageMode') languageMode: string = 'system';
   @State themeMode: string = 'system';
   @State sortBy: string = 'name';
   @State pinnedNames: string[] = [];
@@ -168,6 +171,7 @@ struct Index {
   private historyPrefs: preferences.Preferences | undefined = undefined;
   private logPrefs: preferences.Preferences | undefined = undefined;
   private themePrefs: preferences.Preferences | undefined = undefined;
+  private localePrefs: preferences.Preferences | undefined = undefined;
   private pinPrefs: preferences.Preferences | undefined = undefined;
   private actionVerifyTimers: number[] = [];
   private actionVerifySeq: number = 0;
@@ -192,6 +196,7 @@ struct Index {
     this.loadHistory();
     this.loadLogPrefs();
     this.loadThemePrefs();
+    this.loadLanguagePrefs();
     this.loadPinPrefs();
     const context = getContext(this) as common.UIAbilityContext;
     context.eventHub.on('harborRestartRequired', this.onRestartRequired);
@@ -392,12 +397,76 @@ struct Index {
 
   private themeModeLabel(): string {
     if (this.themeMode === 'dark') {
-      return '深色';
+      return this.t('深色', 'Dark');
     }
     if (this.themeMode === 'light') {
-      return '浅色';
+      return this.t('浅色', 'Light');
     }
-    return '跟随';
+    return this.t('跟随', 'System');
+  }
+
+  private isZh(): boolean {
+    return resolveChinese(this.languageMode, this.systemZh);
+  }
+
+  private t(zh: string, en: string): string {
+    return pickText(this.isZh(), zh, en);
+  }
+
+  private loadLanguagePrefs(): void {
+    this.systemZh = detectSystemChinese();
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.localePrefs = preferences.getPreferencesSync(context, { name: 'harbor_locale' });
+      const saved: string = this.localePrefs.getSync('mode', 'system') as string;
+      if (saved === 'system' || saved === 'zh' || saved === 'en') {
+        this.languageMode = saved;
+      }
+    } catch (error) {
+      this.languageMode = 'system';
+    }
+  }
+
+  private setLanguageMode(mode: string): void {
+    if (mode !== 'system' && mode !== 'zh' && mode !== 'en') {
+      return;
+    }
+    this.languageMode = mode;
+    if (this.localePrefs !== undefined) {
+      try {
+        this.localePrefs.putSync('mode', mode);
+        this.localePrefs.flushSync();
+      } catch (error) {
+        // Ignore persistence failure.
+      }
+    }
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      context.eventHub.emit('harborLocaleChanged', mode);
+    } catch (error) {
+      // Ignore eventHub failure.
+    }
+    this.statusMessage = this.t('语言已切换：', 'Language switched: ') + this.languageModeLabel();
+  }
+
+  private languageModeLabel(): string {
+    if (this.languageMode === 'zh') {
+      return '中文';
+    }
+    if (this.languageMode === 'en') {
+      return 'English';
+    }
+    return this.t('跟随系统', 'System');
+  }
+
+  private cycleLanguageMode(): void {
+    if (this.languageMode === 'system') {
+      this.setLanguageMode('zh');
+    } else if (this.languageMode === 'zh') {
+      this.setLanguageMode('en');
+    } else {
+      this.setLanguageMode('system');
+    }
   }
 
   private cycleThemeMode(): void {
@@ -920,7 +989,7 @@ struct Index {
     this.selectedName = unit.name;
     this.templateInstanceName = '';
     this.logMoreOpen = false;
-    this.overrideEditorContent = this.daemon.readOverrideFile(unit);
+    this.overrideEditorContent = this.daemon.readOverrideFile(unit, this.isZh());
     this.overrideLoadedFor = unit.name;
     this.loadLog(true);
   }
@@ -1297,13 +1366,13 @@ struct Index {
 
   private unitSourceLabel(unit: ServiceUnit): string {
     if (unit.source.startsWith(HOME + '/.config/systemd/user')) {
-      return '用户';
+      return this.t('用户', 'User');
     }
     if (unit.source.indexOf('/.harmonybrew/') >= 0 || unit.source.indexOf('/opt/harmonybrew/') >= 0 ||
       unit.source.indexOf('/opt/homebrew/') >= 0) {
       return 'Homebrew';
     }
-    return '外部';
+    return this.t('外部', 'External');
   }
 
   private isReadOnlyUnit(unit: ServiceUnit): boolean {
@@ -1430,46 +1499,46 @@ struct Index {
 
   private startEnabledButtonLabel(): string {
     if (this.startingEnabled) {
-      return '启动中…';
+      return this.t('启动中…', 'Starting…');
     }
     const pending = this.pendingEnabledCount();
     if (pending === 0) {
-      return '已启用服务均运行';
+      return this.t('已启用服务均运行', 'All Enabled Running');
     }
-    return '启动已启用服务 (' + pending + ')';
+    return this.t('启动已启用服务 (', 'Start Enabled (') + pending + ')';
   }
 
   private filterTitle(): string {
     if (this.domain === 'timers') {
-      return '定时器';
+      return this.t('定时器', 'Timers');
     }
     if (this.domain === 'failed') {
-      return '异常服务';
+      return this.t('异常服务', 'Abnormal Services');
     }
     if (this.domain === 'readonly') {
-      return '只读 Unit';
+      return this.t('只读 Unit', 'Read-Only Units');
     }
-    return '服务';
+    return this.t('全部服务', 'Services');
   }
 
 
   private statusLabel(unit: ServiceUnit): string {
     if (unit.start_limit_hit === true || unit.sub_state === 'start-limit-hit') {
-      return '已熔断';
+      return this.t('已熔断', 'Tripped');
     }
     if (unit.active_state === 'active') {
-      return unit.sub_state === 'exited' ? '已完成' : '运行中';
+      return unit.sub_state === 'exited' ? this.t('已完成', 'Exited') : this.t('运行中', 'Running');
     }
     if (unit.active_state === 'activating') {
-      return unit.restarts >= 3 ? '崩溃重启中' : '重启中';
+      return unit.restarts >= 3 ? this.t('崩溃重启中', 'Crash-loop') : this.t('重启中', 'Restarting');
     }
     if (unit.active_state === 'deactivating') {
-      return '停止中';
+      return this.t('停止中', 'Stopping');
     }
     if (unit.active_state === 'failed') {
-      return '失败';
+      return this.t('失败', 'Failed');
     }
-    return '已停止';
+    return this.t('已停止', 'Stopped');
   }
 
   private statusColor(unit: ServiceUnit): string {
@@ -1710,15 +1779,15 @@ struct Index {
 
   private sortButtonLabel(): string {
     if (this.sortBy === 'memory') {
-      return '排序：内存';
+      return this.t('排序：内存', 'Sort: Memory');
     }
     if (this.sortBy === 'uptime') {
-      return '排序：时长';
+      return this.t('排序：时长', 'Sort: Uptime');
     }
     if (this.sortBy === 'status') {
-      return '排序：状态';
+      return this.t('排序：状态', 'Sort: Status');
     }
-    return '排序：名称';
+    return this.t('排序：名称', 'Sort: Name');
   }
 
   private clearActionVerifyTimers(): void {
@@ -1860,19 +1929,19 @@ struct Index {
   private actionButtonLabel(action: string): string {
     const real = this.actionButtonRealAction(action);
     if (real === 'start') {
-      return '启动服务';
+      return this.t('启动服务', 'Start');
     }
     if (real === 'stop') {
-      return '停止';
+      return this.t('停止', 'Stop');
     }
     if (real === 'restart') {
-      return '重启';
+      return this.t('重启', 'Restart');
     }
     if (real === 'enable') {
-      return '启用自启';
+      return this.t('启用自启', 'Enable');
     }
     if (real === 'disable') {
-      return '禁用自启';
+      return this.t('禁用自启', 'Disable');
     }
     return real;
   }
@@ -2468,15 +2537,18 @@ struct Index {
 
   private sortMenu(): Array<MenuElement> {
     return [
-      { value: (this.sortBy === 'name' ? '✓ ' : '') + '名称', action: () => { this.sortBy = 'name'; } },
-      { value: (this.sortBy === 'status' ? '✓ ' : '') + '运行状态', action: () => { this.sortBy = 'status'; } },
-      { value: (this.sortBy === 'memory' ? '✓ ' : '') + '内存占用', action: () => { this.sortBy = 'memory'; } },
-      { value: (this.sortBy === 'uptime' ? '✓ ' : '') + '运行时长', action: () => { this.sortBy = 'uptime'; } }
+      { value: (this.sortBy === 'name' ? '✓ ' : '') + this.t('名称', 'Name'), action: () => { this.sortBy = 'name'; } },
+      { value: (this.sortBy === 'status' ? '✓ ' : '') + this.t('运行状态', 'Status'), action: () => { this.sortBy = 'status'; } },
+      { value: (this.sortBy === 'memory' ? '✓ ' : '') + this.t('内存占用', 'Memory'), action: () => { this.sortBy = 'memory'; } },
+      { value: (this.sortBy === 'uptime' ? '✓ ' : '') + this.t('运行时长', 'Uptime'), action: () => { this.sortBy = 'uptime'; } }
     ];
   }
 
 
   private statusSegWidth(key: string): number {
+    if (!this.isZh()) {
+      return key === 'all' ? 46 : 68;
+    }
     if (key === 'active' || key === 'stopped') {
       return 64;
     }
@@ -2485,15 +2557,15 @@ struct Index {
 
   private statusSegLabel(key: string): string {
     if (key === 'active') {
-      return '运行中';
+      return this.t('运行中', 'Running');
     }
     if (key === 'stopped') {
-      return '已停止';
+      return this.t('已停止', 'Stopped');
     }
     if (key === 'enabled') {
-      return '自启';
+      return this.t('自启', 'Enabled');
     }
-    return '全部';
+    return this.t('全部', 'All');
   }
 
   @Builder
@@ -2512,15 +2584,16 @@ struct Index {
 
   private overflowMenu(): Array<MenuElement> {
     return [
-      { value: '新建服务…', action: () => { this.openNewUnit(); } },
-      { value: '环境变量…', action: () => { this.openEnvViewer(); } },
-      { value: '重新加载服务配置', action: () => { this.reloadUnits(); } },
+      { value: this.t('新建服务…', 'New Service…'), action: () => { this.openNewUnit(); } },
+      { value: this.t('环境变量…', 'Environment…'), action: () => { this.openEnvViewer(); } },
+      { value: this.t('重新加载服务配置', 'Reload Configuration'), action: () => { this.reloadUnits(); } },
       { value: this.startEnabledButtonLabel(), enabled: !this.startingEnabled && this.pendingEnabledCount() > 0,
         action: () => { this.startAllEnabled(); } },
-      { value: '打开开机自启设置', action: () => { this.openAutoStartSettings(); } },
-      { value: '操作历史…', action: () => { this.openHistory(); } },
-      { value: '切换主题（当前：' + this.themeModeLabel() + '）', action: () => { this.cycleThemeMode(); } },
-      { value: '快捷键与关于', action: () => { this.openShortcutHelp(); } }
+      { value: this.t('打开开机自启设置', 'Open Auto-start Settings'), action: () => { this.openAutoStartSettings(); } },
+      { value: this.t('操作历史…', 'Action History…'), action: () => { this.openHistory(); } },
+      { value: this.t('切换主题（当前：', 'Theme (') + this.themeModeLabel() + this.t('）', ')'), action: () => { this.cycleThemeMode(); } },
+      { value: this.t('切换语言（当前：', 'Language (') + this.languageModeLabel() + this.t('）', ')'), action: () => { this.cycleLanguageMode(); } },
+      { value: this.t('快捷键与关于', 'Shortcuts & About'), action: () => { this.openShortcutHelp(); } }
     ];
   }
 
@@ -2541,9 +2614,9 @@ struct Index {
         .onClick(() => {
           this.sidebarVisible = !this.sidebarVisible;
         })
-        .accessibilityText('切换侧边栏')
+        .accessibilityText(this.t('切换侧边栏', 'Toggle Sidebar'))
 
-      Text('服务坞')
+      Text(this.t('服务坞', 'Harbor'))
         .fontSize(12.5)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.color(COLOR_INK))
@@ -2679,7 +2752,7 @@ struct Index {
               .width(26)
               .height(26)
               .borderRadius(6)
-            Text('服务坞')
+            Text(this.t('服务坞', 'Harbor'))
               .fontSize(16)
               .fontWeight(600)
               .fontColor(this.color(COLOR_INK))
@@ -2690,9 +2763,9 @@ struct Index {
           .margin({ bottom: 4 })
           .alignItems(VerticalAlign.Center)
 
-          this.filterItem('services', '全部服务', '▤')
-          this.filterItem('failed', '异常服务', '!')
-          this.filterItem('timers', '定时器', '◷')
+          this.filterItem('services', this.t('全部服务', 'All Services'), '▤')
+          this.filterItem('failed', this.t('异常服务', 'Abnormal'), '!')
+          this.filterItem('timers', this.t('定时器', 'Timers'), '◷')
 
           Row()
             .width('100%')
@@ -2700,7 +2773,7 @@ struct Index {
             .backgroundColor(this.color(COLOR_LINE))
             .margin({ top: 8, bottom: 8 })
 
-          this.sideActionItem('side-env', '环境变量', '≡', () => {
+          this.sideActionItem('side-env', this.t('环境变量', 'Environment'), '≡', () => {
             this.openEnvViewer();
           })
         }
@@ -2714,12 +2787,12 @@ struct Index {
 
       if (this.autoStartupState === 'disabled') {
         Row() {
-          Text('开机自启未开启')
+          Text(this.t('开机自启未开启', 'Auto-start off'))
             .fontSize(11)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.color(COLOR_ACCENT_TEXT))
           Blank()
-          Text('去设置')
+          Text(this.t('去设置', 'Settings'))
             .fontSize(11)
             .fontColor(this.color(COLOR_CTA))
         }
@@ -2738,7 +2811,7 @@ struct Index {
           .width(6)
           .height(6)
           .fill(this.daemonPid > 0 ? this.color(COLOR_RUNNING) : this.color(COLOR_DIM))
-        Text(this.daemonPid > 0 ? 'Harbor 执行端已连接' : this.daemonStatusLabel())
+        Text(this.daemonPid > 0 ? this.t('Harbor 执行端已连接', 'Harbor daemon ready') : this.daemonStatusLabel())
           .fontSize(11)
           .fontColor(this.color(COLOR_MUTED))
           .maxLines(1)
@@ -2750,20 +2823,25 @@ struct Index {
       .alignItems(VerticalAlign.Center)
 
       Row() {
-        Text('主题 · ' + this.themeModeLabel())
+        Text(this.t('主题 · ', 'Theme · ') + this.themeModeLabel())
           .fontSize(10.5)
           .fontColor(this.color(COLOR_MUTED))
           .onClick(() => {
             this.cycleThemeMode();
           })
-        Blank()
-        Text(this.daemonPid > 0 ? 'PID ' + this.daemonPid : '未托管')
+        Text('  |  ')
           .fontSize(10)
-          .fontFamily('monospace')
           .fontColor(this.color(COLOR_DIM))
+        Text(this.t('语言 · ', 'Lang · ') + this.languageModeLabel())
+          .fontSize(10.5)
+          .fontColor(this.color(COLOR_MUTED))
+          .onClick(() => {
+            this.cycleLanguageMode();
+          })
+        Blank()
       }
       .width('100%')
-      .padding({ left: 16, right: 12, bottom: 4 })
+      .padding({ left: 12, right: 10, bottom: 4 })
       .alignItems(VerticalAlign.Center)
     }
     .width(this.sidebarWidth)
@@ -2878,7 +2956,7 @@ struct Index {
 
           Row({ space: 6 }) {
             this.searchGlyph()
-            TextInput({ placeholder: '搜索服务名称、描述或命令', text: this.query })
+            TextInput({ placeholder: this.t('搜索服务名称、描述或命令', 'Search service name, description, or command'), text: this.query })
               .fontSize(12)
               .fontColor(this.color(COLOR_INK))
               .placeholderColor(this.color(COLOR_DIM))
@@ -2891,7 +2969,7 @@ struct Index {
                 this.query = value;
               })
             if (this.query.length > 0) {
-              Text('清除')
+              Text(this.t('清除', 'Clear'))
                 .fontSize(11)
                 .fontColor(this.color(COLOR_CTA))
                 .padding({ left: 4, right: 2 })
@@ -2943,7 +3021,7 @@ struct Index {
               .onClick(() => {
                 this.startAllEnabled();
               })
-            Button('+ 新建')
+            Button(this.t('+ 新建', '+ New'))
               .height(28)
               .padding({ left: 10, right: 10 })
               .fontSize(12)
@@ -2955,7 +3033,7 @@ struct Index {
                 this.openNewUnit();
               })
             if (this.countFailed() > 0) {
-              Button('查看异常 (' + this.countFailed() + ')')
+              Button(this.t('查看异常 (', 'Abnormal (') + this.countFailed() + ')')
                 .height(28)
                 .padding({ left: 10, right: 10 })
                 .fontSize(12)
@@ -3091,12 +3169,18 @@ struct Index {
 
   private listSubtitleText(): string {
     if (this.domain === 'failed') {
-      return this.domainCount() + ' 个异常单元待处理';
+      return this.isZh()
+        ? (this.domainCount() + ' 个异常单元待处理')
+        : (this.domainCount() + ' abnormal unit(s)');
     }
     if (this.domain === 'readonly') {
-      return this.countReadOnly() + ' 个只读来源 Unit';
+      return this.isZh()
+        ? (this.countReadOnly() + ' 个只读来源 Unit')
+        : (this.countReadOnly() + ' read-only unit(s)');
     }
-    return this.domainCount() + ' 个单元 · ' + this.countActive() + ' 个正在运行';
+    return this.isZh()
+      ? (this.domainCount() + ' 个单元 · ' + this.countActive() + ' 个正在运行')
+      : (this.domainCount() + ' units · ' + this.countActive() + ' running');
   }
 
   @Builder
@@ -3374,13 +3458,13 @@ struct Index {
         .fontSize(11)
         .fontColor(this.color(COLOR_INK))
         .width('100%')
-      Text('建议：' + diag.suggestion)
+      Text(this.t('建议：', 'Suggestion: ') + diag.suggestion)
         .fontSize(11)
         .fontColor(this.color(COLOR_MUTED))
         .width('100%')
 
       Row({ space: 6 }) {
-        Button('查看日志')
+        Button(this.t('查看日志', 'View Logs'))
           .height(26)
           .padding({ left: 9, right: 9 })
           .fontSize(11)
@@ -3392,7 +3476,7 @@ struct Index {
             this.detailTab = 'logs';
             this.loadLog(true);
           })
-        Button('编辑覆写')
+        Button(this.t('编辑覆写', 'Edit Override'))
           .height(26)
           .padding({ left: 9, right: 9 })
           .fontSize(11)
@@ -3402,12 +3486,12 @@ struct Index {
           .borderRadius(6)
           .onClick(() => {
             if (this.overrideLoadedFor !== unit.name) {
-              this.overrideEditorContent = this.daemon.readOverrideFile(unit);
+              this.overrideEditorContent = this.daemon.readOverrideFile(unit, this.isZh());
               this.overrideLoadedFor = unit.name;
             }
             this.detailTab = 'config';
           })
-        Button('重置并重启')
+        Button(this.t('重置并重启', 'Reset & Restart'))
           .height(26)
           .padding({ left: 9, right: 9 })
           .fontSize(11)
@@ -3433,13 +3517,13 @@ struct Index {
     Column({ space: 10 }) {
       Column({ space: 8 }) {
         Row({ space: 6 }) {
-          Text('Drop-in 覆写配置')
+          Text(this.t('Drop-in 覆写配置', 'Drop-in Override'))
             .fontSize(12)
             .fontWeight(600)
             .fontColor(this.color(COLOR_INK))
             .layoutWeight(1)
           if (this.daemon.hasOverrideFile(unit)) {
-            Text('已生效')
+            Text(this.t('已生效', 'Active'))
               .fontSize(10)
               .fontColor(this.color(COLOR_RUNNING))
               .backgroundColor(this.color(COLOR_RUNNING_SOFT))
@@ -3472,7 +3556,7 @@ struct Index {
           })
 
         Row({ space: 6 }) {
-          Button('保存覆写并重载')
+          Button(this.t('保存覆写并重载', 'Save & Reload'))
             .height(28)
             .padding({ left: 10, right: 10 })
             .fontSize(11.5)
@@ -3483,7 +3567,7 @@ struct Index {
               this.saveCurrentOverride(unit);
             })
           if (this.daemon.hasOverrideFile(unit)) {
-            Button('移除覆写')
+            Button(this.t('移除覆写', 'Remove Override'))
               .height(28)
               .padding({ left: 10, right: 10 })
               .fontSize(11.5)
@@ -3495,7 +3579,7 @@ struct Index {
               })
           }
           Blank()
-          Button('查看原 Unit')
+          Button(this.t('查看原 Unit', 'View Base Unit'))
             .height(28)
             .padding({ left: 10, right: 10 })
             .fontSize(11.5)
@@ -3651,7 +3735,7 @@ struct Index {
             .bindMenu(this.detailMoreMenu())
           Blank()
           Row({ space: 4 }) {
-            Text('自启')
+            Text(this.t('自启', 'Auto-start'))
               .fontSize(11)
               .fontColor(this.color(COLOR_MUTED))
             Toggle({ type: ToggleType.Switch, isOn: this.selectedUnit().enabled === 'enabled' })
@@ -3669,13 +3753,13 @@ struct Index {
         .alignItems(VerticalAlign.Center)
       }
 
-      if (this.daemon.diagnoseFailure(this.selectedUnit(), this.logText) !== undefined) {
-        this.diagnosisCard(this.selectedUnit(), this.daemon.diagnoseFailure(this.selectedUnit(), this.logText)!)
+      if (this.daemon.diagnoseFailure(this.selectedUnit(), this.logText, this.isZh()) !== undefined) {
+        this.diagnosisCard(this.selectedUnit(), this.daemon.diagnoseFailure(this.selectedUnit(), this.logText, this.isZh())!)
       }
 
       Row({ space: 2 }) {
-        Button('概览')
-          .width(64)
+        Button(this.t('概览', 'Overview'))
+          .width(this.isZh() ? 64 : 74)
           .height(24)
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
@@ -3686,8 +3770,8 @@ struct Index {
           .onClick(() => {
             this.detailTab = 'overview';
           })
-        Button('实时日志')
-          .width(76)
+        Button(this.t('实时日志', 'Live Logs'))
+          .width(this.isZh() ? 76 : 78)
           .height(24)
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
@@ -3699,8 +3783,8 @@ struct Index {
             this.detailTab = 'logs';
             this.loadLog(true);
           })
-        Button('配置与依赖')
-          .width(88)
+        Button(this.t('配置与依赖', 'Config'))
+          .width(this.isZh() ? 88 : 68)
           .height(24)
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
@@ -3711,7 +3795,7 @@ struct Index {
           .onClick(() => {
             const u = this.selectedUnit();
             if (this.overrideLoadedFor !== u.name) {
-              this.overrideEditorContent = this.daemon.readOverrideFile(u);
+              this.overrideEditorContent = this.daemon.readOverrideFile(u, this.isZh());
               this.overrideLoadedFor = u.name;
             }
             this.detailTab = 'config';
@@ -3725,19 +3809,19 @@ struct Index {
 
       if (this.detailTab === 'overview') {
         Column() {
-          this.kvRow({ label: '进程 ID', value: this.pidText(this.selectedUnit()), fg: this.color(COLOR_INK) })
-          this.kvRow({ label: '运行状态', value: this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state, fg: this.statusColor(this.selectedUnit()) })
-          this.kvRow({ label: '退出码', value: this.exitText(this.selectedUnit()), fg: this.color(COLOR_INK) })
-          this.kvRow({ label: '运行时长', value: this.uptimeText(this.selectedUnit()), fg: this.color(COLOR_INK) })
-          this.kvRow({ label: '内存占用', value: this.memoryText(this.selectedUnit()), fg: this.color(COLOR_INK) })
-          this.kvRow({ label: '重启次数', value: '' + this.selectedUnit().restarts, fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('进程 ID', 'PID'), value: this.pidText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('运行状态', 'State'), value: this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state, fg: this.statusColor(this.selectedUnit()) })
+          this.kvRow({ label: this.t('退出码', 'Exit Code'), value: this.exitText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('运行时长', 'Uptime'), value: this.uptimeText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('内存占用', 'Memory'), value: this.memoryText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('重启次数', 'Restarts'), value: '' + this.selectedUnit().restarts, fg: this.color(COLOR_INK) })
           if (this.isTimerUnit(this.selectedUnit())) {
             this.timerTargetRow()
-            this.kvRow({ label: '下次触发', value: this.timerNextText(this.selectedUnit()), fg: this.color(COLOR_ACCENT_TEXT) })
+            this.kvRow({ label: this.t('下次触发', 'Next Trigger'), value: this.timerNextText(this.selectedUnit()), fg: this.color(COLOR_ACCENT_TEXT) })
           }
-          this.kvRow({ label: '启动命令', value: this.commandText(this.selectedUnit()), fg: this.color(COLOR_INK) })
-          this.kvRow({ label: 'Unit 文件', value: this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—', fg: this.color(COLOR_INK) })
-          this.kvRow({ label: '日志文件', value: this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('启动命令', 'ExecStart'), value: this.commandText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('Unit 文件', 'Unit File'), value: this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: this.t('日志文件', 'Log File'), value: this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—', fg: this.color(COLOR_INK) })
         }
         .width('100%')
         .padding(12)
@@ -3815,11 +3899,11 @@ struct Index {
         .edgeEffect(EdgeEffect.Spring)
       } else {
         Column({ space: 8 }) {
-          Text('选择一个服务')
+          Text(this.t('选择一个服务', 'Select a Service'))
             .fontSize(14)
             .fontWeight(600)
             .fontColor(this.color(COLOR_INK))
-          Text('查看详情与实时日志')
+          Text(this.t('查看详情与实时日志', 'Inspect details and live logs'))
             .fontSize(11)
             .fontColor(this.color(COLOR_MUTED))
         }
@@ -4183,7 +4267,7 @@ struct Index {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .copyOption(CopyOptions.LocalDevice)
         .layoutWeight(1)
-      Text('更新于 ' + this.lastRefresh)
+      Text(this.t('更新于 ', 'Updated ') + this.lastRefresh)
         .fontSize(10)
         .fontColor(this.color(COLOR_DIM))
     }
@@ -4447,7 +4531,7 @@ struct Index {
         .margin({ bottom: 14 })
 
         Row({ space: 6 }) {
-          Button('表单向导')
+          Button(this.t('表单向导', 'Form Wizard'))
             .height(26)
             .padding({ left: 10, right: 10 })
             .fontSize(11.5)
@@ -4457,7 +4541,7 @@ struct Index {
             .onClick(() => {
               this.newUnitMode = 'form';
             })
-          Button('INI 源码')
+          Button(this.t('INI 源码', 'INI Source'))
             .height(26)
             .padding({ left: 10, right: 10 })
             .fontSize(11.5)
