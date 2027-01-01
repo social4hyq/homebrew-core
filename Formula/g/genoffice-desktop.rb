@@ -1,13 +1,12 @@
 class GenofficeDesktop < Formula
   desc "GenOffice AI office suite (docs, sheets, slides, PDF, Markdown, HTML) as a HAP"
   homepage "https://github.com/genspark-ai/genoffice"
-  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.15.893.tar.gz"
-  sha256 "204f37e7c3285860f61b0ef9cfecaefd1932607685e7f08fd743d0d1304cb0a4"
+  url "https://github.com/genspark-ai/genoffice/archive/refs/tags/v0.15.1296.tar.gz"
+  sha256 "08f71c39816ac71fc9ca8e64517a9047610312b3b67d7e926966e313b337b4a0"
   # Apache-2.0 upstream with tap-authored packaging on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL).
   license :cannot_represent
 
-  revision 16
 
   livecheck do
     url :stable
@@ -15,8 +14,8 @@ class GenofficeDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.893-r20"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "261ff02adf97963d86dc31b2b84ab8a7d7eb35dd528740db41f81c09dee03a03"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-desktop-v0.15.1296-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "5ac87507a5f9cebe4c1645d9b4e713f7da79f88748339c6611aca957169a730c"
   end
 
   depends_on "gnu-tar" => :build
@@ -33,8 +32,8 @@ class GenofficeDesktop < Formula
   # Pin the embedded xlsx sidecar to the matching genoffice release bottle so an
   # independent `genoffice` CLI formula bump cannot break desktop source builds.
   resource "genoffice-sidecar" do
-    url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-v0.15.893-r1/genoffice-0.15.893.arm64_ohos.bottle.tar.gz"
-    sha256 "4a2a53fa8ff06a959678198d291905fda2983f37b974743306de96f5e2b9ab7a"
+    url "https://atomgit.com/social4hyq/homebrew-core/releases/download/genoffice-v0.15.1296-r1/genoffice-0.15.1296.arm64_ohos.bottle.tar.gz"
+    sha256 "235180027f3a8d6a193ca256d5bff5376e2fe26b627b7169eebe7241e617649e"
   end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
