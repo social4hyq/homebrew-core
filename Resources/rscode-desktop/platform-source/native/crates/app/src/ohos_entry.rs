@@ -256,6 +256,25 @@ fn prepare_environment(app: &OpenHarmonyApp) {
         unsafe { std::env::set_var("SSL_CERT_DIR", "/etc/security/certificates") };
     }
 
+    // The bundled Bun ships as the private rscode-bun HNP; give the extension
+    // host launcher its verified package path instead of resolving PATH (a
+    // host ~/.harmonybrew/bin/bun must never win).
+    for hnp_root in hnp_org_roots("rscode-bun.org") {
+        let Ok(entries) = std::fs::read_dir(hnp_root) else { continue };
+        let mut bins: Vec<_> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path().join("bin/bun"))
+            .filter(|path| path.is_file())
+            .collect();
+        bins.sort();
+        if let Some(bun) = bins.pop() {
+            log::info!("rscode bun: {}", bun.display());
+            // SAFETY: called after the permission gate, before any worker thread starts.
+            unsafe { std::env::set_var("RSCODE_BUN_PATH", &bun) };
+            break;
+        }
+    }
+
     // The app files ship as the private rscode-app HNP, installed under /data/app/rscode-app.org/rscode-app_<version>/resources/app.
     let app_roots = hnp_org_roots("rscode-app.org");
     let app_root = std::env::var_os("RSCODE_APP_ROOT").map(std::path::PathBuf::from).or_else(|| {

@@ -189,7 +189,7 @@ def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
             "#!/bin/sh\n"
             "for base in /data/app /data/app/el1/bundle/100/hnp/com.social4hyq.rscode /data/service/hnp; do\n"
             f'  app_root="$base/rscode-app.org/rscode-app_{version}/resources/app"\n'
-            f'  bun_bin="$base/rscode-app.org/rscode-bun_{BUN_HNP_VERSION}/bin/bun"\n'
+            f'  bun_bin="$base/rscode-bun.org/rscode-bun_{BUN_HNP_VERSION}/bin/bun"\n'
             '  if [ -x "$bun_bin" ] && [ -f "$app_root/bin/rscode-cli.js" ]; then\n'
             '    exec "$bun_bin" "$app_root/bin/rscode-cli.js" "$@"\n'
             "  fi\n"
