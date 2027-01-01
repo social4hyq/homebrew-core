@@ -1,6 +1,5 @@
 {
   "src": [
-    "pages/Index",
-    "statusbar/StatusBarPage"
+    "pages/Index"
   ]
 }

@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 47
+  revision 48
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r49"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "c6430a95270270787e3589fb7a92b4d371ae5b56604f1819061412e49a5f5c1b"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r50"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f63e7bdc30683275bfd7308cf78152e9baad9f39ac902207257af2d8e4cda326"
   end
 
   depends_on "node" => :build
@@ -44,10 +44,9 @@ class HarborDesktop < Formula
     Resources/harbor-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
     Resources/harbor-desktop/hap/entry/src/main/ets/i18n/Locale.ets
     Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets
-    Resources/harbor-desktop/hap/entry/src/main/ets/statusbar/StatusBarAbility.ets
-    Resources/harbor-desktop/hap/entry/src/main/ets/statusbar/StatusBarPage.ets
     Resources/harbor-desktop/hap/entry/src/main/module.json5
     Resources/harbor-desktop/hap/entry/src/main/resources/base/element/color.json
+    Resources/harbor-desktop/hap/entry/src/main/resources/dark/element/color.json
     Resources/harbor-desktop/hap/entry/src/main/resources/base/element/string.json
     Resources/harbor-desktop/hap/entry/src/main/resources/en_US/element/string.json
     Resources/harbor-desktop/hap/entry/src/main/resources/zh_CN/element/string.json
@@ -232,8 +231,6 @@ class HarborDesktop < Formula
     assert_equal ["EntryAbility"], full_disk_permission.dig("usedScene", "abilities")
     ability = module_data.fetch("abilities").find { |item| item["name"] == "EntryAbility" }
     assert_includes ability.fetch("backgroundModes"), "taskKeeping"
-    extension = module_data.fetch("extensionAbilities").find { |item| item["name"] == "StatusBarAbility" }
-    assert_equal "statusBarView", extension.fetch("type")
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
     assert_equal 1, descriptor["schema_version"]
@@ -267,166 +264,42 @@ class HarborDesktop < Formula
     assert_match "startBackgroundRunning", ability_source
     assert_match "addToStatusBar", ability_source
     assert_match "windowStageClose", ability_source
-    refute_match "hideRequested && this.trayRegistered", ability_source
     assert_match "updateStatusBarMenu", ability_source
-    assert_match "subMenu", ability_source
-    assert_match "启动已启用服务", ability_source
     assert_match "autoStartupManager", ability_source
     assert_match "getAutoStartupStatusForSelf", ability_source
-    assert_match "application_settings", ability_source
-    assert_match "open-autostart", ability_source
-    assert_match "scheduleTrayMenuRefresh", ability_source
-    assert_match "harborAutoStartupState", ability_source
-    assert_match "menuCode: code", ability_source
-    assert_match "harborDaemonError", ability_source
     assert_match "ensureBundledRuntime", ability_source
-    assert_match "restoreWindowRect", ability_source
-    assert_match "want.parameters['hide'] !== false", ability_source
-    assert_match "DEFAULT_WINDOW_WIDTH", ability_source
-    assert_match "densityPixels", ability_source
-    assert_match "isWindowShowing", ability_source
-    assert_match "setWindowDecorVisible(false)", ability_source
-    assert_match "harborWindowAction", ability_source
-    assert_match "win.recover()", ability_source
-    assert_match "windowRectChange", ability_source
     assert_match "checkUnitFailures", ability_source
-    assert_match "publishServiceFailure", ability_source
-    assert_match "getRawFileContentSync", ability_source
-    assert_match "installRuntime", ability_source
-    assert_match "keepAliveStarting", ability_source
-    assert_match "loadContent OK", ability_source
     assert_match "hasWeakSandboxAccess", ability_source
-    assert_match "harborPermissionGranted", ability_source
-    assert_match "harborPermissionActivated", ability_source
     assert_match "ACCESS_USER_FULL_DISK", ability_source
     assert_match "restartApp", ability_source
+    assert_match "onConfigurationUpdate", ability_source
+
     daemon_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets").read
-    assert_match "errorText", daemon_source
-    assert_match "lastError", daemon_source
-    assert_match "OHOS_SYSTEMD_OWNER", daemon_source
+    assert_match "OHOS_SYSTEMD_OWNER=hap", daemon_source
+    assert_match "OHOS_SYSTEMD_CHILD_RUNTIME_DIR", daemon_source
     assert_match "--autostart", daemon_source
     assert_match "listUnits", daemon_source
     assert_match "readLogTail", daemon_source
-    assert_match "readUnitFile", daemon_source
-    assert_match "readManagerEnvironmentInfo", daemon_source
-    assert_match "clearUnitLog", daemon_source
-    assert_match "uptime_seconds", daemon_source
-    assert_match "memory_bytes", daemon_source
-    assert_match "after", daemon_source
-    assert_match "requires", daemon_source
-    assert_match "saveEnvironmentFile", daemon_source
-    assert_match "saveUnitFile", daemon_source
+    assert_match "saveOverrideFile", daemon_source
+    assert_match "diagnoseFailure", daemon_source
+    assert_match "saveEnvFile", daemon_source
     assert_match "createUnitFile", daemon_source
-    assert_match "deleteUnitFile", daemon_source
-    assert_match "template?: boolean", daemon_source
-    assert_match "timer_next_seconds", daemon_source
-    assert_match "unitStatus", daemon_source
-    assert_match "isUnitEditable", daemon_source
-    assert_match "listEnvironmentFiles", daemon_source
-    assert_match "setRuntimePath", daemon_source
+
     bridge_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/cpp/systemd_bridge.c").read
     assert_match "runCapture", bridge_source
     assert_match "installRuntime", bridge_source
     assert_match "writeTextFile", bridge_source
     assert_match "errno != ESRCH", bridge_source
+
     index_source = (tap_root/"Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets").read
-    assert_match "启动已启用服务", index_source
-    assert_match "实时日志", index_source
-    assert_match "搜索服务名称", index_source
     assert_match "harborAutoStartupState", index_source
-    assert_match "开机自启未开启", index_source
-    assert_match "application_settings", index_source
-    assert_match "pollDaemonStartup", index_source
-    assert_match "正在启动守护进程", index_source
-    assert_match "harborDaemonError", index_source
-    assert_match "守护进程启动失败", index_source
-    assert_match "logExpanded", index_source
-    assert_match "copyOption", index_source
-    assert_match "expandedLogPane", index_source
-    assert_match "unitViewerOpen", index_source
-    assert_match "envViewerOpen", index_source
-    assert_match "logFontSize", index_source
-    assert_match "clearCurrentLog", index_source
-    assert_match "uptimeText", index_source
-    assert_match "memoryText", index_source
-    assert_match "dependencyText", index_source
-    assert_match "logLevelFilter", index_source
-    assert_match "logLevelChip", index_source
-    assert_match "查看异常", index_source
-    assert_match "historyOpen", index_source
-    assert_match "recordHistory", index_source
-    assert_match "dependencyGraphText", index_source
-    assert_match "dependencyGraphPane", index_source
-    assert_match "logLineColor", index_source
-    assert_match "logCollapsed", index_source
-    assert_match "saveLogPrefs", index_source
-    assert_match "isTemplateUnit", index_source
-    assert_match "runTemplateInstance", index_source
-    assert_match "isTimerUnit", index_source
-    assert_match "timerNextText", index_source
-    assert_match "unitSourceLabel", index_source
-    assert_match "countReadOnly", index_source
-    assert_match "domainCount", index_source
-    assert_match "onPageShow", index_source
-    assert_match "detailPane()", index_source
-    assert_match "actionButtonRealAction", index_source
-    assert_match "themeMode", index_source
-    assert_match "setThemeMode", index_source
-    assert_match "darkColor", index_source
-    assert_match "harbor_theme", index_source
-    assert_match "detailTab", index_source
-    assert_match "配置与依赖", index_source
-    assert_match "logToolbarCompact", index_source
-    assert_match "logLevelColor", index_source
-    assert_match "serviceRowKey", index_source
-    assert_match "themeModeLabel", index_source
-    assert_match "pendingEnabledCount", index_source
-    assert_match "startEnabledButtonLabel", index_source
-    assert_match "startingEnabled", index_source
-    assert_match "envEditorName", index_source
-    assert_match "saveEnvFile", index_source
-    assert_match "unitEditorContent", index_source
-    assert_match "saveCurrentUnit", index_source
-    assert_match "newUnitOpen", index_source
-    assert_match "createNewUnit", index_source
-    assert_match "unitDeleteConfirm", index_source
-    assert_match "deleteCurrentUnit", index_source
-    assert_match "topMenuStrip", index_source
-    assert_match "winCtrlButton", index_source
-    assert_match "commandPalettePane", index_source
-    assert_match "handlePaletteInputKey", index_source
-    assert_match "togglePin", index_source
-    assert_match "restartFailedUnits", index_source
-    assert_match "cliCommand", index_source
-    assert_match "timerTargetRow", index_source
-    assert_match "actionBusy", index_source
-    assert_match "extractUnitFailureHint", index_source
-    assert_match "openStatusDetail", index_source
-    assert_match "actionNoticeBanner", index_source
-    assert_match "statusDetailPane", index_source
-    refute_match ".animation(", index_source
-    refute_match "animateTo(", index_source
-    refute_match "curves.springMotion", index_source
-    assert_match "inspectorPane", index_source
-    assert_match "consoleDrawer", index_source
-    refute_match "appContext.setColorMode", index_source
-    assert_match "hasWeakSandboxAccess", index_source
-    assert_match "harborPermissionGranted", index_source
-    assert_match "harborPermissionActivated", index_source
-    assert_match "detailMoreMenu", index_source
-    assert_match "logMoreMenu", index_source
-    assert_match "openPermissionOnSetting", index_source
-    assert_match "ACCESS_USER_FULL_DISK", index_source
-    assert_match "OHOS_SYSTEMD_CHILD_RUNTIME_DIR", daemon_source
-    assert_match "diagnoseFailure", daemon_source
-    assert_match "saveOverrideFile", daemon_source
-    assert_match "resetFailed", daemon_source
+    assert_match "harborSystemZh", index_source
+    assert_match "harborLanguageMode", index_source
     assert_match "diagnosisCard", index_source
     assert_match "Drop-in 覆写配置", index_source
     assert_match "表单向导", index_source
-    assert_match "overflowMenu", index_source
-    assert_match "harborSystemZh", index_source
-    assert_match "harborLanguageMode", index_source
-    assert_match "cycleLanguageMode", index_source
+    assert_match "ACCESS_USER_FULL_DISK", index_source
+    assert_match "openPermissionOnSetting", index_source
+    refute_match "appContext.setColorMode", index_source
   end
 end

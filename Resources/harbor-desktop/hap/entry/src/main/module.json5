@@ -60,14 +60,6 @@
           }
         ]
       }
-    ],
-    "extensionAbilities": [
-      {
-        "name": "StatusBarAbility",
-        "srcEntry": "./ets/statusbar/StatusBarAbility.ets",
-        "type": "statusBarView",
-        "exported": false
-      }
     ]
   }
 }
