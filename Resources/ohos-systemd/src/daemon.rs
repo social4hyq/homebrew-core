@@ -1,6 +1,7 @@
 use crate::common::{
-    discover_units_with_paths, get_paths, load_environment_d, normalize_unit_name,
-    parse_service_file_with_instance, resolve_log_path, template_instance_parts, Paths, UnitSpec,
+    apply_dropins, discover_units_with_paths, get_paths, load_environment_d, normalize_unit_name,
+    parse_io_path, parse_service_file_with_instance, resolve_error_log_path, resolve_log_path,
+    send_once, template_instance_parts, Paths, UnitSpec,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -144,6 +145,9 @@ struct UnitState {
     exit_code: Option<i32>,
     started_at: Option<Instant>,
     restarts: u64,
+    restart_timestamps: Vec<Instant>,
+    start_limit_hit: bool,
+    last_error: Option<String>,
     manual_stop: bool,
     restart_at: Option<Instant>,
     timer_next: Option<Instant>,
@@ -152,7 +156,9 @@ struct UnitState {
 
 impl UnitState {
     fn running(&self) -> bool {
-        self.child.is_some() || self.adopted.is_some()
+        self.child.is_some()
+            || self.adopted.is_some()
+            || (self.active_state == "active" && self.sub_state == "exited")
     }
     fn new(spec: UnitSpec) -> Self {
         Self {
@@ -164,6 +170,9 @@ impl UnitState {
             exit_code: None,
             started_at: None,
             restarts: 0,
+            restart_timestamps: Vec::new(),
+            start_limit_hit: false,
+            last_error: None,
             manual_stop: false,
             restart_at: None,
             timer_next: None,
@@ -172,7 +181,7 @@ impl UnitState {
     }
 
     fn to_dict(&self, enabled: &str, paths: &Paths) -> Value {
-        let uptime_seconds = if self.pid > 0 {
+        let uptime_seconds = if self.pid > 0 || (self.active_state == "active" && self.sub_state == "exited") {
             self.started_at.map(|started| started.elapsed().as_secs())
         } else {
             None
@@ -198,14 +207,19 @@ impl UnitState {
             "name": self.spec.name,
             "description": self.spec.description,
             "source": self.spec.source,
+            "override_path": self.spec.override_path,
+            "service_type": self.spec.service_type,
             "active_state": self.active_state,
             "sub_state": self.sub_state,
             "pid": self.pid,
             "exit_code": self.exit_code,
             "restarts": self.restarts,
+            "start_limit_hit": self.start_limit_hit,
+            "last_error": self.last_error,
             "enabled": enabled,
             "exec_start": self.spec.exec_start,
             "log_path": resolve_log_path(&self.spec, paths).to_string_lossy(),
+            "error_log_path": resolve_error_log_path(&self.spec, paths).to_string_lossy(),
             "uptime_seconds": uptime_seconds,
             "memory_bytes": memory_bytes,
             "after": self.spec.after,
@@ -293,11 +307,12 @@ impl Supervisor {
                 continue;
             }
             let source = std::path::PathBuf::from(&template.source);
-            let spec = parse_service_file_with_instance(
+            let mut spec = parse_service_file_with_instance(
                 &source,
                 Some(instance_name.clone()),
                 Some(&instance),
             );
+            apply_dropins(&mut spec, &self.paths, Some(&instance));
             if !spec.exec_start.is_empty() {
                 self.units.insert(instance_name, spec);
             }
@@ -361,11 +376,12 @@ impl Supervisor {
             return false;
         }
         let source = std::path::PathBuf::from(&template.source);
-        let spec = parse_service_file_with_instance(
+        let mut spec = parse_service_file_with_instance(
             &source,
             Some(name.to_string()),
             Some(&instance),
         );
+        apply_dropins(&mut spec, &self.paths, Some(&instance));
         if spec.exec_start.is_empty() {
             return false;
         }
@@ -373,6 +389,110 @@ impl Supervisor {
         self.states
             .insert(name.to_string(), UnitState::new(spec));
         true
+    }
+
+    fn build_child_env(&self, spec: &UnitSpec) -> BTreeMap<String, String> {
+        let mut env = self.manager_env.clone();
+        if let Some(child_rt) = env
+            .get("OHOS_SYSTEMD_CHILD_RUNTIME_DIR")
+            .cloned()
+            .filter(|v| !v.is_empty())
+        {
+            let rt_path = std::path::PathBuf::from(&child_rt);
+            let _ = fs::create_dir_all(&rt_path);
+            let _ = fs::set_permissions(&rt_path, fs::Permissions::from_mode(0o700));
+            env.insert("XDG_RUNTIME_DIR".to_string(), child_rt);
+        }
+        if let Some(tmpdir) = env.get("TMPDIR").cloned().filter(|v| !v.is_empty()) {
+            let _ = fs::create_dir_all(&tmpdir);
+        }
+        for (k, raw_v) in &spec.environment {
+            let mut val = raw_v.clone();
+            if val.contains('$') {
+                for (ek, ev) in &env {
+                    let braced = format!("${{{ek}}}");
+                    if val.contains(&braced) {
+                        val = val.replace(&braced, ev);
+                    }
+                }
+            }
+            env.insert(k.clone(), val);
+        }
+        env
+    }
+
+    fn run_aux_command(
+        &self,
+        cmd_parts: &[String],
+        cwd: &std::path::Path,
+        env: &BTreeMap<String, String>,
+        log_path: &std::path::Path,
+        err_log_path: &std::path::Path,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        if cmd_parts.is_empty() {
+            return Ok(());
+        }
+        let (ignore_err, bin) = if let Some(stripped) = cmd_parts[0].strip_prefix('-') {
+            (true, stripped)
+        } else {
+            (false, cmd_parts[0].as_str())
+        };
+        if bin.is_empty() {
+            return Ok(());
+        }
+        let out_file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+            .map_err(|err| format!("open log {}: {err}", log_path.display()))?;
+        let err_file = if err_log_path == log_path {
+            out_file
+                .try_clone()
+                .map_err(|err| format!("clone log handle: {err}"))?
+        } else {
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(err_log_path)
+                .map_err(|err| format!("open err log {}: {err}", err_log_path.display()))?
+        };
+        let mut cmd = Command::new(bin);
+        cmd.args(&cmd_parts[1..]);
+        cmd.current_dir(cwd);
+        cmd.env_clear();
+        cmd.envs(env);
+        cmd.stdin(Stdio::null());
+        cmd.stdout(Stdio::from(out_file));
+        cmd.stderr(Stdio::from(err_file));
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                if ignore_err {
+                    return Ok(());
+                }
+                return Err(format!("Failed to spawn {bin}: {err}"));
+            }
+        };
+        match wait_timeout(&mut child, timeout) {
+            Some(status) if status.success() => Ok(()),
+            Some(status) => {
+                if ignore_err {
+                    Ok(())
+                } else {
+                    Err(format!("{bin} exited with code {}", exit_code_of(status)))
+                }
+            }
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if ignore_err {
+                    Ok(())
+                } else {
+                    Err(format!("{bin} timed out"))
+                }
+            }
+        }
     }
 
     fn spawn_unit(&mut self, name: &str) -> Result<(), String> {
@@ -388,21 +508,19 @@ impl Supervisor {
             return Err(format!("{name}: missing ExecStart"));
         }
         let log_path = resolve_log_path(&spec, &self.paths);
+        let err_log_path = resolve_error_log_path(&spec, &self.paths);
         if let Some(parent) = log_path.parent() {
             ensure_shared_dir(parent);
         }
+        if let Some(parent) = err_log_path.parent() {
+            ensure_shared_dir(parent);
+        }
         rotate_log_if_needed(&log_path);
-        let log_file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-            .map_err(|err| format!("open log {}: {err}", log_path.display()))?;
-        let log_err = log_file
-            .try_clone()
-            .map_err(|err| format!("clone log handle: {err}"))?;
+        if err_log_path != log_path {
+            rotate_log_if_needed(&err_log_path);
+        }
 
-        let mut env = self.manager_env.clone();
-        env.extend(spec.environment.clone());
+        let env = self.build_child_env(&spec);
         let mut cwd = spec
             .working_directory
             .as_ref()
@@ -412,26 +530,210 @@ impl Supervisor {
             cwd = self.paths.home.clone();
         }
 
-        let mut command = Command::new(&spec.exec_start[0]);
+        for pre_cmd in &spec.exec_start_pre {
+            if let Err(err) = self.run_aux_command(
+                pre_cmd,
+                &cwd,
+                &env,
+                &log_path,
+                &err_log_path,
+                Duration::from_secs(30),
+            ) {
+                if let Some(state) = self.states.get_mut(name) {
+                    state.active_state = "failed".to_string();
+                    state.sub_state = "failed".to_string();
+                    state.last_error = Some(format!("ExecStartPre: {err}"));
+                }
+                return Err(format!("{name}: ExecStartPre failed: {err}"));
+            }
+        }
+
+        let log_file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .map_err(|err| format!("open log {}: {err}", log_path.display()))?;
+        let log_err = if err_log_path == log_path {
+            log_file
+                .try_clone()
+                .map_err(|err| format!("clone log handle: {err}"))?
+        } else {
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&err_log_path)
+                .map_err(|err| format!("open err log {}: {err}", err_log_path.display()))?
+        };
+        let stdin_cfg = if let Some(in_spec) = &spec.standard_input {
+            if let Some(in_path) = parse_io_path(in_spec) {
+                match fs::File::open(&in_path) {
+                    Ok(f) => Stdio::from(f),
+                    Err(err) => {
+                        return Err(format!("open StandardInput {}: {err}", in_path.display()));
+                    }
+                }
+            } else {
+                Stdio::null()
+            }
+        } else {
+            Stdio::null()
+        };
+
+        let (ignore_main_err, main_bin) = if let Some(stripped) = spec.exec_start[0].strip_prefix('-') {
+            (true, stripped)
+        } else {
+            (false, spec.exec_start[0].as_str())
+        };
+        let nice_val = spec.nice;
+        let mut command = Command::new(main_bin);
         command.args(&spec.exec_start[1..]);
-        command.current_dir(cwd);
+        command.current_dir(&cwd);
         command.env_clear();
         command.envs(&env);
-        command.stdin(Stdio::null());
+        command.stdin(stdin_cfg);
         command.stdout(Stdio::from(log_file));
         command.stderr(Stdio::from(log_err));
         unsafe {
-            command.pre_exec(|| {
+            command.pre_exec(move || {
                 if libc::setsid() < 0 {
                     return Err(std::io::Error::last_os_error());
+                }
+                if let Some(level) = nice_val {
+                    libc::setpriority(libc::PRIO_PROCESS, 0, level);
                 }
                 Ok(())
             });
         }
-        let child = command
+        let mut child = command
             .spawn()
-            .map_err(|err| format!("{name}: Failed to spawn {}: {err}", spec.exec_start[0]))?;
+            .map_err(|err| format!("{name}: Failed to spawn {main_bin}: {err}"))?;
         let pid = child.id() as i32;
+
+        if spec.service_type == "oneshot" {
+            let status = wait_timeout(&mut child, Duration::from_secs(30));
+            let rc = match status {
+                Some(s) => exit_code_of(s),
+                None => {
+                    kill_group(pid, libc::SIGKILL);
+                    let _ = child.wait();
+                    124
+                }
+            };
+            if rc == 0 || ignore_main_err {
+                for post_cmd in &spec.exec_start_post {
+                    let _ = self.run_aux_command(
+                        post_cmd,
+                        &cwd,
+                        &env,
+                        &log_path,
+                        &err_log_path,
+                        Duration::from_secs(15),
+                    );
+                }
+                if let Some(state) = self.states.get_mut(name) {
+                    state.child = None;
+                    state.adopted = None;
+                    state.pid = 0;
+                    state.exit_code = Some(rc);
+                    state.manual_stop = false;
+                    state.restart_at = None;
+                    state.last_error = None;
+                    if spec.remain_after_exit {
+                        state.started_at = Some(Instant::now());
+                        state.active_state = "active".to_string();
+                        state.sub_state = "exited".to_string();
+                    } else {
+                        state.started_at = None;
+                        state.active_state = "inactive".to_string();
+                        state.sub_state = "dead".to_string();
+                    }
+                }
+                return Ok(());
+            }
+            if let Some(state) = self.states.get_mut(name) {
+                state.child = None;
+                state.adopted = None;
+                state.pid = 0;
+                state.exit_code = Some(rc);
+                state.active_state = "failed".to_string();
+                state.sub_state = "failed".to_string();
+                state.last_error = Some(format!("oneshot exited with code {rc}"));
+            }
+            return Err(format!("{name}: oneshot exited with code {rc}"));
+        }
+
+        if spec.service_type == "forking" {
+            let parent_status = wait_timeout(&mut child, Duration::from_secs(5));
+            if let Some(status) = parent_status {
+                let rc = exit_code_of(status);
+                if rc != 0 && !ignore_main_err {
+                    if let Some(state) = self.states.get_mut(name) {
+                        state.child = None;
+                        state.pid = 0;
+                        state.exit_code = Some(rc);
+                        state.active_state = "failed".to_string();
+                        state.sub_state = "failed".to_string();
+                        state.last_error = Some(format!("forking launcher exited with code {rc}"));
+                    }
+                    return Err(format!("{name}: forking launcher exited with code {rc}"));
+                }
+                let mut daemon_pid: i32 = 0;
+                if let Some(pid_path) = &spec.pid_file {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    while Instant::now() < deadline {
+                        if let Ok(text) = fs::read_to_string(pid_path) {
+                            if let Ok(p) = text.trim().parse::<i32>() {
+                                if p > 1 && proc_starttime(p).is_some() {
+                                    daemon_pid = p;
+                                    break;
+                                }
+                            }
+                        }
+                        thread::sleep(Duration::from_millis(40));
+                    }
+                }
+                if daemon_pid > 1 {
+                    let start = proc_starttime(daemon_pid);
+                    if let Some(state) = self.states.get_mut(name) {
+                        state.child = None;
+                        state.pid = daemon_pid;
+                        state.adopted = start;
+                        state.started_at = Some(Instant::now());
+                        state.active_state = "active".to_string();
+                        state.sub_state = "running".to_string();
+                        state.exit_code = None;
+                        state.manual_stop = false;
+                        state.restart_at = None;
+                        state.last_error = None;
+                    }
+                    write_unit_record(&self.paths, name, daemon_pid);
+                    for post_cmd in &spec.exec_start_post {
+                        let _ = self.run_aux_command(
+                            post_cmd,
+                            &cwd,
+                            &env,
+                            &log_path,
+                            &err_log_path,
+                            Duration::from_secs(15),
+                        );
+                    }
+                    return Ok(());
+                }
+                if let Some(state) = self.states.get_mut(name) {
+                    state.child = None;
+                    state.pid = 0;
+                    state.adopted = None;
+                    state.started_at = Some(Instant::now());
+                    state.active_state = "active".to_string();
+                    state.sub_state = "exited".to_string();
+                    state.exit_code = Some(rc);
+                    state.manual_stop = false;
+                    state.restart_at = None;
+                }
+                return Ok(());
+            }
+        }
+
         if let Some(state) = self.states.get_mut(name) {
             state.child = Some(child);
             state.pid = pid;
@@ -442,8 +744,19 @@ impl Supervisor {
             state.manual_stop = false;
             state.restart_at = None;
             state.adopted = None;
+            state.last_error = None;
         }
         write_unit_record(&self.paths, name, pid);
+        for post_cmd in &spec.exec_start_post {
+            let _ = self.run_aux_command(
+                post_cmd,
+                &cwd,
+                &env,
+                &log_path,
+                &err_log_path,
+                Duration::from_secs(15),
+            );
+        }
         Ok(())
     }
 
@@ -513,6 +826,9 @@ impl Supervisor {
         }
         if let Some(state) = self.states.get_mut(&name) {
             state.restart_at = None;
+            state.start_limit_hit = false;
+            state.restart_timestamps.clear();
+            state.last_error = None;
         }
         for dep in requires {
             if self.states.contains_key(&dep) {
@@ -554,6 +870,7 @@ impl Supervisor {
         state.sub_state = "stop-sigterm".to_string();
         let exec_stop = state.spec.exec_stop.clone();
         let pid = state.pid;
+        let stop_timeout = Duration::from_secs_f64(state.spec.timeout_stop_sec.max(0.5));
 
         if !exec_stop.is_empty() {
             let mut stop_cmd = Command::new(&exec_stop[0]);
@@ -563,7 +880,7 @@ impl Supervisor {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
             if let Ok(mut stop_child) = stop_cmd.spawn() {
-                if wait_timeout(&mut stop_child, Duration::from_secs(5)).is_none() {
+                if wait_timeout(&mut stop_child, stop_timeout).is_none() {
                     let _ = stop_child.kill();
                     let _ = stop_child.wait();
                 }
@@ -571,9 +888,9 @@ impl Supervisor {
         }
 
         let adopted = self.states.get(&name).map(|s| s.adopted.is_some()).unwrap_or(false);
-        if adopted {
+        if adopted && pid > 1 {
             kill_group(pid, libc::SIGTERM);
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + stop_timeout;
             while proc_starttime(pid).is_some() && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(20));
             }
@@ -590,7 +907,7 @@ impl Supervisor {
             let already_done = matches!(child_ref.try_wait(), Ok(Some(_)));
             if !already_done {
                 kill_group(pid, libc::SIGTERM);
-                if wait_timeout(child_ref, Duration::from_secs(3)).is_none() {
+                if wait_timeout(child_ref, stop_timeout).is_none() {
                     kill_group(pid, libc::SIGKILL);
                     let _ = wait_timeout(child_ref, Duration::from_secs(2));
                 }
@@ -618,14 +935,76 @@ impl Supervisor {
 
     fn reload_unit(&mut self, raw_name: &str) -> Value {
         let name = normalize_unit_name(raw_name);
-        let Some(state) = self.states.get(&name) else {
+        let Some((running, pid, spec)) = self
+            .states
+            .get(&name)
+            .map(|s| (s.running(), s.pid, s.spec.clone()))
+        else {
             return self.error_response(&format!("Unit {name} not found."), 4);
         };
-        if state.running() {
-            kill_group(state.pid, libc::SIGHUP);
-            return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+        if running {
+            if !spec.exec_reload.is_empty() {
+                let mut env = self.build_child_env(&spec);
+                env.insert("MAINPID".to_string(), pid.to_string());
+                let mut cwd = spec
+                    .working_directory
+                    .as_ref()
+                    .map(|value| crate::common::expanduser(value))
+                    .unwrap_or_else(|| self.paths.home.clone());
+                if !cwd.is_dir() {
+                    cwd = self.paths.home.clone();
+                }
+                let log_path = resolve_log_path(&spec, &self.paths);
+                let err_log_path = resolve_error_log_path(&spec, &self.paths);
+                if let Err(err) = self.run_aux_command(
+                    &spec.exec_reload,
+                    &cwd,
+                    &env,
+                    &log_path,
+                    &err_log_path,
+                    Duration::from_secs(15),
+                ) {
+                    return self.error_response(&format!("{name}: ExecReload failed: {err}"), 1);
+                }
+                return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+            }
+            if pid > 1 {
+                kill_group(pid, libc::SIGHUP);
+                return json!({"ok": true, "unit": self.unit_view(&name).unwrap()});
+            }
         }
         self.restart_unit(raw_name)
+    }
+
+    fn reset_failed(&mut self, raw_name: &str) -> Value {
+        if raw_name.trim().is_empty() {
+            for state in self.states.values_mut() {
+                state.start_limit_hit = false;
+                state.restart_timestamps.clear();
+                state.restarts = 0;
+                state.last_error = None;
+                if state.active_state == "failed" {
+                    state.active_state = "inactive".to_string();
+                    state.sub_state = "dead".to_string();
+                    state.restart_at = None;
+                }
+            }
+            return json!({"ok": true});
+        }
+        let name = normalize_unit_name(raw_name);
+        let Some(state) = self.states.get_mut(&name) else {
+            return self.error_response(&format!("Unit {name} not found."), 4);
+        };
+        state.start_limit_hit = false;
+        state.restart_timestamps.clear();
+        state.restarts = 0;
+        state.last_error = None;
+        if state.active_state == "failed" {
+            state.active_state = "inactive".to_string();
+            state.sub_state = "dead".to_string();
+            state.restart_at = None;
+        }
+        json!({"ok": true, "unit": self.unit_view(&name).unwrap()})
     }
 
     fn enable_unit(&mut self, raw_name: &str) -> Value {
@@ -776,8 +1155,10 @@ impl Supervisor {
                         state.restart_at = None;
                     } else {
                         let policy = state.spec.restart.as_str();
-                        let should_restart =
-                            policy == "always" || (policy == "on-failure" && rc != 0);
+                        let should_restart = policy == "always"
+                            || (policy == "on-failure" && rc != 0)
+                            || (policy == "on-success" && rc == 0)
+                            || (policy == "on-abnormal" && rc < 0);
                         if !should_restart {
                             if rc == 0 {
                                 state.active_state = "inactive".to_string();
@@ -785,22 +1166,43 @@ impl Supervisor {
                             } else {
                                 state.active_state = "failed".to_string();
                                 state.sub_state = "failed".to_string();
+                                state.last_error = Some(format!("exited with code {rc}"));
                             }
                             state.restart_at = None;
                         } else {
-                            state.restarts += 1;
-                            let base = state.spec.restart_sec.max(0.1);
-                            let exponent = (state.restarts.saturating_sub(1)).min(5) as i32;
-                            let delay = if uptime >= 5.0 {
-                                base
+                            let now = Instant::now();
+                            let window = Duration::from_secs_f64(
+                                state.spec.start_limit_interval_sec.max(1.0),
+                            );
+                            state
+                                .restart_timestamps
+                                .retain(|ts| now.saturating_duration_since(*ts) <= window);
+                            let burst = state.spec.start_limit_burst;
+                            if burst > 0 && state.restart_timestamps.len() >= burst as usize {
+                                state.start_limit_hit = true;
+                                state.active_state = "failed".to_string();
+                                state.sub_state = "start-limit-hit".to_string();
+                                state.restart_at = None;
+                                state.last_error = Some(format!(
+                                    "Start request repeated too quickly ({} restarts in {:.0}s)",
+                                    burst, state.spec.start_limit_interval_sec
+                                ));
                             } else {
-                                (base * 2f64.powi(exponent)).min(30.0)
-                            };
-                            state.active_state = "activating".to_string();
-                            state.sub_state = "auto-restart".to_string();
-                            state.restart_at =
-                                Some(Instant::now() + Duration::from_secs_f64(delay));
-                            needs_restart = true;
+                                state.restart_timestamps.push(now);
+                                state.restarts += 1;
+                                let base = state.spec.restart_sec.max(0.1);
+                                let exponent = (state.restarts.saturating_sub(1)).min(5) as i32;
+                                let delay = if uptime >= 5.0 {
+                                    base
+                                } else {
+                                    (base * 2f64.powi(exponent)).min(30.0)
+                                };
+                                state.active_state = "activating".to_string();
+                                state.sub_state = "auto-restart".to_string();
+                                state.restart_at =
+                                    Some(now + Duration::from_secs_f64(delay));
+                                needs_restart = true;
+                            }
                         }
                     }
                 }
@@ -880,6 +1282,7 @@ impl Supervisor {
             "stop" => (self.stop_unit(unit_arg), false),
             "restart" => (self.restart_unit(unit_arg), false),
             "reload" => (self.reload_unit(unit_arg), false),
+            "reset-failed" => (self.reset_failed(unit_arg), false),
             "enable" => (self.enable_unit(unit_arg), false),
             "disable" => (self.disable_unit(unit_arg), false),
             "start-enabled" => (self.start_enabled(), false),
@@ -1096,10 +1499,16 @@ pub fn main(argv: &[String]) -> i32 {
     ensure_shared_dir(&paths.runtime_dir);
     ensure_shared_dir(&paths.state_dir);
     ensure_shared_dir(&paths.log_dir);
+    rotate_log_if_needed(&paths.daemon_log);
 
     let listener = match bind_abstract(&paths.sock_addr) {
         Ok(value) => value,
         Err(err) => {
+            if err.contains("Address in use")
+                && send_once(&paths, &json!({"cmd": "ping"})).is_ok()
+            {
+                return 0;
+            }
             eprintln!("systemd-userd: {err}");
             return 1;
         }

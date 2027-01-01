@@ -5,15 +5,15 @@ class OhosSystemd < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 11
+  revision 12
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r12"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ed8c964862c1a3626032a7ffcd6d02f9848f2702ac6faf835c6d3aa745f2d984"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/ohos-systemd-v0.1.0-r13"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7751ae9700b71abb924be50346ef197d795a12ede84de4dcd2ad49b925630a97"
   end
 
   depends_on "rust" => :build
@@ -178,6 +178,62 @@ class OhosSystemd < Formula
       system bin/"systemctl", "--user", "stop", "echo-timer.timer"
       assert_equal "inactive", shell_output("#{bin}/systemctl --user is-active echo-timer.timer", 3).strip
       system bin/"systemctl", "--user", "stop", "echo-timer"
+
+      # Drop-in override + ExecStart= reset + StandardError fallback
+      (testpath/".config/systemd/user/override-test.service").write <<~INI
+        [Service]
+        ExecStart=/bin/sh -c "echo base-msg; sleep 30"
+        StandardError=append:#{testpath}/override-err.log
+      INI
+      (testpath/".config/systemd/user/override-test.service.d").mkpath
+      (testpath/".config/systemd/user/override-test.service.d/override.conf").write <<~INI
+        [Service]
+        ExecStartPre=/bin/sh -c "echo pre-hook >&2"
+        ExecStart=
+        ExecStart=/bin/sh -c "echo overridden-msg >&2; sleep 30"
+      INI
+      system bin/"systemctl", "--user", "daemon-reload"
+      assert_match "override.conf", shell_output("#{bin}/systemctl --user show override-test -p OverridePath")
+      system bin/"systemctl", "--user", "start", "override-test"
+      sleep 0.3
+      err_log = (testpath/"override-err.log").read
+      assert_match "pre-hook", err_log
+      assert_match "overridden-msg", err_log
+      system bin/"systemctl", "--user", "stop", "override-test"
+
+      # Type=oneshot + RemainAfterExit=yes
+      (testpath/".config/systemd/user/once.service").write <<~INI
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/bin/sh -c "echo oneshot-ran"
+      INI
+      system bin/"systemctl", "--user", "daemon-reload"
+      system bin/"systemctl", "--user", "start", "once"
+      assert_equal "active", shell_output("#{bin}/systemctl --user is-active once").strip
+      assert_match "SubState=exited", shell_output("#{bin}/systemctl --user show once -p SubState")
+      system bin/"systemctl", "--user", "stop", "once"
+
+      # StartLimitBurst circuit breaker + reset-failed
+      (testpath/".config/systemd/user/crasher.service").write <<~INI
+        [Unit]
+        StartLimitIntervalSec=30
+        StartLimitBurst=2
+
+        [Service]
+        ExecStart=/bin/sh -c "exit 2"
+        Restart=on-failure
+        RestartSec=0.1
+      INI
+      system bin/"systemctl", "--user", "daemon-reload"
+      system bin/"systemctl", "--user", "start", "crasher"
+      sleep 1.2
+      assert_match "ActiveState=failed", shell_output("#{bin}/systemctl --user show crasher -p ActiveState")
+      assert_match "SubState=start-limit-hit", shell_output("#{bin}/systemctl --user show crasher -p SubState")
+      assert_match "StartLimitHit=yes", shell_output("#{bin}/systemctl --user show crasher -p StartLimitHit")
+      system bin/"systemctl", "--user", "reset-failed", "crasher"
+      assert_match "ActiveState=inactive", shell_output("#{bin}/systemctl --user show crasher -p ActiveState")
+      assert_match "StartLimitHit=no", shell_output("#{bin}/systemctl --user show crasher -p StartLimitHit")
     ensure
       pid_file = testpath/".run/ohos-systemd/systemd-userd.pid"
       system bin/"systemctl", "--user", "shutdown" if pid_file.exist?
