@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 58
+  revision 59
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r62"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "7763d85b0d146e113e7641b596b99b0194071096f7bc62c5f855afad71398ac3"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r63"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "114bd28fd16976650166623d34b5230ab59530ac5303f3b71603dd547e5bb7d0"
   end
 
   depends_on "node" => :build
@@ -26,11 +26,20 @@ class BrewuiDesktop < Formula
   depends_on "brew-services"
   depends_on "ohos-app"
 
+  patch_root = Pathname(__dir__).parent.parent
+
   # Upstream gpui-ohos HEAD bundles gpui 0.3.0, wgpu 31 (with Huawei Maleoon
-  # Vulkan fix), and openharmony-ability 1.0.0-beta.11 without local patches.
+  # Vulkan fix), and openharmony-ability 1.0.0-beta.11. Keep the two small OHOS
+  # patches not yet upstreamed (ArkUI axis scroll sign flip + CJK fallback filter).
   resource "gpui-ohos" do
     url "https://github.com/ohos-rs/gpui-ohos/archive/bba0a2432f7d640d2769e5583c2c602bea5dcd94.tar.gz"
     sha256 "2eacf6a2a95be4c5a70085458db1b5fdfd35a88f4611d6f642c943f79dba3afc"
+
+    Dir[(patch_root/"Patches/brewui-desktop/gpui-ohos/*.patch").to_s].each do |path|
+      patch do
+        file Pathname(path).relative_path_from(patch_root).to_s
+      end
+    end
   end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
