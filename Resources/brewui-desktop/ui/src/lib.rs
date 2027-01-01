@@ -117,9 +117,13 @@ fn openharmony_app(app: OpenHarmonyApp) {
             window_decorations: Some(WindowDecorations::Client),
             ..Default::default()
         };
-        if let Err(error) = cx.open_window(options, |_window, cx| cx.new(BrewUi::new)) {
-            log::error!("failed to open BrewUI window: {error}");
-        }
+        let open_task = cx.open_window(options, |_window, cx| cx.new(BrewUi::new));
+        cx.spawn(async move |_cx| {
+            if let Err(error) = open_task.await {
+                log::error!("failed to open BrewUI window: {error}");
+            }
+        })
+        .detach();
         cx.activate(true);
     });
     APPLICATION.with(|slot| {

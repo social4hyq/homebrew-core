@@ -7,15 +7,15 @@ class BrewuiDesktop < Formula
   version "0.4.0"
   sha256 "885654691d14b1d52517f70c91704a72f064a7b2328d8dc99711ec7176d2e181"
   license "MIT"
-  revision 57
+  revision 58
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r61"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "ae8267c0e1cb7bd07c866362af138acff524603a43cc53bca0e2d25e24f4d8ca"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/brewui-desktop-v0.4.0-r62"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "7763d85b0d146e113e7641b596b99b0194071096f7bc62c5f855afad71398ac3"
   end
 
   depends_on "node" => :build
@@ -26,41 +26,11 @@ class BrewuiDesktop < Formula
   depends_on "brew-services"
   depends_on "ohos-app"
 
-  patch_root = Pathname(__dir__).parent.parent
-
-  # GPUI + OHOS platform crates pinned to the Herdr-proven versions. The patches
-  # carry the OHOS input/IME/text/renderer fixes for this crate set.
-  resource "gpui-pre" do
-    url "https://static.crates.io/crates/gpui-pre/gpui-pre-0.3.14.crate"
-    sha256 "ab22c23c1304a0b3f34f64568f59a4ce2abbfab3727273a90c66b37924d31089"
-
-    Dir[(patch_root/"Patches/brewui-desktop/gpui-pre/*.patch").to_s].each do |path|
-      patch do
-        file Pathname(path).relative_path_from(patch_root).to_s
-      end
-    end
-  end
-
+  # Upstream gpui-ohos HEAD bundles gpui 0.3.0, wgpu 31 (with Huawei Maleoon
+  # Vulkan fix), and openharmony-ability 1.0.0-beta.11 without local patches.
   resource "gpui-ohos" do
-    url "https://static.crates.io/crates/gpui-ohos/gpui-ohos-0.0.1-beta.0.crate"
-    sha256 "77231f68750da0ae969c9b6d8054a82376ebcc522d0baff57a4a2bd434f331ce"
-
-    Dir[(patch_root/"Patches/brewui-desktop/gpui-ohos/*.patch").to_s].each do |path|
-      patch do
-        file Pathname(path).relative_path_from(patch_root).to_s
-      end
-    end
-  end
-
-  resource "openharmony-ability" do
-    url "https://static.crates.io/crates/openharmony-ability/openharmony-ability-1.0.0-beta.5.crate"
-    sha256 "c3d65db22273d3afdef8fd8eb9411546243aae365236829e67a8deca79eed5f1"
-
-    Dir[(patch_root/"Patches/brewui-desktop/openharmony-ability/*.patch").to_s].each do |path|
-      patch do
-        file Pathname(path).relative_path_from(patch_root).to_s
-      end
-    end
+    url "https://github.com/ohos-rs/gpui-ohos/archive/bba0a2432f7d640d2769e5583c2c602bea5dcd94.tar.gz"
+    sha256 "2eacf6a2a95be4c5a70085458db1b5fdfd35a88f4611d6f642c943f79dba3afc"
   end
 
   # Publicly mirrored official CLT replaces the private electron-ohos-ci image.
@@ -86,7 +56,6 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/entry/hvigorfile.ts
     Resources/brewui-desktop/app/entry/obfuscation-rules.txt
     Resources/brewui-desktop/app/entry/oh-package.json5
-    Resources/brewui-desktop/app/entry/oh-package-lock.json5
     Resources/brewui-desktop/app/entry/src/main/cpp/brewui_bridge.c
     Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/index.d.ts
     Resources/brewui-desktop/app/entry/src/main/cpp/types/libbrewui_bridge/oh-package.json5
@@ -111,7 +80,6 @@ class BrewuiDesktop < Formula
     Resources/brewui-desktop/app/entry/src/main/resources/dark/element/color.json
     Resources/brewui-desktop/app/hvigor/hvigor-config.json5
     Resources/brewui-desktop/app/hvigorfile.ts
-    Resources/brewui-desktop/app/oh-package-lock.json5
     Resources/brewui-desktop/app/oh-package.json5
     Resources/brewui-desktop/host/Cargo.lock
     Resources/brewui-desktop/host/Cargo.toml
@@ -216,12 +184,9 @@ class BrewuiDesktop < Formula
            "-L#{sysroot}/usr/lib/aarch64-linux-ohos", "-lace_napi.z", "-Wl,-z,global",
            "-o", libs/"libbrewui_bridge.so"
 
-    # Build the GPUI interface as an OHOS cdylib and install the patched crate
-    # sources into its vendor directory.
+    # Build the GPUI interface as an OHOS cdylib using upstream gpui-ohos.
     (ui_src/"vendor").mkpath
-    resource("gpui-pre").stage(ui_src/"vendor/gpui-pre")
     resource("gpui-ohos").stage(ui_src/"vendor/gpui-ohos")
-    resource("openharmony-ability").stage(ui_src/"vendor/openharmony-ability")
 
     ENV["OHOS_NDK_HOME"] = ndk.to_s
     stubs = buildpath/"target/ohos-stubs"
