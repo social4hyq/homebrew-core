@@ -500,7 +500,8 @@ function cmdQuery(o) {
   const r = hdc(["-t", dev, "shell", "bm", "dump", "-n", o.bundle_id]);
   const report = (installed, extra = {}) => {
     emit({ protocol_version: 1, command: "query", bundle_id: o.bundle_id,
-      installed, version_name: null, version_code: null, running: null, ...extra });
+      installed, version_name: null, version_code: null,
+      distribution_type: null, provision_type: null, running: null, ...extra });
   };
   const doc = parseBundleDump(r.stdout);
   if (!doc) {
@@ -518,9 +519,18 @@ function cmdQuery(o) {
     process.exit(1);
   }
   const ps = hdc(["-t", dev, "shell", "ps", "-ef"]);
+  const appInfo = doc.applicationInfo || {};
+  const distributionType = typeof appInfo.appDistributionType === "string"
+    ? appInfo.appDistributionType
+    : (typeof doc.appDistributionType === "string" ? doc.appDistributionType : null);
+  const provisionType = typeof appInfo.appProvisionType === "string"
+    ? appInfo.appProvisionType
+    : (typeof doc.appProvisionType === "string" ? doc.appProvisionType : null);
   report(true, {
     version_name: typeof doc.versionName === "string" ? doc.versionName : null,
     version_code: Number.isInteger(doc.versionCode) ? doc.versionCode : null,
+    distribution_type: distributionType,
+    provision_type: provisionType,
     running: processRunning(ps.stdout, o.bundle_id),
   });
 }

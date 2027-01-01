@@ -7,7 +7,7 @@ class OhosDevice < Formula
   version "1.0.0"
   sha256 "110172bfa6840fe87338df06bb8da474d0962025723dab791006d67675be2466"
   license "MIT"
-  revision 8
+  revision 9
 
   livecheck do
     skip "Source lives in this tap"
