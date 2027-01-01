@@ -337,6 +337,70 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   await assert.rejects(fetch(new URL('/web-index.html', event.url)));
 });
 
+test('embedded runtime staging survives cold starts and refreshes after upgrade or tampering', async (t) => {
+  const ctx = await setup(t);
+  const libs = path.join(ctx.dir, 'libs');
+  const runtime = path.join(ctx.app, 'orca');
+  fs.mkdirSync(libs);
+  fs.mkdirSync(path.join(runtime, 'web'), { recursive: true });
+  fs.mkdirSync(path.join(runtime, 'out/cli'), { recursive: true });
+  fs.copyFileSync(fakeOrca, path.join(runtime, 'orcad-server.js'));
+  fs.copyFileSync(fakeOrca, path.join(runtime, 'out/cli/index.js'));
+  fs.writeFileSync(path.join(runtime, 'web/web-index.html'), '');
+  fs.copyFileSync(path.join(__dirname, '../embedded/native-preload.cjs'), path.join(ctx.app, 'native-preload.cjs'));
+  fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
+  const tagLog = path.join(ctx.dir, 'runtime-tag.log');
+  const writeRuntime = (tag) => {
+    fs.writeFileSync(path.join(libs, 'node.bin'),
+      `#!/bin/sh\necho "${tag}" >> "${tagLog}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(libs, 'pty.node'), `ADDON-PTY-${tag}`);
+    fs.writeFileSync(path.join(libs, 'watcher.node'), `ADDON-WATCHER-${tag}`);
+  };
+  writeRuntime('v1');
+  const start = () => ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1' });
+  const stop = async (run) => { run.send('quit'); await run.exited; };
+  const stagedDir = path.join(ctx.dir, 'userData/orca-data/runtime');
+  const staged = (name) => path.join(stagedDir, name);
+
+  // First launch stages verified copies and makes the Node runtime executable.
+  let run = start();
+  await until(() => run.events.some(isLink), 'first embedded pairing link');
+  assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v1');
+  assert.equal(fs.readFileSync(staged('watcher.node'), 'utf8'), 'ADDON-WATCHER-v1');
+  assert.match(fs.readFileSync(staged('node.bin'), 'utf8'), /echo "v1"/);
+  assert.equal(fs.statSync(staged('node.bin')).mode & 0o777, 0o700);
+  const firstInodes = Object.fromEntries(['node.bin', 'pty.node', 'watcher.node']
+    .map((name) => [name, fs.statSync(staged(name)).ino]));
+  await stop(run);
+
+  // A second cold start verifies the existing copies and leaves them in place.
+  run = start();
+  await until(() => run.events.some(isLink), 'second embedded pairing link');
+  for (const name of ['node.bin', 'pty.node', 'watcher.node']) {
+    assert.equal(fs.statSync(staged(name)).ino, firstInodes[name], `cold start reuses ${name}`);
+  }
+  assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v1');
+  await stop(run);
+
+  // Upgrading the packaged runtime refreshes all staged files; a corrupted
+  // staged addon is replaced with the verified package copy as well.
+  writeRuntime('v2');
+  fs.writeFileSync(staged('pty.node'), 'CORRUPTED');
+  run = start();
+  await until(() => run.events.some(isLink), 'upgrade embedded pairing link');
+  assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v2');
+  assert.equal(fs.readFileSync(staged('watcher.node'), 'utf8'), 'ADDON-WATCHER-v2');
+  assert.match(fs.readFileSync(staged('node.bin'), 'utf8'), /echo "v2"/);
+  for (const name of ['node.bin', 'pty.node', 'watcher.node']) {
+    assert.notEqual(fs.statSync(staged(name)).ino, firstInodes[name], `upgrade refreshes ${name}`);
+  }
+  await stop(run);
+  const tags = fs.readFileSync(tagLog, 'utf8').trim().split('\n');
+  assert.ok(tags.includes('v1'));
+  assert.ok(tags.includes('v2'));
+  assert.equal(tags.at(-1), 'v2');
+});
+
 test('window chrome IPC serves only the shell window and drives edit, view, window, zoom, settings and quit', async (t) => {
   const ctx = await setup(t);
   const run = ctx.start({ DIALOG_RESPONSE: '0', FAKE_AGENTS: JSON.stringify([{ state: 'working' }]) });
