@@ -74,12 +74,18 @@ if(process.argv[2]==="doctor") {
     console.log(JSON.stringify({protocol_version:1,tools:{node:true,unzip:true,bash:true},profile:{name,exists:false,ready:false,kind:null,code:"HAP_PROFILE_MISSING",problems:[{code:"HAP_PROFILE_MISSING",detail:"尚未配置签名 profile",fix:{kind:"command",command:"ohos-hap auth login",steps:["运行 ohos-hap auth login"]}}]},auth}));
     process.exit(0);
   }
-  const ready=process.env.FAKE_PROFILE_READY!=="0";
-  const authState=process.env.FAKE_AUTH_STATE||(kind==="external-material"?"not-required":"logged-in");
-  const auth = authState==="logged-in" ? {state:"logged-in",ok:true}
-    : authState==="not-logged-in" ? {state:"not-logged-in",ok:false,code:"HAP_AUTH_REQUIRED",detail:"尚未登录华为开发者账号",fix:{kind:"command",command:"ohos-hap auth login",steps:["运行 ohos-hap auth login"]}}
-    : {state:authState,ok:authState==="not-required"};
-  console.log(JSON.stringify({protocol_version:1,tools:{node:true,unzip:true,bash:true},profile:{name,exists:true,ready,kind,bundle_id:"com.example.app",code:ready?null:"HAP_PROFILE_INVALID",problems:ready?[]:[{code:"HAP_PROFILE_INVALID",detail:"签名材料缺失",fix:{kind:"manual",steps:["修复签名材料后重试"]}}]},auth}));
+  const refreshed = !!(process.env.FAKE_ACL_REFRESHED && fs.existsSync(process.env.FAKE_ACL_REFRESHED));
+  const expired = process.env.FAKE_P7B_EXPIRED === "1" && !refreshed;
+  const expiresDays = process.env.FAKE_P7B_EXPIRES_IN_DAYS !== undefined ? Number(process.env.FAKE_P7B_EXPIRES_IN_DAYS) : (expired ? -1 : null);
+  const ready = !expired && process.env.FAKE_PROFILE_READY !== "0";
+  const authState = process.env.FAKE_AUTH_STATE || (kind === "external-material" ? "not-required" : "logged-in");
+  const auth = authState === "logged-in" ? { state: "logged-in", ok: true }
+    : authState === "not-logged-in" ? { state: "not-logged-in", ok: false, code: "HAP_AUTH_REQUIRED", detail: "尚未登录华为开发者账号", fix: { kind: "command", command: "ohos-hap auth login", steps: ["运行 ohos-hap auth login"] } }
+    : { state: authState, ok: authState === "not-required" };
+  const problems = expired
+    ? [{ code: "HAP_PROFILE_EXPIRED", detail: "签名 profile 的调试证书（p7b）已过期", fix: { kind: "command", command: "ohos-app install <应用>", steps: ["重新运行 ohos-app install 自动刷新"] } }]
+    : ready ? [] : [{ code: "HAP_PROFILE_INVALID", detail: "签名材料缺失", fix: { kind: "manual", steps: ["修复签名材料后重试"] } }];
+  console.log(JSON.stringify({ protocol_version: 1, tools: { node: true, unzip: true, bash: true }, profile: { name, exists: true, ready, kind, bundle_id: "com.example.app", code: problems[0]?.code || null, p7b_expired: expired, p7b_expires_in_days: expiresDays, problems }, auth }));
   process.exit(0);
 }
 if(process.argv[2]==="profile" && process.argv[3]==="show") {
@@ -1333,6 +1339,58 @@ test("sync: human mode reports a plain error when no device is connected", () =>
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /Error: no device connected; connect one or pass --device/);
   assert.doesNotMatch(res.stdout, /protocol_version/);
+});
+
+test("doctor: expired vendor-debug profile requires login when logged out", () => {
+  const res = run(["doctor", "demo-desktop"], {
+    ...env, FAKE_P7B_EXPIRED: "1", FAKE_AUTH_STATE: "not-logged-in",
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const d = JSON.parse(res.stdout);
+  assert.equal(d.ready, false);
+  const authCheck = d.checks.find((c) => c.code === "HAP_AUTH_REQUIRED");
+  assert.ok(authCheck, "expected HAP_AUTH_REQUIRED when expired profile cannot refresh without login");
+  assert.match(authCheck.summary, /已过期/);
+});
+
+test("install: expired vendor-debug profile auto-refreshes when logged in", () => {
+  const refreshLog = path.join(tmp, "expired-refresh.log");
+  const refreshedMarker = path.join(tmp, "expired-refreshed");
+  const res = run(["install", "demo-desktop", "--human", "--method", "hdc"], {
+    ...env, FAKE_P7B_EXPIRED: "1", FAKE_AUTH_STATE: "logged-in",
+    FAKE_ACL_REFRESH_LOG: refreshLog, FAKE_ACL_REFRESHED: refreshedMarker,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.ok(fs.existsSync(refreshLog), "expected profile refresh to run for expired p7b");
+  assert.match(res.stdout, /Refreshing expired signing profile/);
+  assert.doesNotMatch(res.stdout, /\n\n/);
+});
+
+test("install: --human auto-installs missing desktop formula via brew", () => {
+  const brewLog = path.join(tmp, "fake-brew.log");
+  const fakeBrew = fakeBin("fake-brew.cjs", `
+    const fs = require("node:fs");
+    const path = require("node:path");
+    fs.appendFileSync(${JSON.stringify(brewLog)}, process.argv.slice(2).join(" ") + "\\n");
+    const src = path.join(process.env.HOMEBREW_PREFIX, "opt", "demo-desktop");
+    const dst = path.join(process.env.HOMEBREW_PREFIX, "opt", "auto-fetched-desktop");
+    fs.cpSync(src, dst, { recursive: true });
+    const oldShare = path.join(dst, "share", "demo-desktop");
+    const newShare = path.join(dst, "share", "auto-fetched-desktop");
+    fs.renameSync(oldShare, newShare);
+    const appJson = path.join(newShare, "ohos", "app.json");
+    const doc = JSON.parse(fs.readFileSync(appJson, "utf8"));
+    doc.id = "social4hyq/core/auto-fetched-desktop";
+    doc.signing_profile = "auto-fetched-desktop";
+    fs.writeFileSync(appJson, JSON.stringify(doc, null, 2));
+  `);
+  const res = run(["install", "auto-fetched-desktop", "--human", "--method", "hdc"], {
+    ...env, OHOS_APP_BREW_BIN: fakeBrew,
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(fs.readFileSync(brewLog, "utf8"), /install social4hyq\/core\/auto-fetched-desktop/);
+  assert.match(res.stdout, /running brew install social4hyq\/core\/auto-fetched-desktop/);
+  assert.match(res.stdout, /==> Installed/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

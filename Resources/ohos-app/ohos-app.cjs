@@ -105,11 +105,15 @@ function readDescriptorEntry(e) {
   if (doc.id !== shortToId(e.formula)) fail("ERR_INVALID_REQUEST", `descriptor id mismatch: ${doc.id}`);
   return { doc, dir: path.dirname(e.path) };
 }
-function loadDescriptor(id) {
+function findDescriptor(id) {
   const entries = enumerateDescriptors();
   const e = entries.find((x) => shortToId(x.formula) === id || x.formula === id);
-  if (!e) fail("ERR_INVALID_REQUEST", `no installed desktop formula for id: ${id}`);
-  return readDescriptorEntry(e);
+  return e ? readDescriptorEntry(e) : null;
+}
+function loadDescriptor(id) {
+  const entry = findDescriptor(id);
+  if (!entry) fail("ERR_INVALID_REQUEST", `no installed desktop formula for id: ${id}`);
+  return entry;
 }
 function resolvePath(base, rel) {
   // allow only paths that resolve inside the canonical keg (prefix/opt/<formula>)
@@ -528,6 +532,7 @@ function signingChecksFromDoctor(hapDoc, profileName) {
   const profile = hapDoc.profile;
   const auth = hapDoc.auth || { state: "not-checked" };
   let profileMissing = false;
+  let profileExpired = false;
   if (profile) {
     if (!profile.exists) {
       profileMissing = true;
@@ -553,8 +558,40 @@ function signingChecksFromDoctor(hapDoc, profileName) {
             fix: authFix, retryable: true,
           }));
       }
+    } else if (profile.p7b_expired === true) {
+      profileExpired = true;
+      const first = (profile.problems || []).find((p) => p.code === "HAP_PROFILE_EXPIRED") ||
+        (profile.problems || [])[0] || {};
+      if (profile.kind === "vendor-debug") {
+        if (auth.state === "logged-in") {
+          checks.push(makeCheck("signing.profile", "签名 Profile", "ok",
+            `profile ${profileName} 调试证书已过期，将在安装时自动刷新`));
+        } else if (auth.code === "HAP_AUTH_REQUIRED" || auth.state === "not-logged-in") {
+          checks.push(makeCheck("signing.auth", "华为开发者账号登录", "action_required",
+            `profile ${profileName} 调试证书已过期，刷新前需要先登录华为开发者账号`, {
+              code: "HAP_AUTH_REQUIRED", detail: auth.detail || "尚未登录华为开发者账号",
+              fix: auth.fix || DEFAULT_AUTH_FIX, retryable: true,
+            }));
+        } else {
+          checks.push(makeCheck("signing.profile", "签名 Profile", "action_required",
+            `profile ${profileName} 调试证书已过期`, {
+              code: "HAP_PROFILE_EXPIRED", detail: first.detail || null,
+              fix: first.fix || DEFAULT_AUTH_FIX, retryable: true,
+            }));
+        }
+      } else {
+        checks.push(makeCheck("signing.profile", "签名 Profile", "action_required",
+          `profile ${profileName} 签名证书（p7b）已过期`, {
+            code: "HAP_PROFILE_EXPIRED", detail: first.detail || null,
+            fix: first.fix || null, retryable: true,
+          }));
+      }
     } else if (profile.ready) {
       checks.push(makeCheck("signing.profile", "签名 Profile", "ok", `profile ${profileName} 就绪`));
+      if (typeof profile.p7b_expires_in_days === "number" && profile.p7b_expires_in_days >= 0 && profile.p7b_expires_in_days <= 7) {
+        checks.push(makeCheck("signing.expiry", "签名 Profile 有效期", "warn",
+          `profile ${profileName} 将在 ${profile.p7b_expires_in_days} 天内过期`));
+      }
       if (auth.state === "not-logged-in") {
         checks.push(makeCheck("signing.auth", "华为开发者账号登录", "warn",
           "未登录华为开发者账号（当前签名材料可用；刷新 ACL 权限时需要登录）", {
@@ -576,7 +613,7 @@ function signingChecksFromDoctor(hapDoc, profileName) {
         }));
     }
   }
-  return { checks, profileMissing, profileKind: profile?.kind || null };
+  return { checks, profileMissing, profileExpired, profileKind: profile?.kind || null };
 }
 
 function descriptorPermissionNames(doc, dir, variant) {
@@ -743,7 +780,7 @@ function collectDoctorChecks({ id, device, hapBin, devBin, variant }) {
   checks.push(...signing.checks);
   const ready = checks.every((c) => c.status === "ok" || c.status === "skipped" || c.status === "warn");
   return { checks, tools, devDiag, hapDoc, profileName, profileMissing: signing.profileMissing,
-    profileKind: signing.profileKind, configRoot, ready };
+    profileExpired: signing.profileExpired, profileKind: signing.profileKind, configRoot, ready };
 }
 
 function printChecklist(checks, write = (line) => process.stdout.write(line)) {
@@ -777,7 +814,7 @@ function waitForLine(prompt) {
 // SDK's PermissionDefinitions and the profile's p7b) — ohos-app does not read
 // p7b internals itself. If the profile is missing or insufficient, refresh it
 // against the assembled HAP, which carries the ACL permissions in its module.json.
-function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { onRefresh, profileKind } = {}) {
+function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { onRefresh, profileKind, forceRefresh } = {}) {
   const env = sanitizedEnv();
   const covered = () => {
     const r = spawnSync(hapBin, ["profile", "acl-covers", profileName, "--hap", assembledHap], {
@@ -796,7 +833,7 @@ function ensureAclProfile(hapBin, profileName, assembledHap, bundleId, doc, { on
   };
 
   let verdict = covered();
-  if (verdict && verdict.covers === true && profileBundle() === bundleId) return;
+  if (!forceRefresh && verdict && verdict.covers === true && profileBundle() === bundleId) return;
 
   if (profileKind === "external-material") {
     const missing = (verdict && verdict.missing_acls) || [];
@@ -1129,13 +1166,16 @@ function cmdSync(o) {
         : "==> Everything is up to date");
     } else {
       let index = 0;
+      const interactiveSync = !o.no_prompt &&
+        !!(process.stdin && process.stdin.isTTY) && !!(process.stdout && process.stdout.isTTY);
       for (const app of apps) {
         if (app.action !== "install") continue;
         index += 1;
         const verb = app.state === "update_available" ? "Updating" : "Installing";
         progress(`==> [${index}/${pending}] ${verb} ${short(app.id)}${detail(app)}`);
         cmdInstall({ _: ["install", app.id], device, ensure_acl: true,
-          human: true, guided: false, progress_prefix: `[${index}/${pending}]` });
+          human: true, guided: interactiveSync, no_prompt: o.no_prompt,
+          progress_prefix: `[${index}/${pending}]` });
         app.action = "installed";
       }
     }
@@ -1256,9 +1296,10 @@ function classifyInstallFailure(detail, appShort) {
       fix: {
         kind: "manual",
         steps: [
-          "设备上可能已安装同 bundle 但使用不同签名的版本",
-          `如确认可以清除该应用数据，先执行 ohos-app uninstall ${appShort} --purge 再重试`,
-          "或改用与设备上已有应用相同的签名材料/华为开发者账号后重试",
+          "设备上可能已安装同 bundle 但使用不同签名（如侧载 .app 与本机 debug 证书）的版本",
+          "跨渠道切换会清除沙箱内的应用数据（userData），请先确认或备份重要数据",
+          `确认可以清除旧版数据后，先执行 ohos-app uninstall ${appShort} --purge 再重试`,
+          "或继续使用与设备上已有应用相同渠道/相同的签名材料安装",
         ],
       },
     };
@@ -1312,10 +1353,33 @@ function classifyInstallFailure(detail, appShort) {
 
 function cmdInstall(o) {
   const id = o._[1]; if (!id) fail("ERR_INVALID_REQUEST", "install needs <id>");
-  const { doc, dir } = loadDescriptor(shortToId(id));
   const human = o.human === true;
   const label = o.progress_prefix ? `==> ${o.progress_prefix} ` : "==> ";
   const status = (msg) => { if (human) progress(`${label}${msg}`); };
+  const canonicalId = shortToId(id);
+  let entry = findDescriptor(canonicalId);
+  if (!entry && human) {
+    const formulaName = canonicalId.split("/").pop();
+    const brewBin = process.env.OHOS_APP_BREW_BIN || path.join(prefix(), "bin/brew");
+    if (/^[a-z0-9][a-z0-9._-]*-desktop$/.test(formulaName) && fs.existsSync(brewBin)) {
+      status(`Formula ${canonicalId} not installed; running brew install ${canonicalId}`);
+      const br = spawnSync(brewBin, ["install", canonicalId], {
+        stdio: "inherit", env: sanitizedEnv(), timeout: 600000,
+      });
+      if (br.status !== 0) {
+        failDetailed("ERR_FORMULA_INSTALL_FAILED", `brew install ${canonicalId} failed (status=${br.status})`, {
+          stage: "preflight",
+          fix: {
+            kind: "command", command: `brew install ${canonicalId}`,
+            steps: [`手动运行 brew install ${canonicalId} 查看安装失败原因`, "成功后重新运行 ohos-app install"],
+          },
+        });
+      }
+      entry = findDescriptor(canonicalId);
+    }
+  }
+  if (!entry) fail("ERR_INVALID_REQUEST", `no installed desktop formula for id: ${canonicalId}`);
+  const { doc, dir } = entry;
 
   // variant selection: default unless --variant; must be declared
   const variant = o.variant || doc.variants?.default || "basic";
@@ -1364,6 +1428,7 @@ function cmdInstall(o) {
       });
   }
   const profileMissing = report.profileMissing === true;
+  const profileExpired = report.profileExpired === true;
   const profileKind = report.profileKind || null;
 
   // Restore a dropped local-emulator target before anything needs the device
@@ -1441,10 +1506,11 @@ function cmdInstall(o) {
   // accepted for compatibility. A completely missing profile also triggers a
   // refresh after login so every variant can self-heal.
   const signingProfileName = profileName;
-  if (moduleOverlay || profileMissing) {
+  if (moduleOverlay || profileMissing || profileExpired) {
     ensureAclProfile(hapBin, signingProfileName, toSign, identity.bundle_id, doc, {
-      onRefresh: () => status("Refreshing ACL signing profile"),
+      onRefresh: () => status(profileExpired ? "Refreshing expired signing profile" : "Refreshing ACL signing profile"),
       profileKind,
+      forceRefresh: profileExpired,
     });
   }
 
