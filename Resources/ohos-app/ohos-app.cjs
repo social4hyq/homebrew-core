@@ -1338,7 +1338,7 @@ function cmdInstall(o) {
     report = collectDoctorChecks({ id: doc.id, device: o.device, hapBin, devBin, variant });
     if (human) {
       status("正在检查安装环境");
-      printChecklist(report.checks, (line) => progress(o.progress_prefix ? `${label}${line}` : line));
+      printChecklist(report.checks, (line) => process.stdout.write(o.progress_prefix ? `${label}${line}` : line));
     }
     const blocking = report.checks.filter((c) => c.status === "action_required" || c.status === "failed");
     if (blocking.length === 0) break;
