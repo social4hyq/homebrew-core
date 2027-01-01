@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 43
+  revision 44
 
   livecheck do
     skip "Source lives in this tap"
@@ -278,6 +278,8 @@ class HarborDesktop < Formula
     assert_match "restoreWindowRect", ability_source
     assert_match "want.parameters['hide'] !== false", ability_source
     assert_match "DEFAULT_WINDOW_WIDTH", ability_source
+    assert_match "densityPixels", ability_source
+    assert_match "isWindowShowing", ability_source
     assert_match "win.recover()", ability_source
     assert_match "windowRectChange", ability_source
     assert_match "checkUnitFailures", ability_source

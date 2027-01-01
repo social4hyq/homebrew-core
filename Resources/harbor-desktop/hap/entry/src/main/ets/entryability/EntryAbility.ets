@@ -25,10 +25,17 @@ const BUNDLE_NAME = 'com.social4hyq.harbor';
 const HOST_HOME = '/storage/Users/currentUser';
 const FULL_DISK_PERMISSION: Permissions = 'ohos.permission.ACCESS_USER_FULL_DISK';
 const WATCHED_PERMISSIONS: Array<Permissions> = [FULL_DISK_PERMISSION];
+// Logical window sizes in vp; converted to physical px via display density.
 const MIN_WINDOW_WIDTH = 960;
 const MIN_WINDOW_HEIGHT = 640;
-const DEFAULT_WINDOW_WIDTH = 1440;
-const DEFAULT_WINDOW_HEIGHT = 900;
+const DEFAULT_WINDOW_WIDTH = 1240;
+const DEFAULT_WINDOW_HEIGHT = 800;
+
+interface WindowDisplayMetrics {
+  width: number;
+  height: number;
+  density: number;
+}
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
@@ -48,6 +55,9 @@ export default class EntryAbility extends UIAbility {
   private windowPrefs: preferences.Preferences | undefined = undefined;
   private windowSaveTimer: number = -1;
   private restoringWindow: boolean = false;
+  private windowRestoreTimer: number = -1;
+  private customWindowSize: boolean = false;
+  private windowShownLayoutApplied: boolean = false;
   private unitStates: Map<string, string> = new Map<string, string>();
   private unitStatesPrimed: boolean = false;
   private notificationPermissionRequested: boolean = false;
@@ -224,12 +234,48 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private displayMetrics(): WindowDisplayMetrics {
+    const disp = this.defaultDisplay();
+    if (disp === undefined) {
+      return { width: 2560, height: 1600, density: 1 };
+    }
+    return {
+      width: disp.width,
+      height: disp.height,
+      density: disp.densityPixels > 0 ? disp.densityPixels : 1
+    };
+  }
+
+  private minWindowWidthPx(): number {
+    const m = this.displayMetrics();
+    return Math.min(Math.round(MIN_WINDOW_WIDTH * m.density), Math.floor(m.width * 0.9));
+  }
+
+  private minWindowHeightPx(): number {
+    const m = this.displayMetrics();
+    return Math.min(Math.round(MIN_WINDOW_HEIGHT * m.density), Math.floor(m.height * 0.85));
+  }
+
   private isNearFullScreen(width: number, height: number): boolean {
     const disp = this.defaultDisplay();
     if (disp === undefined) {
       return false;
     }
     return width >= disp.width * 0.92 && height >= disp.height * 0.9;
+  }
+
+  private hasValidSavedRect(): boolean {
+    if (this.windowPrefs === undefined) {
+      return false;
+    }
+    try {
+      const savedWidth: number = this.windowPrefs.getSync('width', 0) as number;
+      const savedHeight: number = this.windowPrefs.getSync('height', 0) as number;
+      return savedWidth >= this.minWindowWidthPx() && savedHeight >= this.minWindowHeightPx() &&
+        !this.isNearFullScreen(savedWidth, savedHeight);
+    } catch (error) {
+      return false;
+    }
   }
 
   private saveWindowRect(rect: window.Rect): void {
@@ -243,6 +289,7 @@ export default class EntryAbility extends UIAbility {
     if (width < 100 || height < 100 || this.isNearFullScreen(width, height)) {
       return;
     }
+    this.customWindowSize = true;
     if (this.windowSaveTimer >= 0) {
       clearTimeout(this.windowSaveTimer);
     }
@@ -263,31 +310,37 @@ export default class EntryAbility extends UIAbility {
     }, 400);
   }
 
-  private restoreWindowRect(win: window.Window): void {
+  private applyWindowLayout(win: window.Window, useSaved: boolean): void {
     if (this.windowPrefs === undefined) {
       return;
     }
     try {
-      const savedWidth: number = this.windowPrefs.getSync('width', 0) as number;
-      const savedHeight: number = this.windowPrefs.getSync('height', 0) as number;
-      const savedLeft: number = this.windowPrefs.getSync('left', -1) as number;
-      const savedTop: number = this.windowPrefs.getSync('top', -1) as number;
-      const hasSavedRect = savedWidth >= MIN_WINDOW_WIDTH && savedHeight >= MIN_WINDOW_HEIGHT &&
-        !this.isNearFullScreen(savedWidth, savedHeight);
-      let targetWidth = savedWidth;
-      let targetHeight = savedHeight;
-      let targetLeft = savedLeft;
-      let targetTop = savedTop;
-      if (!hasSavedRect) {
-        const disp = this.defaultDisplay();
-        const screenWidth = disp !== undefined ? disp.width : 2560;
-        const screenHeight = disp !== undefined ? disp.height : 1600;
-        targetWidth = Math.max(MIN_WINDOW_WIDTH, Math.min(DEFAULT_WINDOW_WIDTH, Math.floor(screenWidth * 0.75)));
-        targetHeight = Math.max(MIN_WINDOW_HEIGHT, Math.min(DEFAULT_WINDOW_HEIGHT, Math.floor(screenHeight * 0.78)));
-        targetLeft = Math.max(0, Math.floor((screenWidth - targetWidth) / 2));
-        targetTop = Math.max(0, Math.floor((screenHeight - targetHeight) / 2));
+      const m = this.displayMetrics();
+      let targetWidth = 0;
+      let targetHeight = 0;
+      let targetLeft = -1;
+      let targetTop = -1;
+      if (useSaved && this.hasValidSavedRect()) {
+        targetWidth = this.windowPrefs.getSync('width', 0) as number;
+        targetHeight = this.windowPrefs.getSync('height', 0) as number;
+        targetLeft = this.windowPrefs.getSync('left', -1) as number;
+        targetTop = this.windowPrefs.getSync('top', -1) as number;
+      } else {
+        targetWidth = Math.min(Math.round(DEFAULT_WINDOW_WIDTH * m.density), Math.floor(m.width * 0.85));
+        targetHeight = Math.min(Math.round(DEFAULT_WINDOW_HEIGHT * m.density), Math.floor(m.height * 0.8));
+        targetWidth = Math.max(this.minWindowWidthPx(), targetWidth);
+        targetHeight = Math.max(this.minWindowHeightPx(), targetHeight);
+        targetLeft = Math.max(0, Math.floor((m.width - targetWidth) / 2));
+        targetTop = Math.max(0, Math.floor((m.height - targetHeight) / 2));
       }
       this.restoringWindow = true;
+      if (this.windowRestoreTimer >= 0) {
+        clearTimeout(this.windowRestoreTimer);
+      }
+      this.windowRestoreTimer = setTimeout(() => {
+        this.windowRestoreTimer = -1;
+        this.restoringWindow = false;
+      }, 1500);
       // resize() only works in floating mode (1300002 when maximized/fullscreen).
       // recover() rejects with 1300001 when the window is already floating.
       win.recover().catch(() => {}).then(() => {
@@ -300,13 +353,36 @@ export default class EntryAbility extends UIAbility {
       }).catch((error: BusinessError) => {
         hilog.warn(DOMAIN, TAG, 'restore window rect failed: %{public}s', JSON.stringify(error));
       });
-      setTimeout(() => {
-        this.restoringWindow = false;
-      }, 800);
     } catch (error) {
       this.restoringWindow = false;
       hilog.warn(DOMAIN, TAG, 'read window prefs failed: %{public}s', JSON.stringify(error));
     }
+  }
+
+  private restoreWindowRect(win: window.Window): void {
+    this.customWindowSize = this.hasValidSavedRect();
+    this.applyWindowLayout(win, this.customWindowSize);
+  }
+
+  private scheduleShownWindowLayout(): void {
+    if (this.windowShownLayoutApplied) {
+      return;
+    }
+    setTimeout(() => {
+      if (this.windowShownLayoutApplied || this.mainWindow === undefined ||
+        this.windowPrefs === undefined || this.cleanedUp || !this.activated) {
+        return;
+      }
+      try {
+        if (!this.mainWindow.isWindowShowing()) {
+          return;
+        }
+      } catch (error) {
+        return;
+      }
+      this.windowShownLayoutApplied = true;
+      this.applyWindowLayout(this.mainWindow, this.customWindowSize);
+    }, 350);
   }
 
   private ensureBundledRuntime(): void {
@@ -485,6 +561,7 @@ export default class EntryAbility extends UIAbility {
     this.startHidden = false;
     this.context.showAbility().then(() => {
       hilog.info(DOMAIN, TAG, 'showAbility OK');
+      this.scheduleShownWindowLayout();
     }).catch((error: BusinessError) => {
       hilog.error(DOMAIN, TAG, 'showAbility failed: %{public}s', JSON.stringify(error));
     });
@@ -519,6 +596,14 @@ export default class EntryAbility extends UIAbility {
     if (this.trayTimer >= 0) {
       clearInterval(this.trayTimer);
       this.trayTimer = -1;
+    }
+    if (this.windowRestoreTimer >= 0) {
+      clearTimeout(this.windowRestoreTimer);
+      this.windowRestoreTimer = -1;
+    }
+    if (this.windowSaveTimer >= 0) {
+      clearTimeout(this.windowSaveTimer);
+      this.windowSaveTimer = -1;
     }
     this.daemon.stopDaemon();
     this.stopKeepAlive();
@@ -901,7 +986,7 @@ export default class EntryAbility extends UIAbility {
       windowStage.getMainWindow((err: BusinessError, win: window.Window) => {
         if (!err.code) {
           this.mainWindow = win;
-          win.setWindowLimits({ minWidth: 960, minHeight: 640 }).catch((error: BusinessError) => {
+          win.setWindowLimits({ minWidth: this.minWindowWidthPx(), minHeight: this.minWindowHeightPx() }).catch((error: BusinessError) => {
             hilog.warn(DOMAIN, TAG, 'setWindowLimits failed: %{public}s', JSON.stringify(error));
           });
           try {
@@ -936,6 +1021,7 @@ export default class EntryAbility extends UIAbility {
     if (this.activated && this.daemon.pid() <= 0) {
       this.ensureDaemonTracked();
     }
+    this.scheduleShownWindowLayout();
     this.refreshAutoStartupStatus();
     // Settings writes may take a moment to propagate; recheck shortly after
     // returning from the system Settings page.
