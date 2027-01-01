@@ -4559,7 +4559,7 @@ fn args(items: &[&str]) -> Vec<String> {
 pub fn display_command(args: &[String]) -> String {
     let mut out = if matches!(
         args.first().map(String::as_str),
-        Some("ohos-app" | "brew-services")
+        Some("ohos-app" | "ohos-hap" | "brew-services")
     ) {
         args.iter()
             .map(|s| shell_quote(s))
