@@ -527,5 +527,51 @@ test("profile acl-covers: --permissions works without a HAP file", () => {
   assert.deepEqual(doc.missing_acls, [ACL2]);
 });
 
+test("doctor: reports p7b_expired and HAP_PROFILE_EXPIRED for expired vendor-debug p7b", () => {
+  const cfg = path.join(tmp, "doctor-expired");
+  const dir = path.join(cfg, "ohos-hap"); fs.mkdirSync(dir, { recursive: true });
+  const p7bFile = path.join(tmp, "expired.p7b");
+  const pastTs = Math.floor(Date.now() / 1000) - 3600;
+  fs.writeFileSync(p7bFile, JSON.stringify({ "not-after": pastTs }));
+  const buildProfile = path.join(tmp, "expired-build-profile.json5");
+  fs.writeFileSync(buildProfile, JSON.stringify({
+    app: { signingConfigs: [{ name: "default", material: { profile: p7bFile } }] },
+  }));
+  const pwdFile = path.join(tmp, "expired-vendor.pwd"); fs.writeFileSync(pwdFile, "secret\n");
+  const m = mockVendorCli("doctor-expired", "logged-in");
+  fs.writeFileSync(path.join(dir, "profiles.json"), JSON.stringify({ profiles: { exp: {
+    kind: "vendor-debug", build_profile: buildProfile, vendor_cli: m.cli,
+    bundle_id: "com.example.app", store_password_ref: `file:${pwdFile}`,
+    key_password_ref: `file:${pwdFile}`,
+  } } }));
+  const res = run(["doctor", "--profile", "exp", "--check-auth"], doctorEnv(cfg, { OHOS_HAP_VENDOR_CLI: m.cli, DEVECO_CLI_JS: m.cli }));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.profile.ready, false);
+  assert.equal(d.profile.code, "HAP_PROFILE_EXPIRED");
+  assert.equal(d.profile.p7b_expired, true);
+  assert.equal(d.profile.p7b_not_after, pastTs);
+  assert.ok(d.profile.p7b_expires_in_days < 0);
+});
+
+test("doctor: reports remaining days for valid p7b without flagging expired", () => {
+  const cfg = path.join(tmp, "doctor-valid-expiry");
+  const dir = path.join(cfg, "ohos-hap"); fs.mkdirSync(dir, { recursive: true });
+  const p7bFile = path.join(tmp, "valid-expiry.p7b");
+  const futureTs = Math.floor(Date.now() / 1000) + 10 * 86400;
+  fs.writeFileSync(p7bFile, JSON.stringify({ "not-after": futureTs }));
+  fs.writeFileSync(path.join(dir, "profiles.json"), JSON.stringify({ profiles: { extok: {
+    kind: "external-material", keystore_path: store, certificate_path: cert, p7b_path: p7bFile,
+    key_alias: "k", store_password_ref: "env:TEST_STORE_PWD", key_password_ref: "env:TEST_KEY_PWD",
+  } } }));
+  const res = run(["doctor", "--profile", "extok"], doctorEnv(cfg));
+  assert.equal(res.status, 0, res.stderr);
+  const d = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(d.profile.ready, true);
+  assert.equal(d.profile.p7b_expired, false);
+  assert.equal(d.profile.p7b_not_after, futureTs);
+  assert.ok(d.profile.p7b_expires_in_days >= 9 && d.profile.p7b_expires_in_days <= 10);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
