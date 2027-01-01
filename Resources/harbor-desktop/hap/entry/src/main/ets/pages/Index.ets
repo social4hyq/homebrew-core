@@ -462,35 +462,47 @@ struct Index {
         }, (k: string) => k)
       }.width('100%').padding(2).borderRadius(7).backgroundColor($r('app.color.bg_subtle'))
 
-      List({ space: 3 }) {
-        ForEach(this.filteredUnits(), (u: ServiceUnit) => {
-          ListItem() {
-            Row({ space: 9 }) {
-              Circle().width(7).height(7).fill(this.statusColor(u))
-              Column({ space: 3 }) {
-                Row({ space: 5 }) {
-                  Text(this.shortName(u.name)).fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                  if (this.daemon.hasOverrideFile(u)) {
-                    Text(this.t('覆写', 'Ov')).fontSize(9.5).fontColor($r('app.color.accent'))
-                      .backgroundColor($r('app.color.bg_selected')).padding({ left: 5, right: 5, top: 1, bottom: 1 }).borderRadius(4)
-                  } else {
-                    Text(this.sourceLabel(u)).fontSize(9.5).fontColor($r('app.color.muted'))
-                      .backgroundColor($r('app.color.bg_subtle')).padding({ left: 5, right: 5, top: 1, bottom: 1 }).borderRadius(4)
-                  }
-                }.width('100%').alignItems(VerticalAlign.Center)
-                Text(this.statusLabel(u) + (u.pid > 0 ? (' · PID ' + u.pid) : (u.restarts > 0 ? (' · ' + this.t('重启 ', 'R:') + u.restarts) : '')))
-                  .fontSize(10.5).fontColor($r('app.color.muted')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-            }
-            .width('100%').padding({ left: 10, right: 10, top: 9, bottom: 9 }).borderRadius(8)
-            .backgroundColor(this.selectedName === u.name ? $r('app.color.bg_selected')
-              : (this.hoveredName === u.name ? $r('app.color.bg_hover') : Color.Transparent))
-            .onHover((hover: boolean) => { this.hoveredName = hover ? u.name : ''; })
-            .onClick(() => this.selectUnit(u))
+      if (this.filteredUnits().length === 0) {
+        Column({ space: 6 }) {
+          Text(this.t('没有匹配的服务', 'No matching services')).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor($r('app.color.muted'))
+          if (this.query.length > 0 || this.filter !== 'all') {
+            Button(this.t('重置筛选', 'Reset filter'), { type: ButtonType.Normal })
+              .height(26).padding({ left: 10, right: 10 }).fontSize(11).fontColor($r('app.color.accent'))
+              .backgroundColor($r('app.color.bg_selected')).borderRadius(6)
+              .onClick(() => { this.query = ''; this.filter = 'all'; })
           }
-        }, (u: ServiceUnit) => u.name + ':' + u.active_state + ':' + u.pid + ':' + u.restarts + ':' + (u.override_path ?? ''))
-      }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+      } else {
+        List({ space: 3 }) {
+          ForEach(this.filteredUnits(), (u: ServiceUnit) => {
+            ListItem() {
+              Row({ space: 9 }) {
+                Circle().width(7).height(7).fill(this.statusColor(u))
+                Column({ space: 3 }) {
+                  Row({ space: 5 }) {
+                    Text(this.shortName(u.name)).fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                    if (this.daemon.hasOverrideFile(u)) {
+                      Text(this.t('覆写', 'Ov')).fontSize(9.5).fontColor($r('app.color.accent'))
+                        .backgroundColor($r('app.color.bg_selected')).padding({ left: 5, right: 5, top: 1, bottom: 1 }).borderRadius(4)
+                    } else {
+                      Text(this.sourceLabel(u)).fontSize(9.5).fontColor($r('app.color.muted'))
+                        .backgroundColor($r('app.color.bg_subtle')).padding({ left: 5, right: 5, top: 1, bottom: 1 }).borderRadius(4)
+                    }
+                  }.width('100%').alignItems(VerticalAlign.Center)
+                  Text(this.statusLabel(u) + (u.pid > 0 ? (' · PID ' + u.pid) : (u.restarts > 0 ? (' · ' + this.t('重启 ', 'R:') + u.restarts) : '')))
+                    .fontSize(10.5).fontColor($r('app.color.muted')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              }
+              .width('100%').padding({ left: 10, right: 10, top: 9, bottom: 9 }).borderRadius(8)
+              .backgroundColor(this.selectedName === u.name ? $r('app.color.bg_selected')
+                : (this.hoveredName === u.name ? $r('app.color.bg_hover') : Color.Transparent))
+              .onHover((hover: boolean) => { this.hoveredName = hover ? u.name : ''; })
+              .onClick(() => this.selectUnit(u))
+            }
+          }, (u: ServiceUnit) => u.name + ':' + u.active_state + ':' + u.pid + ':' + u.restarts + ':' + (u.override_path ?? ''))
+        }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+      }
 
       if (this.autoStartup === 'disabled') {
         Row() {
@@ -530,17 +542,19 @@ struct Index {
           Column({ space: 5 }) {
             Row({ space: 8 }) {
               Text(this.shortName(this.currentUnit().name)).fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
-              Text(this.statusLabel(this.currentUnit())).fontSize(10.5).fontWeight(FontWeight.Medium)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+              Text(this.statusLabel(this.currentUnit())).fontSize(10.5).fontWeight(FontWeight.Medium).flexShrink(0)
                 .fontColor(this.statusColor(this.currentUnit())).backgroundColor(this.statusSoftBg(this.currentUnit()))
                 .padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(10)
-              Text(this.sourceLabel(this.currentUnit())).fontSize(10).fontColor($r('app.color.muted'))
+              Text(this.sourceLabel(this.currentUnit())).fontSize(10).fontColor($r('app.color.muted')).flexShrink(0)
                 .backgroundColor($r('app.color.bg_subtle')).padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(4)
               if (this.daemon.hasOverrideFile(this.currentUnit())) {
-                Text(this.t('覆写', 'Override')).fontSize(10).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
+                Text(this.t('覆写', 'Override')).fontSize(10).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent')).flexShrink(0)
                   .backgroundColor($r('app.color.bg_selected')).padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(4)
               }
-            }.alignItems(VerticalAlign.Center)
+            }.width('100%').alignItems(VerticalAlign.Center)
             Text(this.formatMetrics(this.currentUnit())).fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.muted'))
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
           Button(this.currentUnit().active_state === 'active' ? this.t('停止', 'Stop') : this.t('启动', 'Start'), { type: ButtonType.Normal })
@@ -658,19 +672,20 @@ struct Index {
           .border({ width: 1, color: '#2A303A' })
         } else {
           Scroll() {
-            Column({ space: 12 }) {
-              Column({ space: 7 }) {
+            Column({ space: 10 }) {
+              Column({ space: 5 }) {
                 this.kvLine('ExecStart', this.currentUnit().exec_start.join(' '))
                 this.kvLine('Unit', this.currentUnit().source)
                 this.kvLine('Log', this.currentUnit().log_path)
-              }.width('100%').padding(14).borderRadius(10).backgroundColor($r('app.color.bg_surface'))
+              }.width('100%').padding(12).borderRadius(10).backgroundColor($r('app.color.bg_surface'))
                 .border({ width: 1, color: $r('app.color.border') })
 
-              Column({ space: 8 }) {
-                Row() {
+              Column({ space: 6 }) {
+                Row({ space: 8 }) {
                   Column({ space: 2 }) {
                     Text(this.t('Drop-in 覆写配置', 'Drop-in Override')).fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
                     Text(this.daemon.overrideFilePath(this.currentUnit())).fontSize(10).fontFamily('monospace').fontColor($r('app.color.muted'))
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                   if (this.daemon.hasOverrideFile(this.currentUnit())) {
                     Button(this.t('移除覆写', 'Remove'), { type: ButtonType.Normal }).height(28).padding({ left: 10, right: 10 }).fontSize(11).fontColor($r('app.color.danger'))
@@ -693,13 +708,13 @@ struct Index {
                 }.width('100%').alignItems(VerticalAlign.Center)
 
                 TextArea({ text: this.overrideContent })
-                  .height(145).width('100%').fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.ink'))
+                  .constraintSize({ minHeight: 88, maxHeight: 180 }).width('100%').padding(10).fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.ink'))
                   .backgroundColor($r('app.color.bg_panel')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
                   .onChange((v: string) => { this.overrideContent = v; })
-              }.width('100%').padding(14).borderRadius(10).backgroundColor($r('app.color.bg_surface'))
+              }.width('100%').padding(12).borderRadius(10).backgroundColor($r('app.color.bg_surface'))
                 .border({ width: 1, color: $r('app.color.border') })
 
-              Column({ space: 8 }) {
+              Column({ space: 6 }) {
                 Row() {
                   Column({ space: 2 }) {
                     Text(this.t('原始 Unit 文件', 'Base Unit File')).fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
@@ -737,24 +752,23 @@ struct Index {
 
                 if (this.daemon.isUnitEditable(this.currentUnit())) {
                   TextArea({ text: this.unitContent })
-                    .height(180).width('100%').fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.ink'))
+                    .constraintSize({ minHeight: 120, maxHeight: 280 }).width('100%').padding(10).fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.ink'))
                     .backgroundColor($r('app.color.bg_panel')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
                     .onChange((v: string) => { this.unitContent = v; })
                 } else {
-                  Scroll() {
-                    Text(this.unitContent.length > 0 ? this.unitContent : '—')
-                      .fontSize(11.5).lineHeight(18).fontFamily('monospace').fontColor($r('app.color.ink'))
+                  Column() {
+                    Text(this.unitContent.trim().length > 0 ? this.unitContent.trimEnd() : '—')
+                      .fontSize(11.5).lineHeight(17).fontFamily('monospace').fontColor($r('app.color.ink'))
                       .width('100%').wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice)
                       .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
                   }
-                  .width('100%').constraintSize({ minHeight: 120, maxHeight: 260 }).padding(12)
-                  .align(Alignment.TopStart).scrollBar(BarState.Auto)
+                  .width('100%').padding(12).alignItems(HorizontalAlign.Start)
                   .backgroundColor($r('app.color.bg_panel')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
                 }
-              }.width('100%').padding(14).borderRadius(10).backgroundColor($r('app.color.bg_surface'))
+              }.width('100%').padding(12).borderRadius(10).backgroundColor($r('app.color.bg_surface'))
                 .border({ width: 1, color: $r('app.color.border') })
-            }.width('100%')
-          }.width('100%').layoutWeight(1).align(Alignment.TopStart).scrollBar(BarState.Auto)
+            }.width('100%').padding({ bottom: 16 })
+          }.width('100%').layoutWeight(1).align(Alignment.TopStart).scrollBar(BarState.Auto).edgeEffect(EdgeEffect.Spring)
         }
       }.layoutWeight(1).height('100%').padding(20).backgroundColor($r('app.color.bg_canvas'))
     }
@@ -809,7 +823,7 @@ struct Index {
                 .onChange((v: boolean) => { this.newRestart = v; })
             }.width('100%')
           } else {
-            TextArea({ text: this.newIni }).height(200).width('100%').fontSize(11.5).fontFamily('monospace')
+            TextArea({ text: this.newIni }).height(200).width('100%').padding(10).fontSize(11.5).fontFamily('monospace')
               .fontColor($r('app.color.ink')).backgroundColor($r('app.color.bg_panel'))
               .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).onChange((v: string) => { this.newIni = v; })
           }
@@ -825,7 +839,7 @@ struct Index {
             Button(this.t('创建并自启', 'Create & Enable'), { type: ButtonType.Normal }).height(32).padding({ left: 14, right: 14 }).fontSize(12).fontColor('#FFFFFF')
               .backgroundColor($r('app.color.accent')).borderRadius(7).onClick(() => this.submitNew(true))
           }.width('100%')
-        }.width(520).padding(20).borderRadius(12).backgroundColor($r('app.color.bg_surface'))
+        }.width('88%').constraintSize({ maxWidth: 520, maxHeight: '88%' }).padding(20).borderRadius(12).backgroundColor($r('app.color.bg_surface'))
           .border({ width: 1, color: $r('app.color.border') })
           .shadow({ radius: 24, color: '#26000000', offsetY: 8 })
           .alignItems(HorizontalAlign.Start)
@@ -873,10 +887,10 @@ struct Index {
             Text(this.modalErr).fontSize(11.5).fontColor($r('app.color.danger')).width('100%')
           }
           TextArea({ placeholder: '# KEY=VALUE', text: this.envContent })
-            .height(220).width('100%').fontSize(12).placeholderFont({ size: 12 }).fontFamily('monospace').fontColor($r('app.color.ink'))
+            .height(220).width('100%').padding(10).fontSize(12).placeholderFont({ size: 12 }).fontFamily('monospace').fontColor($r('app.color.ink'))
             .backgroundColor($r('app.color.bg_panel')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
             .onChange((v: string) => { this.envContent = v; })
-        }.width(560).padding(20).borderRadius(12).backgroundColor($r('app.color.bg_surface'))
+        }.width('88%').constraintSize({ maxWidth: 560, maxHeight: '88%' }).padding(20).borderRadius(12).backgroundColor($r('app.color.bg_surface'))
           .border({ width: 1, color: $r('app.color.border') })
           .shadow({ radius: 24, color: '#26000000', offsetY: 8 })
       }
