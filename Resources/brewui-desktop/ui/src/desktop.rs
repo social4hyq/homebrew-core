@@ -132,6 +132,10 @@ impl DesktopApp {
             return (self.installed == Some(true) && self.running == Some(false))
                 .then_some(DesktopPrimaryAction::Start);
         }
+        if self.state == "sideload_installed" {
+            return (self.installed == Some(true) && self.running == Some(false))
+                .then_some(DesktopPrimaryAction::Start);
+        }
         if self.state == "device_newer" {
             return (self.formula_outdated && self.can_install)
                 .then_some(DesktopPrimaryAction::UpdateFormula);
@@ -574,6 +578,12 @@ mod tests {
         available.state = "update_available".into();
         available.installed = Some(true);
         assert_eq!(available.primary_steps(), vec![DesktopTaskStep::Deploy]);
+
+        available.state = "sideload_installed".into();
+        available.running = Some(false);
+        assert_eq!(available.primary_steps(), vec![DesktopTaskStep::Start]);
+        available.running = Some(true);
+        assert!(available.primary_steps().is_empty());
     }
 
     #[test]
