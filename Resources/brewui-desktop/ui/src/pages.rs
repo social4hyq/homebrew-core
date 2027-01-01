@@ -563,7 +563,7 @@ fn desktop_badge(app: &DesktopApp, loading: bool, p: &Palette) -> (&'static str,
 
 fn desktop_channel_pills(app: &DesktopApp, p: &Palette) -> Div {
     let mut badges = div().flex().items_center().gap(px(4.0));
-    if app.sideload_downloadable() {
+    if app.sideload_downloadable() && app.state != "sideload_installed" {
         badges = badges.child(pill(
             l10n::text("侧载", "Sideload"),
             p.info,
@@ -1516,21 +1516,23 @@ impl BrewUi {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(12.0))
-            .p(px(16.0))
+            .gap(px(8.0))
+            .px(px(16.0))
+            .py(px(12.0))
             .border_b_1()
             .border_color(p.border_soft)
-            .child(page_header(
-                l10n::text("桌面应用", "Desktop Apps"),
-                summary,
-                p,
-            ))
+            .child(
+                div()
+                    .text_size(theme::scaled(11.5))
+                    .text_color(p.muted)
+                    .child(summary),
+            )
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(6.0))
                     .child(segmented_control(
                         this.clone(),
                         "desktop-scope",
@@ -1559,7 +1561,7 @@ impl BrewUi {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(6.0))
                     .child(segmented_control(
                         this.clone(),
                         "desktop-sort",
@@ -1595,27 +1597,13 @@ impl BrewUi {
                         },
                     )),
             );
-        let note = div()
-            .flex_none()
-            .px(px(14.0))
-            .py(px(7.0))
-            .border_b_1()
-            .border_color(p.border_soft)
-            .bg(p.panel)
-            .text_size(theme::scaled(10.0))
-            .text_color(p.dim)
-            .child(l10n::text(
-                "侧载通道从 hybrora.com/hmapp 获取目录与下载链接；调试通道通过本地 Formula 和 ohos-app 部署设备。两个通道独立操作。",
-                "Sideload reads the catalogue and download links from hybrora.com/hmapp; debug deploys via local Formula and ohos-app. The two channels operate independently.",
-            ));
         let mut column = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
             .w_full()
-            .child(bar)
-            .child(note);
+            .child(bar);
         if !self.desktop_error.is_empty() {
             column = column.child(
                 div()
@@ -2993,22 +2981,10 @@ impl BrewUi {
                     .text_size(theme::scaled(11.0))
                     .line_height(theme::scaled(16.0))
                     .text_color(p.text)
-                    .child(if self.brew_env_path.is_empty() {
-                        l10n::text(
-                            "Homebrew 从 brew.env 读取环境变量，而不是 Shell 配置文件。",
-                            "Homebrew reads settings from brew.env, not shell profiles.",
-                        )
-                        .to_string()
-                    } else {
-                        format!(
-                            "{} {}",
-                            l10n::text(
-                                "Homebrew 从 brew.env 读取变量（不读取 Shell 导出值）：",
-                                "Homebrew reads brew.env (not shell exports):"
-                            ),
-                            self.brew_env_path
-                        )
-                    }),
+                    .child(l10n::text(
+                        "Homebrew 从 brew.env 读取环境变量（不读取 Shell 导出值）。",
+                        "Homebrew reads settings from brew.env (not shell exports).",
+                    )),
             );
 
         // Cleanup opens the dry-run confirmation sheet rather than running directly.
@@ -3832,16 +3808,17 @@ impl BrewUi {
             .bg(p.panel_alt)
             .border_1()
             .border_color(p.border_soft)
-            .child(kv_row(l10n::text("状态", "Status"), badge, p))
-            .child(kv_row(l10n::text("来源", "Source"), source, p));
+            .child(kv_row_sized(l10n::text("状态", "Status"), badge, p, 72.0))
+            .child(kv_row_sized(l10n::text("来源", "Source"), source, p, 72.0));
         if !app.bundle_id.is_empty() {
-            info = info.child(kv_row("Bundle ID", app.bundle_id.clone(), p));
+            info = info.child(kv_row_sized("Bundle ID", app.bundle_id.clone(), p, 72.0));
         }
         if !app.license.is_empty() {
-            info = info.child(kv_row(
+            info = info.child(kv_row_sized(
                 l10n::text("许可证", "License"),
                 app.license.clone(),
                 p,
+                72.0,
             ));
         }
         col = col.child(info);
