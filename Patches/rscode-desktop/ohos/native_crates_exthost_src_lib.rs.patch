@@ -1,8 +1,60 @@
-diff --git a/native/crates/exthost/src/lib.rs b/native/crates/exthost/src/lib.rs
-index ef2df35..fe2432c 100644
 --- a/native/crates/exthost/src/lib.rs
 +++ b/native/crates/exthost/src/lib.rs
-@@ -675,8 +675,21 @@ impl ExtensionHost {
+@@ -160,6 +160,14 @@
+     /// Contents/MacOS is registered by LaunchServices as a second GUI app of the bundle, which paints a second,
+     /// bouncing Dock icon for the extension host. Older bundles keep it beside rscode and are still accepted.
+     pub fn executable(self) -> PathBuf {
++        // OpenHarmony: the app exports the verified private rscode-bun HNP
++        // path. Never fall back to a host ~/.harmonybrew/bin/bun first.
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if matches!(self, Runtime::Bun) {
++            if let Some(path) = std::env::var_os("RSCODE_BUN_PATH").map(PathBuf::from).filter(|path| path.is_file()) {
++                return path;
++            }
++        }
+         let name = match self {
+             Runtime::Bun => "bun",
+             Runtime::Node => "node",
+@@ -211,14 +219,22 @@
+     CannotRun(String),
+ }
+ 
++/// Captures a runtime version probe without opening `/dev/null` read-write;
++/// the OpenHarmony weak sandbox rejects that when `Command::output` builds its
++/// null stdin, which would hide a perfectly runnable bundled Bun.
++fn version_output(exe: &Path, arg: &str) -> std::io::Result<std::process::Output> {
++    use std::process::Stdio;
++    let mut command = Command::new(exe);
++    command.arg(arg).stdin(Stdio::inherit()).stdout(Stdio::piped()).stderr(Stdio::piped());
++    hide_console(&mut command);
++    command.spawn()?.wait_with_output()
++}
++
+ fn check_bun(exe: &Path) -> BunCheck {
+     let (major, minor, patch) = MIN_BUN_VERSION;
+     let needs = format!("the extension host needs Bun {major}.{minor}.{patch} or newer");
+     let remedy = format!("the packaged app bundles Bun {major}.{minor}.{patch}, or put a newer Bun first on PATH");
+-    let mut version = Command::new(exe);
+-    version.arg("--version");
+-    hide_console(&mut version);
+-    match version.output() {
++    match version_output(exe, "--version") {
+         Ok(output) if output.status.success() => {
+             let found = String::from_utf8_lossy(&output.stdout);
+             let found = found.trim();
+@@ -244,10 +260,7 @@
+ 
+ /// Whether `exe` is a Node the extension host runs on.
+ fn node_runs(exe: &Path) -> bool {
+-    let mut version = Command::new(exe);
+-    version.arg("--version");
+-    hide_console(&mut version);
+-    version.output().is_ok_and(|output| output.status.success() && parse_version(&String::from_utf8_lossy(&output.stdout)).is_some_and(|version| version >= MIN_NODE_VERSION))
++    version_output(exe, "--version").is_ok_and(|output| output.status.success() && parse_version(&String::from_utf8_lossy(&output.stdout)).is_some_and(|version| version >= MIN_NODE_VERSION))
+ }
+ 
+ /// The runtime the host starts on. A Bun that does not run at all falls back to a Node that does, as `--node` would
+@@ -749,8 +762,21 @@
              .env("VSCODE_EXTHOST_IPC_HOOK", &socket_path)
              .env("VSCODE_HANDLES_UNCAUGHT_ERRORS", "true")
              // Bun uploads crash reports to bun.report unless DO_NOT_TRACK is set; the port sends nothing.

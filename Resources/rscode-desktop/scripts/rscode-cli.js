@@ -241,7 +241,11 @@ async function main() {
   }
 
   const userData = userDataDir();
-  const socketPath = path.join(userData, `${version}-main.sock`);
+  // native/crates/app/src/launch.rs unix_socket_name(): ${version[0..4]}-[quality-]main.sock
+  const shortVersion = version.slice(0, 4);
+  const dash = version.indexOf('-');
+  const socketVersion = dash >= 0 ? `${shortVersion}${version.slice(dash)}` : shortVersion;
+  const socketPath = path.join(userData, `${socketVersion}-main.sock`);
   const cwd = process.cwd();
 
   if (rawArgs.some((arg) => arg === '--status' || arg === '-s')) {
