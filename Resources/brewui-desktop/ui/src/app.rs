@@ -119,8 +119,8 @@ impl Page {
                 "Search Harmonybrew packages",
             )),
             Page::DesktopApps => Some(l10n::text(
-                "搜索桌面应用、侧载目录或调试 Formula",
-                "Search desktop apps, sideload catalogue or debug formulae",
+                "搜索桌面应用…",
+                "Search desktop apps…",
             )),
             _ => None,
         }
@@ -3998,7 +3998,8 @@ impl BrewUi {
     }
 
     pub fn filtered_services(&self) -> Vec<BrewService> {
-        self.services
+        let mut out: Vec<BrewService> = self
+            .services
             .iter()
             .filter(|s| match self.services_filter {
                 1 => s.status == "started",
@@ -4006,7 +4007,16 @@ impl BrewUi {
                 _ => true,
             })
             .cloned()
-            .collect()
+            .collect();
+        out.sort_by(|a, b| {
+            let rank = |s: &BrewService| match s.status.as_str() {
+                "error" => 0,
+                "started" => 1,
+                _ => 2,
+            };
+            rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
+        });
+        out
     }
 
     pub fn selected_service(&self) -> Option<BrewService> {
