@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 42
+  revision 43
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r43"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "dfd5a53bdf9c4f2025f6a706f32b1ba34d06910bc2933e9969fa1b8e5969e81c"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r44"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "436ae309510acd31d49894b35e1988aca33fb6ce6dd38de4c814b459d7380975"
   end
 
   depends_on "node" => :build
@@ -276,6 +276,9 @@ class HarborDesktop < Formula
     assert_match "harborDaemonError", ability_source
     assert_match "ensureBundledRuntime", ability_source
     assert_match "restoreWindowRect", ability_source
+    assert_match "want.parameters['hide'] !== false", ability_source
+    assert_match "DEFAULT_WINDOW_WIDTH", ability_source
+    assert_match "win.recover()", ability_source
     assert_match "windowRectChange", ability_source
     assert_match "checkUnitFailures", ability_source
     assert_match "publishServiceFailure", ability_source

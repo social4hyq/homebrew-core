@@ -7,6 +7,7 @@ import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import window from '@ohos.window';
 import preferences from '@ohos.data.preferences';
+import display from '@ohos.display';
 import notificationManager from '@ohos.notificationManager';
 import hilog from '@ohos.hilog';
 import backgroundTaskManager from '@ohos.resourceschedule.backgroundTaskManager';
@@ -24,6 +25,10 @@ const BUNDLE_NAME = 'com.social4hyq.harbor';
 const HOST_HOME = '/storage/Users/currentUser';
 const FULL_DISK_PERMISSION: Permissions = 'ohos.permission.ACCESS_USER_FULL_DISK';
 const WATCHED_PERMISSIONS: Array<Permissions> = [FULL_DISK_PERMISSION];
+const MIN_WINDOW_WIDTH = 960;
+const MIN_WINDOW_HEIGHT = 640;
+const DEFAULT_WINDOW_WIDTH = 1440;
+const DEFAULT_WINDOW_HEIGHT = 900;
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
@@ -211,6 +216,22 @@ export default class EntryAbility extends UIAbility {
     return true;
   }
 
+  private defaultDisplay(): display.Display | undefined {
+    try {
+      return display.getDefaultDisplaySync();
+    } catch (error) {
+      return undefined;
+    }
+  }
+
+  private isNearFullScreen(width: number, height: number): boolean {
+    const disp = this.defaultDisplay();
+    if (disp === undefined) {
+      return false;
+    }
+    return width >= disp.width * 0.92 && height >= disp.height * 0.9;
+  }
+
   private saveWindowRect(rect: window.Rect): void {
     if (this.restoringWindow || this.windowPrefs === undefined) {
       return;
@@ -219,7 +240,7 @@ export default class EntryAbility extends UIAbility {
     const top = Math.round(rect.top);
     const width = Math.round(rect.width);
     const height = Math.round(rect.height);
-    if (width < 100 || height < 100) {
+    if (width < 100 || height < 100 || this.isNearFullScreen(width, height)) {
       return;
     }
     if (this.windowSaveTimer >= 0) {
@@ -251,13 +272,29 @@ export default class EntryAbility extends UIAbility {
       const savedHeight: number = this.windowPrefs.getSync('height', 0) as number;
       const savedLeft: number = this.windowPrefs.getSync('left', -1) as number;
       const savedTop: number = this.windowPrefs.getSync('top', -1) as number;
-      if (savedWidth < 960 || savedHeight < 640) {
-        return;
+      const hasSavedRect = savedWidth >= MIN_WINDOW_WIDTH && savedHeight >= MIN_WINDOW_HEIGHT &&
+        !this.isNearFullScreen(savedWidth, savedHeight);
+      let targetWidth = savedWidth;
+      let targetHeight = savedHeight;
+      let targetLeft = savedLeft;
+      let targetTop = savedTop;
+      if (!hasSavedRect) {
+        const disp = this.defaultDisplay();
+        const screenWidth = disp !== undefined ? disp.width : 2560;
+        const screenHeight = disp !== undefined ? disp.height : 1600;
+        targetWidth = Math.max(MIN_WINDOW_WIDTH, Math.min(DEFAULT_WINDOW_WIDTH, Math.floor(screenWidth * 0.75)));
+        targetHeight = Math.max(MIN_WINDOW_HEIGHT, Math.min(DEFAULT_WINDOW_HEIGHT, Math.floor(screenHeight * 0.78)));
+        targetLeft = Math.max(0, Math.floor((screenWidth - targetWidth) / 2));
+        targetTop = Math.max(0, Math.floor((screenHeight - targetHeight) / 2));
       }
       this.restoringWindow = true;
-      win.resize(savedWidth, savedHeight).then(() => {
-        if (savedLeft >= 0 && savedTop >= 0) {
-          return win.moveWindowTo(savedLeft, savedTop);
+      // resize() only works in floating mode (1300002 when maximized/fullscreen).
+      // recover() rejects with 1300001 when the window is already floating.
+      win.recover().catch(() => {}).then(() => {
+        return win.resize(targetWidth, targetHeight);
+      }).then(() => {
+        if (targetLeft >= 0 && targetTop >= 0) {
+          return win.moveWindowTo(targetLeft, targetTop);
         }
         return Promise.resolve();
       }).catch((error: BusinessError) => {
@@ -299,12 +336,12 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('harborNeedsRestart', false);
     const autoStartup = launchParam !== undefined &&
       launchParam.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
-    let hideRequested = false;
+    let hideRequested = true;
     if (want !== undefined && want.parameters !== undefined) {
-      hideRequested = want.parameters['hide'] === true;
+      hideRequested = want.parameters['hide'] !== false;
     }
-    // Boot auto-start is launched by the system with AUTO_STARTUP; the CLI
-    // can request the same tray-only launch with the `hide` boolean parameter.
+    // Tray-first: both boot auto-start and normal icon launches start hidden
+    // in the tray; pass `hide: false` to open the main window directly.
     this.startHidden = autoStartup || hideRequested;
     hilog.info(DOMAIN, TAG, 'onCreate launchReason=%{public}d autoStartup=%{public}s hide=%{public}s',
       launchParam !== undefined ? launchParam.launchReason : -1,
