@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 45
+  revision 46
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r47"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "20e0db1292c307961e073edf3146f38548745066284ba654fcfa0f5a20b4aba9"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r48"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "b923e65587e5a10a9f83223105e5e323cd725cda3f572c177a5c747dcf889848"
   end
 
   depends_on "node" => :build
@@ -412,5 +412,13 @@ class HarborDesktop < Formula
     assert_match "logMoreMenu", index_source
     assert_match "openPermissionOnSetting", index_source
     assert_match "ACCESS_USER_FULL_DISK", index_source
+    assert_match "OHOS_SYSTEMD_CHILD_RUNTIME_DIR", daemon_source
+    assert_match "diagnoseFailure", daemon_source
+    assert_match "saveOverrideFile", daemon_source
+    assert_match "resetFailed", daemon_source
+    assert_match "diagnosisCard", index_source
+    assert_match "Drop-in 覆写配置", index_source
+    assert_match "表单向导", index_source
+    assert_match "overflowMenu", index_source
   end
 end
