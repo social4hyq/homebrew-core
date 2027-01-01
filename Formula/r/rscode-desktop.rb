@@ -208,18 +208,19 @@ class RscodeDesktop < Formula
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     resource("gpui-ohos").stage(buildpath/"native/vendor/gpui-ohos")
 
-    # pnpm 12.26 has no native binary for openharmony-arm64.
+    # pnpm 12.26 pins an engine version without an openharmony-arm64 binary;
+    # align packageManager pins and lockfile templates with the 12.31.0 formula.
     %w[package.json build/package.json remote/package.json].each do |manifest|
       inreplace "upstream/#{manifest}",
                 '"packageManager": "pnpm@12.26.0"',
-                '"packageManager": "pnpm@12.30.1"'
+                '"packageManager": "pnpm@12.31.0"'
     end
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/tsgo.patch").to_s
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/compile-extensions-esbuild.patch").to_s
     system "patch", "-p1", "-d", "upstream",
-           "-i", (tap_root/"Patches/rscode-desktop/vscode/pnpm-12.30.patch").to_s
+           "-i", (tap_root/"Patches/rscode-desktop/vscode/pnpm-12.31.patch").to_s
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/webview-localhost.patch").to_s
     system "patch", "-p1", "-d", "upstream",
