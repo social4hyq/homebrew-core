@@ -233,16 +233,27 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
 - `orca-desktop`：已接入（node.bin 与 orca 树随包，内嵌入口解析
   `orca_server_ready` 记录后加载 web client 的配对链接；node-pty 与
   @parcel/watcher 原生模块由预加载重定向到 libs 下的签名副本；rg.bin 与
-  pcre2 也随包，入口在沙箱内建 `rg` 别名并放在宿主 bin 之前；运行期
-  `jitless`；HOME/XDG/TMPDIR/ORCA_USER_DATA 全部指向应用沙箱；本机覆盖安装、
-  启动与工作台加载已验证）。
-- `t3-code-desktop`：已接入（node.bin 与 t3-code-cli 的 hoisted 部署树随包，
-  内嵌入口以 `node.bin dist/bin.mjs serve` 启动本地服务并加载配对链接；
-  node-pty 与 ffi-rs 由预加载重定向到 libs 下的签名副本，运行期 `jitless`；
-  HOME/XDG/T3CODE_HOME 全部指向应用沙箱；本机签名安装、启动与 UI 加载已验证）。
+  pcre2 也随包，入口在沙箱内建 `rg` 别名并放在宿主 bin 之前；自 commit
+  `02b96b23e0` 起不再强制传递 `--jitless`；HOME/XDG/TMPDIR/ORCA_USER_DATA
+  全部指向应用沙箱；本机覆盖安装、启动与工作台加载已验证）。
+- `t3-code-desktop`：已接入（node.bin 与 t3-code-cli 的 hoisted 部署树已在
+  formula 构建期直接嵌入基础 HAP；内嵌入口以 `node.bin dist/bin.mjs serve`
+  启动本地服务并加载配对链接；node-pty 与 ffi-rs 由预加载重定向到 libs 下的
+  签名副本，运行期 `jitless`；HOME/XDG/T3CODE_HOME 全部指向应用沙箱；本机
+  签名安装、启动与 UI 加载已验证）。
 - `multica-desktop`：已接入（Go 桌面 bridge 与 multica CLI 随包，内嵌入口在
   沙箱内启动 bridge，并把上游读取的 `desktop-bridge.json` 重定向到沙箱副本；
   HOME/XDG/MULTICA_AGENT_TEMP_BASE 全部指向应用沙箱；不再需要宿主
   `brew services` 或宿主 CLI；本机签名安装、启动与 UI 加载已验证）。
+- 双渠道一致性说明：
+  - `pack_app.py` 在侧载 staging 阶段会自动将 `resources/base/media/app_icon.png`
+    同步覆盖 `resources/base/media/icon.png`（与 `ohos-app/module-overlay.cjs`
+    保持一致）。
+  - 侧载 `.app` 与 `ohos-app` 本机 debug 证书共用同一 `bundleName`，证书不同
+    无法互相覆盖安装（触发 `9568393`），切换渠道需先卸载；各 formula 已有的
+    `versionCode` 偏移不可在同一上游版本回退，避免触发降级拒绝。
+  - `magpie-desktop` 刻意保持最小权限纯沙箱侧载（不含 `ACCESS_USER_FULL_DISK`）；
+    `vscodium-desktop` 与 `openidea-desktop` 当前侧载仅声明基础网络/通知权限，
+    如需在侧载下开放全盘访问需同步更新对应 Developer ID `.p7b` 与 `PermissionGuide`。
 - 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
   商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。
