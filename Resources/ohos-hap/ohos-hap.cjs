@@ -371,11 +371,76 @@ function doctorProfile(name) {
       kind: "manual", steps: ["重新创建 external-material 或 vendor-debug 类型的 profile"],
     });
   }
+  const expiry = readP7bExpiry(profile);
+  if (expiry.p7b_expired) {
+    if (profile.kind === "vendor-debug") {
+      problem("HAP_PROFILE_EXPIRED", `签名 profile「${name}」的调试证书（p7b）已过期`, {
+        kind: "command", command: "ohos-app install <应用>",
+        steps: [
+          "如果华为开发者账号登录态已过期，先运行 ohos-hap auth login 登录",
+          "重新运行 ohos-app install <应用> 或 ohos-app sync，会自动刷新调试签名 profile",
+        ],
+      });
+    } else {
+      problem("HAP_PROFILE_EXPIRED", `external-material 签名 profile「${name}」的 p7b 已过期`, {
+        kind: "manual",
+        steps: [
+          "重新申请或更新未过期的 p7b Provisioning Profile 文件",
+          "完成后重新运行 ohos-app install <应用>",
+        ],
+      });
+    }
+  }
   return {
     name, exists: true, ready: problems.length === 0, kind: profile.kind || null,
     bundle_id: profile.bundle_id || null, signer_path: profile.signer_path || null, code: problems[0]?.code || null,
+    p7b_not_after: expiry.p7b_not_after, p7b_expires_in_days: expiry.p7b_expires_in_days, p7b_expired: expiry.p7b_expired,
     problems,
   };
+}
+
+function readP7bExpiry(profile) {
+  const unknown = { p7b_not_after: null, p7b_expires_in_days: null, p7b_expired: false };
+  try {
+    let p7bPath = null;
+    if (profile.kind === "external-material") {
+      if (profile.p7b_path) p7bPath = path.resolve(profile.p7b_path);
+    } else if (profile.kind === "vendor-debug" && profile.build_profile && fileExists(profile.build_profile)) {
+      const rawProfile = fs.readFileSync(profile.build_profile, "utf8");
+      let file = null;
+      try {
+        const doc = JSON.parse(rawProfile);
+        const signing = doc.app?.signingConfigs?.find((item) => item.name === "default") || doc.app?.signingConfigs?.[0];
+        file = signing?.material?.profile || null;
+      } catch {
+        const cli = process.env.DEVECO_CLI_JS || process.env.OHOS_HAP_VENDOR_CLI || profile.vendor_cli;
+        if (cli && executableOnPath(cli)) {
+          try {
+            const json5 = createRequire(cli)("json5");
+            const doc = json5.parse(rawProfile);
+            const signing = doc.app?.signingConfigs?.find((item) => item.name === "default") || doc.app?.signingConfigs?.[0];
+            file = signing?.material?.profile || null;
+          } catch {}
+        }
+        if (!file) file = /"profile"\s*:\s*"([^"]+)"/.exec(rawProfile)?.[1] || null;
+      }
+      if (file) p7bPath = path.resolve(path.dirname(profile.build_profile), file);
+    }
+    if (!p7bPath || !fileExists(p7bPath)) return unknown;
+    const raw = fs.readFileSync(p7bPath, "latin1");
+    const match = /"not-after"\s*:\s*(\d+)/.exec(raw);
+    if (!match) return unknown;
+    const notAfter = Number(match[1]);
+    if (!Number.isFinite(notAfter)) return unknown;
+    const msLeft = notAfter * 1000 - Date.now();
+    return {
+      p7b_not_after: notAfter,
+      p7b_expires_in_days: Math.floor(msLeft / 86400000),
+      p7b_expired: msLeft <= 0,
+    };
+  } catch {
+    return unknown;
+  }
 }
 
 function doctorAuthStatus() {
