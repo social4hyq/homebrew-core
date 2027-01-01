@@ -172,7 +172,7 @@ function childEnv() {
     PATH: [libs, shimDir, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
     HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
-    ORCA_BUNDLE_LIB_DIR: libs,
+    ORCA_BUNDLE_LIB_DIR: path.join(dirs.ORCA_USER_DATA, 'runtime'),
     XDG_RUNTIME_DIR: dirs.TMPDIR,
     // Keep V8 JIT and WebAssembly enabled for the runtime and its child Node
     // processes; only the native-addon preload is inherited. XPM blocks JIT
@@ -203,27 +203,48 @@ function runtimeDigest(file) {
   }
 }
 
-let packagedRuntimeDigest;
-function stagedRuntimePath(dataRoot) {
-  const dir = path.join(dataRoot, 'runtime');
-  const dst = path.join(dir, 'node.bin');
-  packagedRuntimeDigest ||= runtimeDigest(runtimePath);
+const packagedDigests = new Map();
+function cachedRuntimeDigest(file) {
+  let digest = packagedDigests.get(file);
+  if (!digest) {
+    digest = runtimeDigest(file);
+    packagedDigests.set(file, digest);
+  }
+  return digest;
+}
+
+function stageVerifiedFile(source, dir, name, mode) {
+  const dst = path.join(dir, name);
+  const expected = cachedRuntimeDigest(source);
   try {
-    if (fs.lstatSync(dst).isFile() && runtimeDigest(dst) === packagedRuntimeDigest) return dst;
+    if (fs.lstatSync(dst).isFile() && runtimeDigest(dst) === expected) return dst;
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = path.join(dir, `node-${randomUUID()}.tmp`);
+  const tmp = path.join(dir, `${name}-${randomUUID()}.tmp`);
   try {
-    fs.copyFileSync(runtimePath, tmp, fs.constants.COPYFILE_EXCL);
-    if (runtimeDigest(tmp) !== packagedRuntimeDigest) throw new Error('Orca runtime copy failed verification');
-    fs.chmodSync(tmp, 0o700);
+    fs.copyFileSync(source, tmp, fs.constants.COPYFILE_EXCL);
+    if (runtimeDigest(tmp) !== expected) throw new Error(`Orca ${name} copy failed verification`);
+    fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, dst);
   } finally {
     fs.rmSync(tmp, { force: true });
   }
   return dst;
+}
+
+function stagedRuntimePath(dataRoot) {
+  const dir = path.join(dataRoot, 'runtime');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const node = stageVerifiedFile(runtimePath, dir, 'node.bin', 0o700);
+  // The runtime executes from app data to keep JIT/WASM; its native addons
+  // must also come from the app data copy because the bundle mount rejects
+  // dlopen from a child process launched there with EACCES.
+  for (const name of ['pty.node', 'watcher.node']) {
+    const source = path.join(libs, name);
+    if (fs.existsSync(source)) stageVerifiedFile(source, dir, name, 0o755);
+  }
+  return node;
 }
 
 // Desktop launchers do not inherit shell proxy variables; pass Chromium's resolved

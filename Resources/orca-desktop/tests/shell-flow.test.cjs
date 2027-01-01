@@ -284,6 +284,8 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   fs.writeFileSync(path.join(libs, 'node.bin'),
     `#!/bin/sh\nprintf '%s\\n' "$0" >> "${nodeBinLog}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
+  fs.writeFileSync(path.join(libs, 'pty.node'), 'ADDON-PTY');
+  fs.writeFileSync(path.join(libs, 'watcher.node'), 'ADDON-WATCHER');
   const fakeLog = path.join(ctx.dir, 'fake-orca.log');
   const run = ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1', FAKE_ORCA_LOG: fakeLog });
   const event = await until(() => run.events.find(isLink), 'embedded pairing link');
@@ -311,6 +313,10 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   const stagedRuntime = path.join(childStart.orcaUserData, 'runtime', 'node.bin');
   assert.notEqual(stagedRuntime, path.join(libs, 'node.bin'));
   assert.equal(fs.existsSync(stagedRuntime), true);
+  const stagedRuntimeDir = path.dirname(stagedRuntime);
+  assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'pty.node'), 'utf8'), 'ADDON-PTY');
+  assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'watcher.node'), 'utf8'), 'ADDON-WATCHER');
+  assert.equal(childStart.bundleLibDir, stagedRuntimeDir);
   const hostGit = path.join(pathDirs[2], 'git');
   if (fs.existsSync(hostGit)) {
     const gitShim = path.join(shimDir, 'git');
