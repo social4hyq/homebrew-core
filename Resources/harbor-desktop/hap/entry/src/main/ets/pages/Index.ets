@@ -40,6 +40,7 @@ struct Index {
   @State envFiles: string[] = [];
   @State envName: string = '99-custom.conf';
   @State envContent: string = '';
+  @State modalErr: string = '';
   @State statusMsg: string = '';
   @State daemonPid: number = 0;
   @State permGranted: boolean = false;
@@ -54,6 +55,7 @@ struct Index {
   private logScroller: Scroller = new Scroller();
   private refreshTimer: number = -1;
   private permTimer: number = -1;
+  private statusTimer: number = -1;
   private monitoring: boolean = false;
 
   private isZh(): boolean {
@@ -101,6 +103,7 @@ struct Index {
   aboutToDisappear(): void {
     this.stopPermPoll();
     if (this.refreshTimer >= 0) { clearInterval(this.refreshTimer); this.refreshTimer = -1; }
+    if (this.statusTimer >= 0) { clearTimeout(this.statusTimer); this.statusTimer = -1; }
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
       ctx.eventHub.off('harborRestartRequired', this.onRestartReq);
@@ -185,6 +188,7 @@ struct Index {
     this.selectedName = u.name;
     this.deleteConfirm = false;
     this.logPaused = false;
+    this.statusMsg = '';
     this.logText = this.daemon.readLogTail(u, 150);
     this.overrideContent = this.daemon.readOverrideFile(u, this.isZh());
     this.unitContent = this.daemon.readUnitFile(u);
@@ -262,15 +266,36 @@ struct Index {
     return u.description.length > 0 ? u.description : u.name;
   }
 
+  private setStatus(msg: string): void {
+    this.statusMsg = msg;
+    if (this.statusTimer >= 0) { clearTimeout(this.statusTimer); this.statusTimer = -1; }
+    if (msg.length > 0) {
+      this.statusTimer = setTimeout(() => {
+        this.statusMsg = '';
+        this.statusTimer = -1;
+      }, 4000);
+    }
+  }
+
+  private actionLabel(cmd: string): string {
+    if (cmd === 'start') return this.t('已启动', 'Started');
+    if (cmd === 'stop') return this.t('已停止', 'Stopped');
+    if (cmd === 'restart') return this.t('已重启', 'Restarted');
+    if (cmd === 'enable') return this.t('已启用自启', 'Enabled');
+    if (cmd === 'disable') return this.t('已关闭自启', 'Disabled');
+    if (cmd === 'reset-failed') return this.t('已重置', 'Reset');
+    return cmd;
+  }
+
   private runCmd(cmd: string, name: string): void {
     const res = this.daemon.action(cmd, name);
-    this.statusMsg = res.code === 0 ? (cmd + ' · ' + this.shortName(name)) : (res.output || ('error ' + res.code));
+    this.setStatus(res.code === 0 ? (this.actionLabel(cmd) + ' · ' + this.shortName(name)) : (res.output || ('error ' + res.code)));
     this.refresh();
   }
 
   private copy(text: string): void {
     pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text)).then(() => {
-      this.statusMsg = this.t('已复制到剪贴板', 'Copied');
+      this.setStatus(this.t('已复制到剪贴板', 'Copied'));
     }).catch(() => {});
   }
 
@@ -286,15 +311,20 @@ struct Index {
     } catch (e) { /* ignore */ }
   }
 
-  private filteredLogText(): string {
-    if (this.logText.length === 0) return this.t('暂无日志输出', 'No log output yet');
+  private filteredLogLines(): string[] {
+    if (this.logText.length === 0) return [];
     const q = this.logQuery.trim().toLowerCase();
-    const lines = this.logText.split('\n').filter((line: string) => {
+    return this.logText.split('\n').filter((line: string) => {
       const low = line.toLowerCase();
       if (this.logLevel === 'error' && low.indexOf('err') < 0 && low.indexOf('fail') < 0 && low.indexOf('denied') < 0 && low.indexOf('not permitted') < 0) return false;
       if (this.logLevel === 'warn' && low.indexOf('warn') < 0) return false;
       return q.length === 0 || low.includes(q);
     });
+  }
+
+  private filteredLogText(): string {
+    if (this.logText.length === 0) return this.t('暂无日志输出', 'No log output yet');
+    const lines = this.filteredLogLines();
     return lines.length > 0 ? lines.join('\n') : this.t('没有匹配的日志行', 'No matching log lines');
   }
 
@@ -311,6 +341,7 @@ struct Index {
 
   private openNewModal(): void {
     this.newName = ''; this.newMode = 'form'; this.newDesc = ''; this.newExec = ''; this.newWorkDir = ''; this.newRestart = true;
+    this.modalErr = '';
     this.syncNewIni();
     this.modal = 'new';
   }
@@ -319,6 +350,7 @@ struct Index {
     this.envFiles = this.daemon.listEnvFiles();
     this.envName = this.envFiles.length > 0 ? this.envFiles[0] : '99-custom.conf';
     this.envContent = this.envFiles.length > 0 ? this.daemon.readEnvFile(this.envName) : '# KEY=VALUE\n';
+    this.modalErr = '';
     this.modal = 'env';
   }
 
@@ -402,12 +434,12 @@ struct Index {
           .backgroundColor($r('app.color.bg_subtle')).borderRadius(6).onClick(() => this.openEnvModal())
         Button('↻', { type: ButtonType.Normal }).width(28).height(28).padding(0).fontSize(13).fontColor($r('app.color.ink'))
           .backgroundColor($r('app.color.bg_subtle')).borderRadius(6)
-          .onClick(() => { this.daemon.reloadUnits(); this.refresh(); this.statusMsg = this.t('已刷新', 'Refreshed'); })
+          .onClick(() => { this.daemon.reloadUnits(); this.refresh(); this.setStatus(this.t('已刷新', 'Refreshed')); })
       }.width('100%').alignItems(VerticalAlign.Center)
 
       Row({ space: 6 }) {
         TextInput({ placeholder: this.t('搜索服务名称或描述…', 'Search services…'), text: this.query })
-          .height(32).fontSize(12).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+          .height(32).fontSize(12).placeholderFont({ size: 12 }).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
           .backgroundColor(Color.Transparent).padding({ left: 10, right: 6, top: 0, bottom: 0 }).layoutWeight(1)
           .onChange((v: string) => { this.query = v; })
         if (this.query.length > 0) {
@@ -503,6 +535,10 @@ struct Index {
                 .padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(10)
               Text(this.sourceLabel(this.currentUnit())).fontSize(10).fontColor($r('app.color.muted'))
                 .backgroundColor($r('app.color.bg_subtle')).padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(4)
+              if (this.daemon.hasOverrideFile(this.currentUnit())) {
+                Text(this.t('覆写', 'Override')).fontSize(10).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
+                  .backgroundColor($r('app.color.bg_selected')).padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(4)
+              }
             }.alignItems(VerticalAlign.Center)
             Text(this.formatMetrics(this.currentUnit())).fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.muted'))
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -511,11 +547,13 @@ struct Index {
             .height(32).padding({ left: 14, right: 14 }).fontSize(12).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
             .backgroundColor(this.currentUnit().active_state === 'active' ? $r('app.color.danger') : $r('app.color.accent')).borderRadius(7)
             .onClick(() => this.runCmd(this.currentUnit().active_state === 'active' ? 'stop' : 'start', this.currentUnit().name))
-          Button(this.t('重启', 'Restart'), { type: ButtonType.Normal })
-            .height(32).padding({ left: 14, right: 14 }).fontSize(12).fontColor($r('app.color.ink'))
-            .backgroundColor($r('app.color.bg_surface')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
-            .onClick(() => this.runCmd('restart', this.currentUnit().name))
-          Row({ space: 5 }) {
+          if (this.currentUnit().active_state === 'active' || this.currentUnit().active_state === 'activating') {
+            Button(this.t('重启', 'Restart'), { type: ButtonType.Normal })
+              .height(32).padding({ left: 14, right: 14 }).fontSize(12).fontColor($r('app.color.ink'))
+              .backgroundColor($r('app.color.bg_surface')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
+              .onClick(() => this.runCmd('restart', this.currentUnit().name))
+          }
+          Row({ space: 6 }) {
             Text(this.t('自启', 'Auto')).fontSize(11.5).fontColor($r('app.color.muted'))
             Toggle({ type: ToggleType.Switch, isOn: this.currentUnit().enabled === 'enabled' })
               .selectedColor($r('app.color.accent'))
@@ -524,7 +562,7 @@ struct Index {
                   this.runCmd(isOn ? 'enable' : 'disable', this.currentUnit().name);
                 }
               })
-          }
+          }.padding({ left: 6 }).border({ width: { left: 1 }, color: $r('app.color.border') })
         }.width('100%').padding({ bottom: 12 }).border({ width: { bottom: 1 }, color: $r('app.color.border') }).alignItems(VerticalAlign.Center)
 
         if (this.daemon.diagnoseFailure(this.currentUnit(), this.logText, this.isZh()) !== undefined) {
@@ -552,16 +590,25 @@ struct Index {
           if (this.statusMsg.length > 0) {
             Text(this.statusMsg).fontSize(11).fontColor($r('app.color.accent'))
               .backgroundColor($r('app.color.bg_selected')).padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(10).maxLines(1)
+              .onClick(() => { this.setStatus(''); })
           }
         }.width('100%').alignItems(VerticalAlign.Center)
 
         if (this.tab === 'logs') {
           Row({ space: 6 }) {
-            TextInput({ placeholder: this.t('搜索日志关键字…', 'Filter logs…'), text: this.logQuery })
-              .height(32).fontSize(12).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
-              .padding({ left: 10, right: 10, top: 0, bottom: 0 })
-              .backgroundColor($r('app.color.bg_surface')).border({ width: 1, color: $r('app.color.border') }).borderRadius(6).layoutWeight(1)
-              .onChange((v: string) => { this.logQuery = v; })
+            Row({ space: 4 }) {
+              TextInput({ placeholder: this.t('搜索日志关键字…', 'Filter logs…'), text: this.logQuery })
+                .height(30).fontSize(12).placeholderFont({ size: 12 }).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+                .padding({ left: 10, right: 6, top: 0, bottom: 0 })
+                .backgroundColor(Color.Transparent).layoutWeight(1)
+                .onChange((v: string) => { this.logQuery = v; })
+              if (this.logQuery.length > 0) {
+                Text('×').fontSize(14).fontColor($r('app.color.muted')).padding({ left: 4, right: 8 })
+                  .onClick(() => { this.logQuery = ''; })
+              }
+            }
+            .height(32).backgroundColor($r('app.color.bg_surface')).border({ width: 1, color: $r('app.color.border') })
+            .borderRadius(6).layoutWeight(1).alignItems(VerticalAlign.Center)
             Row({ space: 2 }) {
               ForEach(['all', 'error', 'warn'], (lv: string) => {
                 Button(lv === 'all' ? this.t('全部', 'All') : (lv === 'error' ? this.t('错误', 'Err') : this.t('警告', 'Warn')), { type: ButtonType.Normal })
@@ -572,8 +619,10 @@ struct Index {
               }, (lv: string) => lv)
             }.padding(2).borderRadius(6).backgroundColor($r('app.color.bg_subtle'))
             Button(this.logPaused ? this.t('继续', 'Resume') : this.t('暂停', 'Pause'), { type: ButtonType.Normal })
-              .height(30).padding({ left: 10, right: 10 }).fontSize(11).fontColor($r('app.color.ink'))
-              .backgroundColor($r('app.color.bg_surface')).border({ width: 1, color: $r('app.color.border') }).borderRadius(6)
+              .height(30).padding({ left: 10, right: 10 }).fontSize(11)
+              .fontColor(this.logPaused ? $r('app.color.warning') : $r('app.color.ink'))
+              .backgroundColor(this.logPaused ? $r('app.color.warning_soft') : $r('app.color.bg_surface'))
+              .border({ width: 1, color: this.logPaused ? $r('app.color.warning') : $r('app.color.border') }).borderRadius(6)
               .onClick(() => { this.logPaused = !this.logPaused; if (!this.logPaused) this.refresh(); })
             Button(this.t('复制', 'Copy'), { type: ButtonType.Normal })
               .height(30).padding({ left: 10, right: 10 }).fontSize(11).fontColor($r('app.color.ink'))
@@ -582,16 +631,21 @@ struct Index {
             Button(this.t('清空', 'Clear'), { type: ButtonType.Normal })
               .height(30).padding({ left: 10, right: 10 }).fontSize(11).fontColor($r('app.color.ink'))
               .backgroundColor($r('app.color.bg_surface')).border({ width: 1, color: $r('app.color.border') }).borderRadius(6)
-              .onClick(() => { this.daemon.clearUnitLog(this.currentUnit()); this.refresh(); })
+              .onClick(() => { this.daemon.clearUnitLog(this.currentUnit()); this.refresh(); this.setStatus(this.t('日志已清空', 'Log cleared')); })
           }.width('100%').alignItems(VerticalAlign.Center)
 
           Column() {
-            Row() {
-              Text(this.currentUnit().log_path || '—').fontSize(10).fontFamily('monospace').fontColor('#8B949E')
+            Row({ space: 8 }) {
+              Text(this.currentUnit().log_path || '—').fontSize(10.5).fontFamily('monospace').fontColor('#8B949E')
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-              Text(this.logPaused ? this.t('已暂停', 'Paused') : this.t('实时跟随', 'Live'))
-                .fontSize(10).fontColor(this.logPaused ? '#F0A83A' : '#3CC678')
+              Text(this.filteredLogLines().length + this.t(' 行', ' lines')).fontSize(10).fontFamily('monospace').fontColor('#6E7681')
+              Row({ space: 4 }) {
+                Circle().width(6).height(6).fill(this.logPaused ? '#F0A83A' : '#3CC678')
+                Text(this.logPaused ? this.t('已暂停', 'Paused') : this.t('实时跟随', 'Live'))
+                  .fontSize(10).fontColor(this.logPaused ? '#F0A83A' : '#3CC678')
+              }.alignItems(VerticalAlign.Center)
             }.width('100%').padding({ left: 12, right: 12, top: 7, bottom: 7 }).border({ width: { bottom: 1 }, color: '#262B33' })
+              .alignItems(VerticalAlign.Center)
 
             Scroll(this.logScroller) {
               Text(this.filteredLogText())
@@ -626,7 +680,7 @@ struct Index {
                         this.daemon.reloadUnits();
                         this.overrideContent = this.daemon.readOverrideFile(this.currentUnit(), this.isZh());
                         this.refresh();
-                        this.statusMsg = this.t('已移除覆写', 'Override removed');
+                        this.setStatus(this.t('已移除覆写', 'Override removed'));
                       })
                   }
                   Button(this.t('保存并重载', 'Save & Reload'), { type: ButtonType.Normal }).height(28).padding({ left: 12, right: 12 }).fontSize(11.5).fontColor('#FFFFFF')
@@ -634,7 +688,7 @@ struct Index {
                     .onClick(() => {
                       const r = this.daemon.saveOverrideFile(this.currentUnit(), this.overrideContent);
                       if (r.code === 0) { this.daemon.reloadUnits(); this.refresh(); }
-                      this.statusMsg = r.code === 0 ? this.t('覆写已保存并重载', 'Override saved & reloaded') : r.output;
+                      this.setStatus(r.code === 0 ? this.t('覆写已保存并重载', 'Override saved & reloaded') : r.output);
                     })
                 }.width('100%').alignItems(VerticalAlign.Center)
 
@@ -671,20 +725,36 @@ struct Index {
                       .onClick(() => {
                         const r = this.daemon.saveUnitFile(this.currentUnit(), this.unitContent);
                         if (r.code === 0) { this.daemon.reloadUnits(); this.refresh(); }
-                        this.statusMsg = r.code === 0 ? this.t('Unit 已保存', 'Unit saved') : r.output;
+                        this.setStatus(r.code === 0 ? this.t('Unit 已保存', 'Unit saved') : r.output);
                       })
+                  } else {
+                    Button(this.t('复制', 'Copy'), { type: ButtonType.Normal })
+                      .height(28).padding({ left: 10, right: 10 }).fontSize(11).fontColor($r('app.color.ink'))
+                      .backgroundColor($r('app.color.bg_subtle')).borderRadius(6)
+                      .onClick(() => this.copy(this.unitContent))
                   }
                 }.width('100%').alignItems(VerticalAlign.Center)
 
-                TextArea({ text: this.unitContent })
-                  .height(150).width('100%').fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.ink'))
+                if (this.daemon.isUnitEditable(this.currentUnit())) {
+                  TextArea({ text: this.unitContent })
+                    .height(180).width('100%').fontSize(11.5).fontFamily('monospace').fontColor($r('app.color.ink'))
+                    .backgroundColor($r('app.color.bg_panel')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
+                    .onChange((v: string) => { this.unitContent = v; })
+                } else {
+                  Scroll() {
+                    Text(this.unitContent.length > 0 ? this.unitContent : '—')
+                      .fontSize(11.5).lineHeight(18).fontFamily('monospace').fontColor($r('app.color.ink'))
+                      .width('100%').wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice)
+                      .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+                  }
+                  .width('100%').constraintSize({ minHeight: 120, maxHeight: 260 }).padding(12)
+                  .align(Alignment.TopStart).scrollBar(BarState.Auto)
                   .backgroundColor($r('app.color.bg_panel')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
-                  .enabled(this.daemon.isUnitEditable(this.currentUnit()))
-                  .onChange((v: string) => { this.unitContent = v; })
+                }
               }.width('100%').padding(14).borderRadius(10).backgroundColor($r('app.color.bg_surface'))
                 .border({ width: 1, color: $r('app.color.border') })
             }.width('100%')
-          }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+          }.width('100%').layoutWeight(1).align(Alignment.TopStart).scrollBar(BarState.Auto)
         }
       }.layoutWeight(1).height('100%').padding(20).backgroundColor($r('app.color.bg_canvas'))
     }
@@ -715,18 +785,22 @@ struct Index {
           }.padding(2).borderRadius(7).backgroundColor($r('app.color.bg_subtle'))
 
           TextInput({ placeholder: this.t('服务名称（如 my-app.service）', 'Service name (e.g. my-app.service)'), text: this.newName })
-            .height(36).fontSize(12).fontColor($r('app.color.ink')).backgroundColor($r('app.color.bg_panel'))
-            .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).onChange((v: string) => { this.newName = v; })
+            .height(34).fontSize(12).placeholderFont({ size: 12 }).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+            .padding({ left: 10, right: 10, top: 0, bottom: 0 }).backgroundColor($r('app.color.bg_panel'))
+            .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).onChange((v: string) => { this.newName = v; this.modalErr = ''; })
 
           if (this.newMode === 'form') {
             TextInput({ placeholder: this.t('描述（可选）', 'Description (optional)'), text: this.newDesc })
-              .height(36).fontSize(12).fontColor($r('app.color.ink')).backgroundColor($r('app.color.bg_panel'))
+              .height(34).fontSize(12).placeholderFont({ size: 12 }).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+              .padding({ left: 10, right: 10, top: 0, bottom: 0 }).backgroundColor($r('app.color.bg_panel'))
               .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).onChange((v: string) => { this.newDesc = v; })
             TextInput({ placeholder: 'ExecStart (/path/to/bin --arg)', text: this.newExec })
-              .height(36).fontSize(12).fontFamily('monospace').fontColor($r('app.color.ink')).backgroundColor($r('app.color.bg_panel'))
+              .height(34).fontSize(12).placeholderFont({ size: 12 }).fontFamily('monospace').fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+              .padding({ left: 10, right: 10, top: 0, bottom: 0 }).backgroundColor($r('app.color.bg_panel'))
               .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).onChange((v: string) => { this.newExec = v; })
             TextInput({ placeholder: 'WorkingDirectory (' + HOME + ')', text: this.newWorkDir })
-              .height(36).fontSize(12).fontFamily('monospace').fontColor($r('app.color.ink')).backgroundColor($r('app.color.bg_panel'))
+              .height(34).fontSize(12).placeholderFont({ size: 12 }).fontFamily('monospace').fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+              .padding({ left: 10, right: 10, top: 0, bottom: 0 }).backgroundColor($r('app.color.bg_panel'))
               .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).onChange((v: string) => { this.newWorkDir = v; })
             Row() {
               Text(this.t('失败自动重启 (Restart=on-failure)', 'Restart on failure')).fontSize(12).fontColor($r('app.color.ink'))
@@ -740,6 +814,10 @@ struct Index {
               .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).onChange((v: string) => { this.newIni = v; })
           }
 
+          if (this.modalErr.length > 0) {
+            Text(this.modalErr).fontSize(11.5).fontColor($r('app.color.danger')).width('100%')
+          }
+
           Row({ space: 8 }) {
             Blank()
             Button(this.t('仅创建', 'Create'), { type: ButtonType.Normal }).height(32).padding({ left: 14, right: 14 }).fontSize(12).fontColor($r('app.color.ink'))
@@ -748,7 +826,9 @@ struct Index {
               .backgroundColor($r('app.color.accent')).borderRadius(7).onClick(() => this.submitNew(true))
           }.width('100%')
         }.width(520).padding(20).borderRadius(12).backgroundColor($r('app.color.bg_surface'))
-          .border({ width: 1, color: $r('app.color.border') }).alignItems(HorizontalAlign.Start)
+          .border({ width: 1, color: $r('app.color.border') })
+          .shadow({ radius: 24, color: '#26000000', offsetY: 8 })
+          .alignItems(HorizontalAlign.Start)
       } else if (this.modal === 'env') {
         Column({ space: 12 }) {
           Row() {
@@ -763,32 +843,42 @@ struct Index {
               Button(fn, { type: ButtonType.Normal }).height(26).padding({ left: 9, right: 9 }).fontSize(11).margin({ right: 6, bottom: 6 })
                 .fontColor(this.envName === fn ? '#FFFFFF' : $r('app.color.ink'))
                 .backgroundColor(this.envName === fn ? $r('app.color.accent') : $r('app.color.bg_subtle')).borderRadius(6)
-                .onClick(() => { this.envName = fn; this.envContent = this.daemon.readEnvFile(fn); })
+                .onClick(() => { this.envName = fn; this.envContent = this.daemon.readEnvFile(fn); this.modalErr = ''; })
             }, (fn: string) => fn)
             Button(this.t('+ 新建文件', '+ New File'), { type: ButtonType.Normal }).height(26).padding({ left: 9, right: 9 }).fontSize(11).margin({ right: 6, bottom: 6 })
               .fontColor($r('app.color.accent')).backgroundColor($r('app.color.bg_selected')).borderRadius(6)
-              .onClick(() => { this.envName = '99-custom.conf'; this.envContent = '# KEY=VALUE\n'; })
+              .onClick(() => { this.envName = '99-custom.conf'; this.envContent = '# KEY=VALUE\n'; this.modalErr = ''; })
           }.width('100%')
 
           Row({ space: 8 }) {
             TextInput({ placeholder: '99-custom.conf', text: this.envName })
-              .height(34).fontSize(12).fontColor($r('app.color.ink')).backgroundColor($r('app.color.bg_panel'))
+              .height(34).fontSize(12).placeholderFont({ size: 12 }).fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
+              .padding({ left: 10, right: 10, top: 0, bottom: 0 }).backgroundColor($r('app.color.bg_panel'))
               .border({ width: 1, color: $r('app.color.border') }).borderRadius(7).layoutWeight(1)
-              .onChange((v: string) => { this.envName = v; })
+              .onChange((v: string) => { this.envName = v; this.modalErr = ''; })
             Button(this.t('保存并重载', 'Save & Reload'), { type: ButtonType.Normal }).height(34).padding({ left: 14, right: 14 }).fontSize(12).fontColor('#FFFFFF')
               .backgroundColor($r('app.color.accent')).borderRadius(7)
               .onClick(() => {
                 const r = this.daemon.saveEnvFile(this.envName.trim(), this.envContent);
-                if (r.code === 0) { this.daemon.reloadUnits(); this.modal = ''; }
-                this.statusMsg = r.code === 0 ? this.t('环境变量已重载', 'Environment reloaded') : r.output;
+                if (r.code === 0) {
+                  this.daemon.reloadUnits();
+                  this.modal = '';
+                  this.setStatus(this.t('环境变量已重载', 'Environment reloaded'));
+                } else {
+                  this.modalErr = r.output;
+                }
               })
           }.width('100%')
+          if (this.modalErr.length > 0) {
+            Text(this.modalErr).fontSize(11.5).fontColor($r('app.color.danger')).width('100%')
+          }
           TextArea({ placeholder: '# KEY=VALUE', text: this.envContent })
-            .height(220).width('100%').fontSize(12).fontFamily('monospace').fontColor($r('app.color.ink'))
+            .height(220).width('100%').fontSize(12).placeholderFont({ size: 12 }).fontFamily('monospace').fontColor($r('app.color.ink'))
             .backgroundColor($r('app.color.bg_panel')).border({ width: 1, color: $r('app.color.border') }).borderRadius(7)
             .onChange((v: string) => { this.envContent = v; })
         }.width(560).padding(20).borderRadius(12).backgroundColor($r('app.color.bg_surface'))
           .border({ width: 1, color: $r('app.color.border') })
+          .shadow({ radius: 24, color: '#26000000', offsetY: 8 })
       }
     }.width('100%').height('100%')
   }
@@ -796,13 +886,14 @@ struct Index {
   private submitNew(enable: boolean): void {
     if (this.newMode === 'form') this.syncNewIni();
     const res = this.daemon.createUnitFile(this.newName, this.newIni);
-    if (res.code !== 0) { this.statusMsg = res.output; return; }
+    if (res.code !== 0) { this.modalErr = res.output; return; }
     this.daemon.reloadUnits();
     if (enable) this.daemon.action('enable', res.output);
     this.modal = '';
+    this.modalErr = '';
     this.selectedName = res.output;
     this.refresh();
-    this.statusMsg = this.t('已创建：', 'Created: ') + res.output;
+    this.setStatus(this.t('已创建：', 'Created: ') + res.output);
   }
 
   build() {
