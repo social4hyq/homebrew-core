@@ -26,8 +26,8 @@ const HOST_HOME = '/storage/Users/currentUser';
 const FULL_DISK_PERMISSION: Permissions = 'ohos.permission.ACCESS_USER_FULL_DISK';
 const WATCHED_PERMISSIONS: Array<Permissions> = [FULL_DISK_PERMISSION];
 // Logical window sizes in vp; converted to physical px via display density.
-const MIN_WINDOW_WIDTH = 960;
-const MIN_WINDOW_HEIGHT = 640;
+const MIN_WINDOW_WIDTH = 1080;
+const MIN_WINDOW_HEIGHT = 680;
 const DEFAULT_WINDOW_WIDTH = 1240;
 const DEFAULT_WINDOW_HEIGHT = 800;
 
@@ -67,6 +67,7 @@ export default class EntryAbility extends UIAbility {
   private restartRequested: boolean = false;
   private permissionWatcherRegistered: boolean = false;
   private windowStageEventWatched: boolean = false;
+  private windowMaximized: boolean = false;
 
   private readonly onPermissionGrantedEvent = (): void => {
     this.activateIfPermitted(true);
@@ -347,7 +348,10 @@ export default class EntryAbility extends UIAbility {
         return win.resize(targetWidth, targetHeight);
       }).then(() => {
         if (targetLeft >= 0 && targetTop >= 0) {
-          return win.moveWindowTo(targetLeft, targetTop);
+          const m = this.displayMetrics();
+          const safeLeft = Math.max(0, Math.min(targetLeft, m.width - targetWidth));
+          const safeTop = Math.max(90, Math.min(targetTop, m.height - targetHeight - 150));
+          return win.moveWindowTo(safeLeft, safeTop);
         }
         return Promise.resolve();
       }).catch((error: BusinessError) => {
@@ -426,21 +430,31 @@ export default class EntryAbility extends UIAbility {
     this.grantedAtLaunch = this.hasWeakSandboxAccess();
     this.context.eventHub.on('harborPermissionGranted', this.onPermissionGrantedEvent);
     this.context.eventHub.on('harborRestartApp', this.onRestartAppEvent);
+    this.context.eventHub.on('harborWindowAction', this.onHarborWindowAction);
     this.registerPermissionWatcher();
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
-    // The system may replay the original hidden-launch Want when the ability
-    // is brought back from the tray. Never hide here: only the initial
-    // onCreate()/boot launch should decide to start hidden.
+    // Never hide on re-launch: clicking the launcher icon while resident in the
+    // tray is the explicit gesture to open the main window. Only provider RPC
+    // wants (pair/kick) stay windowless.
     this.startHidden = false;
-    hilog.info(DOMAIN, TAG, 'onNewWant launchReason=%{public}d',
-      launchParam !== undefined ? launchParam.launchReason : -1);
+    const action = want !== undefined && want.action !== undefined ? want.action : '';
+    const paramAction = want !== undefined && want.parameters !== undefined
+      ? String(want.parameters['provider_action'] ?? '') : '';
+    const providerRequest = action === 'harbor.provider.pair' || action === 'harbor.provider.kick' ||
+      paramAction === 'harbor.provider.pair' || paramAction === 'harbor.provider.kick';
+    hilog.info(DOMAIN, TAG, 'onNewWant launchReason=%{public}d provider=%{public}s',
+      launchParam !== undefined ? launchParam.launchReason : -1,
+      providerRequest ? 'true' : 'false');
     if (this.activateIfPermitted(true)) {
       this.ensureDaemonTracked();
       this.handleProviderWant(want);
     }
     this.refreshAutoStartupStatus();
+    if (!providerRequest && !this.cleanedUp) {
+      this.showWindow();
+    }
   }
 
   private handleProviderWant(want: Want | undefined): void {
@@ -948,6 +962,41 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private readonly onHarborWindowAction = (action: string): void => {
+    if (this.cleanedUp) {
+      return;
+    }
+    if (action === 'close') {
+      this.hideToTray();
+      return;
+    }
+    if (this.mainWindow === undefined) {
+      return;
+    }
+    const win = this.mainWindow;
+    if (action === 'minimize') {
+      win.minimize().catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'minimize failed: %{public}s', JSON.stringify(error));
+      });
+    } else if (action === 'zoom') {
+      if (this.windowMaximized) {
+        win.recover().catch((error: BusinessError) => {
+          hilog.warn(DOMAIN, TAG, 'recover failed: %{public}s', JSON.stringify(error));
+        });
+        this.windowMaximized = false;
+      } else {
+        win.maximize().catch((error: BusinessError) => {
+          hilog.warn(DOMAIN, TAG, 'maximize failed: %{public}s', JSON.stringify(error));
+        });
+        this.windowMaximized = true;
+      }
+    } else if (action === 'drag') {
+      win.startMoving().catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'startMoving failed: %{public}s', JSON.stringify(error));
+      });
+    }
+  };
+
   onWindowStageCreate(windowStage: window.WindowStage): void {
     hilog.info(DOMAIN, TAG, 'onWindowStageCreate');
     this.windowStage = windowStage;
@@ -986,6 +1035,13 @@ export default class EntryAbility extends UIAbility {
       windowStage.getMainWindow((err: BusinessError, win: window.Window) => {
         if (!err.code) {
           this.mainWindow = win;
+          try {
+            win.setWindowDecorVisible(false);
+            win.setWindowTitleButtonVisible(false, false, false);
+            win.setWindowTitleMoveEnabled(false);
+          } catch (error) {
+            hilog.warn(DOMAIN, TAG, 'setWindowDecorVisible failed: %{public}s', JSON.stringify(error));
+          }
           win.setWindowLimits({ minWidth: this.minWindowWidthPx(), minHeight: this.minWindowHeightPx() }).catch((error: BusinessError) => {
             hilog.warn(DOMAIN, TAG, 'setWindowLimits failed: %{public}s', JSON.stringify(error));
           });
@@ -1054,6 +1110,7 @@ export default class EntryAbility extends UIAbility {
     this.unregisterWindowStageWatcher();
     this.context.eventHub.off('harborPermissionGranted', this.onPermissionGrantedEvent);
     this.context.eventHub.off('harborRestartApp', this.onRestartAppEvent);
+    this.context.eventHub.off('harborWindowAction', this.onHarborWindowAction);
     this.cleanup();
   }
 }

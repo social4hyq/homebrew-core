@@ -347,6 +347,10 @@ export class DaemonController {
     }
   }
 
+  unitStatus(name: string): CommandResult {
+    return this.runSystemctl(['status', name], 5000);
+  }
+
   startUnit(name: string): CommandResult {
     return this.runSystemctl(['start', name], 8000);
   }

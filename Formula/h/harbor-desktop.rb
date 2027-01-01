@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 44
+  revision 45
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r45"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "9495f1b0c637f85389842d233880aea2c61f47bbe0d8b40baf03d972e51e880d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r46"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "a69367844da156c311078c82996206355aa5ae87900c67260cb01e3c2d1f8589"
   end
 
   depends_on "node" => :build
@@ -280,6 +280,8 @@ class HarborDesktop < Formula
     assert_match "DEFAULT_WINDOW_WIDTH", ability_source
     assert_match "densityPixels", ability_source
     assert_match "isWindowShowing", ability_source
+    assert_match "setWindowDecorVisible(false)", ability_source
+    assert_match "harborWindowAction", ability_source
     assert_match "win.recover()", ability_source
     assert_match "windowRectChange", ability_source
     assert_match "checkUnitFailures", ability_source
@@ -313,6 +315,7 @@ class HarborDesktop < Formula
     assert_match "deleteUnitFile", daemon_source
     assert_match "template?: boolean", daemon_source
     assert_match "timer_next_seconds", daemon_source
+    assert_match "unitStatus", daemon_source
     assert_match "isUnitEditable", daemon_source
     assert_match "listEnvironmentFiles", daemon_source
     assert_match "setRuntimePath", daemon_source
@@ -358,7 +361,7 @@ class HarborDesktop < Formula
     assert_match "timerNextText", index_source
     assert_match "unitSourceLabel", index_source
     assert_match "countReadOnly", index_source
-    assert_match "filterCount", index_source
+    assert_match "domainCount", index_source
     assert_match "onPageShow", index_source
     assert_match "detailPane()", index_source
     assert_match "actionButtonRealAction", index_source
@@ -383,6 +386,25 @@ class HarborDesktop < Formula
     assert_match "createNewUnit", index_source
     assert_match "unitDeleteConfirm", index_source
     assert_match "deleteCurrentUnit", index_source
+    assert_match "topMenuStrip", index_source
+    assert_match "winCtrlButton", index_source
+    assert_match "commandPalettePane", index_source
+    assert_match "handlePaletteInputKey", index_source
+    assert_match "togglePin", index_source
+    assert_match "restartFailedUnits", index_source
+    assert_match "cliCommand", index_source
+    assert_match "timerTargetRow", index_source
+    assert_match "actionBusy", index_source
+    assert_match "extractUnitFailureHint", index_source
+    assert_match "openStatusDetail", index_source
+    assert_match "actionNoticeBanner", index_source
+    assert_match "statusDetailPane", index_source
+    refute_match ".animation(", index_source
+    refute_match "animateTo(", index_source
+    refute_match "curves.springMotion", index_source
+    assert_match "inspectorPane", index_source
+    assert_match "consoleDrawer", index_source
+    refute_match "appContext.setColorMode", index_source
     assert_match "hasWeakSandboxAccess", index_source
     assert_match "harborPermissionGranted", index_source
     assert_match "harborPermissionActivated", index_source
