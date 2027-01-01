@@ -5,15 +5,15 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 43
+  revision 44
 
   livecheck do
     skip "Source lives in this tap"
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r44"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "436ae309510acd31d49894b35e1988aca33fb6ce6dd38de4c814b459d7380975"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/harbor-desktop-v0.1.0-r45"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "9495f1b0c637f85389842d233880aea2c61f47bbe0d8b40baf03d972e51e880d"
   end
 
   depends_on "node" => :build
@@ -278,6 +278,8 @@ class HarborDesktop < Formula
     assert_match "restoreWindowRect", ability_source
     assert_match "want.parameters['hide'] !== false", ability_source
     assert_match "DEFAULT_WINDOW_WIDTH", ability_source
+    assert_match "densityPixels", ability_source
+    assert_match "isWindowShowing", ability_source
     assert_match "win.recover()", ability_source
     assert_match "windowRectChange", ability_source
     assert_match "checkUnitFailures", ability_source
