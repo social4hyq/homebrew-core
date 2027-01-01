@@ -232,8 +232,16 @@ def stage(base, spec, spec_dir, arch, output, version_code=None):
             *[target for _, target in lib_targets],
             *[target for _, target in app_targets], *[target for _, target in tree_targets]}
     with ZipFile(base) as source, ZipFile(output, 'x', compression=ZIP_DEFLATED) as dest:
+        source_names = set(source.namelist())
+        app_icon_bytes = None
+        if ('resources/base/media/app_icon.png' in source_names
+                and 'resources/base/media/icon.png' in source_names):
+            app_icon_bytes = source.read('resources/base/media/app_icon.png')
         for entry in source.infolist():
             if entry.is_dir() or entry.filename in skip:
+                continue
+            if app_icon_bytes is not None and entry.filename == 'resources/base/media/icon.png':
+                dest.writestr(entry, app_icon_bytes)
                 continue
             if main_entry is not None and entry.filename == APP_DIR + 'package.json':
                 package = json.loads(source.read(entry))
