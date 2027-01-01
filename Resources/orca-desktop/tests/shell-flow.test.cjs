@@ -292,7 +292,6 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   const profile = path.join(ctx.dir, 'userData/orca-data/orca-runtime.json');
   assert.equal(JSON.parse(fs.readFileSync(profile)).transports[0].port, Number(new URL(event.url).port));
   const shimDir = path.join(ctx.dir, 'userData/bin');
-  assert.equal(fs.readlinkSync(path.join(shimDir, 'rg')), path.join(libs, 'rg.bin'));
   const childStart = JSON.parse(fs.readFileSync(fakeLog, 'utf8').trim().split('\n')[0]);
   assert.deepEqual(childStart.args, ['--bind', '0.0.0.0', '--web-client-root', path.join(runtime, 'web'),
     '--port', '0', '--json']);
@@ -316,6 +315,8 @@ test('embedded mode uses a private profile, an ephemeral port and bundled CLI', 
   const stagedRuntimeDir = path.dirname(stagedRuntime);
   assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'pty.node'), 'utf8'), 'ADDON-PTY');
   assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'watcher.node'), 'utf8'), 'ADDON-WATCHER');
+  assert.equal(fs.readFileSync(path.join(stagedRuntimeDir, 'rg.bin'), 'utf8'), 'stub');
+  assert.equal(fs.readlinkSync(path.join(shimDir, 'rg')), path.join(stagedRuntimeDir, 'rg.bin'));
   assert.equal(childStart.bundleLibDir, stagedRuntimeDir);
   const hostGit = path.join(pathDirs[2], 'git');
   if (fs.existsSync(hostGit)) {
@@ -348,13 +349,13 @@ test('embedded runtime staging survives cold starts and refreshes after upgrade 
   fs.copyFileSync(fakeOrca, path.join(runtime, 'out/cli/index.js'));
   fs.writeFileSync(path.join(runtime, 'web/web-index.html'), '');
   fs.copyFileSync(path.join(__dirname, '../embedded/native-preload.cjs'), path.join(ctx.app, 'native-preload.cjs'));
-  fs.writeFileSync(path.join(libs, 'rg.bin'), 'stub');
   const tagLog = path.join(ctx.dir, 'runtime-tag.log');
   const writeRuntime = (tag) => {
     fs.writeFileSync(path.join(libs, 'node.bin'),
       `#!/bin/sh\necho "${tag}" >> "${tagLog}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(libs, 'pty.node'), `ADDON-PTY-${tag}`);
     fs.writeFileSync(path.join(libs, 'watcher.node'), `ADDON-WATCHER-${tag}`);
+    fs.writeFileSync(path.join(libs, 'rg.bin'), `RG-${tag}`, { mode: 0o755 });
   };
   writeRuntime('v1');
   const start = () => ctx.start({ FAKE_EXEC_PATH: path.join(libs, 'electron'), FAKE_TERMINALS: '2', DIALOG_RESPONSE: '1' });
@@ -367,16 +368,19 @@ test('embedded runtime staging survives cold starts and refreshes after upgrade 
   await until(() => run.events.some(isLink), 'first embedded pairing link');
   assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v1');
   assert.equal(fs.readFileSync(staged('watcher.node'), 'utf8'), 'ADDON-WATCHER-v1');
+  assert.equal(fs.readFileSync(staged('rg.bin'), 'utf8'), 'RG-v1');
   assert.match(fs.readFileSync(staged('node.bin'), 'utf8'), /echo "v1"/);
   assert.equal(fs.statSync(staged('node.bin')).mode & 0o777, 0o700);
-  const firstInodes = Object.fromEntries(['node.bin', 'pty.node', 'watcher.node']
+  assert.equal(fs.statSync(staged('rg.bin')).mode & 0o777, 0o755);
+  assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin/rg')), staged('rg.bin'));
+  const firstInodes = Object.fromEntries(['node.bin', 'pty.node', 'watcher.node', 'rg.bin']
     .map((name) => [name, fs.statSync(staged(name)).ino]));
   await stop(run);
 
   // A second cold start verifies the existing copies and leaves them in place.
   run = start();
   await until(() => run.events.some(isLink), 'second embedded pairing link');
-  for (const name of ['node.bin', 'pty.node', 'watcher.node']) {
+  for (const name of ['node.bin', 'pty.node', 'watcher.node', 'rg.bin']) {
     assert.equal(fs.statSync(staged(name)).ino, firstInodes[name], `cold start reuses ${name}`);
   }
   assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v1');
@@ -390,8 +394,10 @@ test('embedded runtime staging survives cold starts and refreshes after upgrade 
   await until(() => run.events.some(isLink), 'upgrade embedded pairing link');
   assert.equal(fs.readFileSync(staged('pty.node'), 'utf8'), 'ADDON-PTY-v2');
   assert.equal(fs.readFileSync(staged('watcher.node'), 'utf8'), 'ADDON-WATCHER-v2');
+  assert.equal(fs.readFileSync(staged('rg.bin'), 'utf8'), 'RG-v2');
   assert.match(fs.readFileSync(staged('node.bin'), 'utf8'), /echo "v2"/);
-  for (const name of ['node.bin', 'pty.node', 'watcher.node']) {
+  assert.equal(fs.readlinkSync(path.join(ctx.dir, 'userData/bin/rg')), staged('rg.bin'));
+  for (const name of ['node.bin', 'pty.node', 'watcher.node', 'rg.bin']) {
     assert.notEqual(fs.statSync(staged(name)).ino, firstInodes[name], `upgrade refreshes ${name}`);
   }
   await stop(run);

@@ -52,28 +52,11 @@ const configured = embedded ? fs.existsSync(runtimePath) && fs.existsSync(cliPat
 const canAutoStart = configured && (embedded || (typeof config.orca === 'string' && config.orca.length > 0));
 
 // Orca resolves its search tool as bare `rg` when no packaged resource is
-// found. App resources are mounted noexec on OHOS, so ripgrep is staged in
-// libs and exposed through a shim directory ahead of the host bin; the host
-// bin remains the fallback for installs that predate the bundled copy.
+// found. Bundle executables cannot be launched under the Developer ID profile,
+// so the staged runtime copy in app data is exposed through a shim directory
+// ahead of the host bin; the host bin remains the fallback for installs that
+// predate the bundled copy.
 const shimDir = path.join(userData, 'bin');
-const rgTarget = path.join(libs, 'rg.bin');
-if (embedded && fs.existsSync(rgTarget)) {
-  const link = path.join(shimDir, 'rg');
-  try {
-    fs.mkdirSync(shimDir, { recursive: true });
-    fs.rmSync(link, { force: true });
-    fs.symlinkSync(rgTarget, link);
-  } catch (error) {
-    console.error('ORCA_DESKTOP cannot link bundled rg: ' + String(error));
-    try {
-      fs.rmSync(link, { force: true });
-      fs.copyFileSync(rgTarget, link);
-      fs.chmodSync(link, 0o755);
-    } catch (copyError) {
-      console.error('ORCA_DESKTOP cannot copy bundled rg: ' + String(copyError));
-    }
-  }
-}
 // childEnv points LD_LIBRARY_PATH at the bundle's libs for rg.bin and the
 // native addons; that directory's libpcre2-8.so.0 cannot satisfy the Homebrew
 // git binary and makes every git spawn fail to load. Wrap only git in shimDir
@@ -243,6 +226,25 @@ function stagedRuntimePath(dataRoot) {
   for (const name of ['pty.node', 'watcher.node']) {
     const source = path.join(libs, name);
     if (fs.existsSync(source)) stageVerifiedFile(source, dir, name, 0o755);
+  }
+  const rgSource = path.join(libs, 'rg.bin');
+  if (fs.existsSync(rgSource)) {
+    const rg = stageVerifiedFile(rgSource, dir, 'rg.bin', 0o755);
+    const link = path.join(shimDir, 'rg');
+    try {
+      fs.mkdirSync(shimDir, { recursive: true });
+      fs.rmSync(link, { force: true });
+      fs.symlinkSync(rg, link);
+    } catch (error) {
+      console.error('ORCA_DESKTOP cannot link bundled rg: ' + String(error));
+      try {
+        fs.rmSync(link, { force: true });
+        fs.copyFileSync(rg, link);
+        fs.chmodSync(link, 0o755);
+      } catch (copyError) {
+        console.error('ORCA_DESKTOP cannot copy bundled rg: ' + String(copyError));
+      }
+    }
   }
   return node;
 }
