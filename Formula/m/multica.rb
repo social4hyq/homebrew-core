@@ -1,8 +1,8 @@
 class Multica < Formula
   desc "CLI and local daemon for the Multica AI agent workspace"
   homepage "https://multica.ai"
-  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.19.1.tar.gz"
-  sha256 "c010776a752e3b3f8359c443ab5dc3a24bb9bb12c4f3eefa1b764d086dfc9e4f"
+  url "https://github.com/multica-ai/multica/archive/refs/tags/v0.19.2.tar.gz"
+  sha256 "fe74fe557fbcdf6ed7c841776590fa83fae4091291d7324719be124d00e952cc"
   license :cannot_represent # Multica License (Apache-2.0 plus additional conditions)
 
   livecheck do
@@ -11,8 +11,8 @@ class Multica < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-v0.19.1-r1"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "04df3b9c96d7e65eb6754f3290373a03bc9d5e2c7dfe627da0da5847ce59d401"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/multica-v0.19.2-r1"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "f062f405b6eedff3d4b4611b5dcb32ef697e6405f66ef22869a09396afce2b51"
   end
 
   depends_on "go" => :build
