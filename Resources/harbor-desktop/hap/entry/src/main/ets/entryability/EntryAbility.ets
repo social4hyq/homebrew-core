@@ -31,6 +31,7 @@ export default class EntryAbility extends UIAbility {
   private windowStage: window.WindowStage | undefined = undefined;
   private daemon: DaemonController = new DaemonController();
   private startHidden: boolean = false;
+  private hiddenToTray: boolean = false;
   private activated: boolean = false;
   private runtimeReady: boolean = false;
   private trayRegistered: boolean = false;
@@ -76,7 +77,12 @@ export default class EntryAbility extends UIAbility {
   };
   private readonly onStageEvent = (ev: window.WindowStageEventType): void => {
     if (ev === window.WindowStageEventType.ACTIVE || ev === window.WindowStageEventType.SHOWN) {
-      this.activateIfPermitted(true);
+      if (!this.activated) {
+        this.activateIfPermitted(true);
+      }
+      if (this.startHidden && this.activated && !this.cleanedUp) {
+        this.hideToTray();
+      }
     }
   };
 
@@ -146,6 +152,11 @@ export default class EntryAbility extends UIAbility {
     this.refreshAutoStartup();
     if (this.startHidden) {
       this.hideToTray();
+      setTimeout(() => {
+        if (this.startHidden && !this.cleanedUp) {
+          this.hideToTray();
+        }
+      }, 300);
     }
     return true;
   }
@@ -155,12 +166,6 @@ export default class EntryAbility extends UIAbility {
       this.permWatched = false;
       try {
         abilityAccessCtrl.createAtManager().off('selfPermissionStateChange', [FULL_DISK_PERM], this.onPermChange);
-      } catch (e) { /* ignore */ }
-    }
-    if (this.stageWatched && this.windowStage !== undefined) {
-      this.stageWatched = false;
-      try {
-        this.windowStage.off('windowStageEvent', this.onStageEvent);
       } catch (e) { /* ignore */ }
     }
   }
@@ -212,10 +217,18 @@ export default class EntryAbility extends UIAbility {
 
   private showWindow(): void {
     this.startHidden = false;
+    this.hiddenToTray = false;
     this.context.showAbility().catch(() => {});
+    if (this.mainWindow !== undefined) {
+      this.mainWindow.restore().catch(() => {});
+    }
   }
 
   private hideToTray(): void {
+    if (this.activated && !this.trayRegistered) {
+      this.setupTray();
+    }
+    this.hiddenToTray = true;
     this.context.hideAbility().catch(() => {
       if (this.mainWindow !== undefined) {
         this.mainWindow.minimize().catch(() => {});
@@ -226,7 +239,7 @@ export default class EntryAbility extends UIAbility {
   private makeTrayIcon(resId: number): image.PixelMap {
     const src = image.createImageSource(this.context.resourceManager.getMediaContentSync(resId).buffer as ArrayBuffer);
     try {
-      return src.createPixelMapSync({ desiredSize: { width: 48, height: 48 } });
+      return src.createPixelMapSync({ desiredSize: { width: 32, height: 32 } });
     } finally {
       src.release();
     }
@@ -258,8 +271,8 @@ export default class EntryAbility extends UIAbility {
       title: this.isZh()
         ? ('运行中 ' + activeCount + ' · 异常 ' + failedCount + ' · 自启 ' + enabledCount)
         : ('Running ' + activeCount + ' · Abnormal ' + failedCount + ' · Enabled ' + enabledCount),
-      menuCode: 'show',
-      menuAction: this.trayAction('show')
+      menuCode: 'summary',
+      menuAction: this.trayAction('summary')
     });
     groups.push(primary);
 
@@ -340,7 +353,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   private handleTrayCommand(code: string): void {
-    if (code === 'show') { this.showWindow(); return; }
+    if (code === 'show' || code === 'summary') { this.showWindow(); return; }
     if (code === 'quit') { this.cleanup(); this.context.terminateSelf().catch(() => {}); return; }
     if (code === 'open-autostart') {
       this.showWindow();
@@ -380,6 +393,7 @@ export default class EntryAbility extends UIAbility {
       });
       statusBarManager.addToStatusBar(this.context, item);
       this.trayRegistered = true;
+      hilog.info(0, TAG, 'status bar tray registered');
       this.refreshTrayMenu(true);
       this.trayTimer = setInterval(() => {
         this.refreshTrayMenu(false);
@@ -426,7 +440,9 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('harborLanguageMode', this.languageMode);
 
     const autoStart = launchParam?.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
-    this.startHidden = autoStart || (want?.parameters !== undefined && want.parameters['hideWindow'] === true);
+    const hideParam = want?.parameters !== undefined &&
+      (want.parameters['hideWindow'] === true || want.parameters['hide'] === true);
+    this.startHidden = autoStart || hideParam;
     this.grantedAtLaunch = this.hasWeakSandboxAccess();
     this.context.eventHub.on('harborPermissionGranted', this.onPermGranted);
     this.context.eventHub.on('harborRestartApp', this.onRestartApp);
@@ -436,16 +452,32 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  onNewWant(want: Want): void {
-    if (want?.parameters !== undefined && want.parameters['hideWindow'] === true) return;
+  onNewWant(want: Want, launchParam?: AbilityConstant.LaunchParam): void {
+    const autoStart = launchParam?.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
+    const hideParam = want?.parameters !== undefined &&
+      (want.parameters['hideWindow'] === true || want.parameters['hide'] === true);
+    if (autoStart || hideParam) {
+      if (this.activated && !this.cleanedUp) this.hideToTray();
+      return;
+    }
     this.showWindow();
+  }
+
+  onBackPressed(): boolean {
+    if (this.activated && this.trayRegistered) {
+      this.hideToTray();
+      return true;
+    }
+    return false;
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     this.windowStage = windowStage;
-    if (!this.activateIfPermitted(false)) {
-      try { windowStage.on('windowStageEvent', this.onStageEvent); this.stageWatched = true; } catch (e) { /* ignore */ }
-    } else if (this.startHidden) {
+    try {
+      windowStage.on('windowStageEvent', this.onStageEvent);
+      this.stageWatched = true;
+    } catch (e) { /* ignore */ }
+    if (this.activateIfPermitted(false) && this.startHidden) {
       this.hideToTray();
     }
     windowStage.loadContent('pages/Index', () => {
@@ -484,6 +516,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
+    if (this.stageWatched && this.windowStage !== undefined) {
+      this.stageWatched = false;
+      try {
+        this.windowStage.off('windowStageEvent', this.onStageEvent);
+      } catch (e) { /* ignore */ }
+    }
     this.cleanupPermWatchers();
     this.windowStage = undefined;
   }
