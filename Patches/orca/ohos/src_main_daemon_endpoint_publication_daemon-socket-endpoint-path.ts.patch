@@ -1,13 +1,12 @@
 diff --git a/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts b/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts
-index 367c3f7..2d92d5b 100644
+index c45b263..7b61002 100644
 --- a/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts
 +++ b/src/main/daemon/endpoint/publication/daemon-socket-endpoint-path.ts
-@@ -3,12 +3,16 @@ import { createHash } from 'node:crypto'
+@@ -3,11 +3,15 @@ import { createHash } from 'node:crypto'
  import { lstatSync, mkdirSync } from 'node:fs'
  import { lstat, mkdir } from 'node:fs/promises'
  import { posix } from 'node:path'
 +import { isOpenHarmony } from '#shared/file-write/publish-staged-file'
- import { unixSocketPathFits } from '#shared/network/unix-socket-path-limit'
  import { errnoCodeOrUnknown } from '#shared/errors/errno-code'
  import { PRIVATE_DIR_MODE } from './daemon-private-file-modes'
  
@@ -20,13 +19,3 @@ index 367c3f7..2d92d5b 100644
  
  export function shortDaemonSocketDir(runtimeDir: string, uid: number): string {
    const runtimeHash = createHash('sha256').update(runtimeDir).digest('hex').slice(0, 12)
-@@ -22,6 +26,9 @@ export function resolveDaemonUnixSocketPath(
-   uid: number | undefined = process.getuid?.()
- ): string {
-   const preferred = posix.join(runtimeDir, socketName)
-+  if ((platform as string) === 'openharmony' && uid !== undefined) {
-+    return posix.join(shortDaemonSocketDir(runtimeDir, uid), socketName)
-+  }
-   if (
-     uid === undefined ||
-     unixSocketPathFits(preferred, platform === 'darwin' ? 'darwin' : 'linux')

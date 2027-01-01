@@ -1,0 +1,22 @@
+diff --git a/src/main/daemon/endpoint/publication/daemon-unix-socket-path.ts b/src/main/daemon/endpoint/publication/daemon-unix-socket-path.ts
+index fd28829..12aba88 100644
+--- a/src/main/daemon/endpoint/publication/daemon-unix-socket-path.ts
++++ b/src/main/daemon/endpoint/publication/daemon-unix-socket-path.ts
+@@ -2,6 +2,7 @@
+ import { access } from 'node:fs/promises'
+ import { posix } from 'node:path'
+ import { isFileMissing } from '#shared/errors/errno-code'
++import { isOpenHarmony } from '#shared/file-write/publish-staged-file'
+ import { unixSocketPathFits } from '#shared/network/unix-socket-path-limit'
+ import { shortDaemonSocketDir } from './daemon-socket-endpoint-path'
+ 
+@@ -32,6 +33,9 @@ export function resolveDaemonUnixSocketPath(
+   uid: number | undefined = process.getuid?.()
+ ): string {
+   const preferred = posix.join(runtimeDir, socketName)
++  if (isOpenHarmony() && uid !== undefined) {
++    return posix.join(shortDaemonSocketDir(runtimeDir, uid), socketName)
++  }
+   if (
+     uid === undefined ||
+     (unixSocketPathFits(preferred, platform === 'darwin' ? 'darwin' : 'linux') &&
