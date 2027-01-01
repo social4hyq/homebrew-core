@@ -995,6 +995,9 @@ function deploymentState(doc, dir, devBin, device, deployed) {
   const query = deviceQuery(devBin, bundle, device);
   const deviceVersion = query.installed === true
     ? { version_name: query.version_name, version_code: query.version_code } : null;
+  const distributionType = typeof query.distribution_type === "string" ? query.distribution_type : null;
+  const provisionType = typeof query.provision_type === "string" ? query.provision_type : null;
+  const isSideloadRelease = distributionType === "developer_id" || provisionType === "release";
   const recordedSha = deployed?.artifact_sha256;
   const artifactMatched = typeof recordedSha === "string" ? doc.artifact.sha256 === recordedSha : null;
   let state = "unknown";
@@ -1003,24 +1006,30 @@ function deploymentState(doc, dir, devBin, device, deployed) {
     state = "not_installed";
     reason = "not_installed";
   } else if (query.installed === true) {
-    state = "installed";
-    if (delivered && deviceVersion.version_code !== null) {
-      const order = compareDeploymentVersion(deviceVersion, delivered);
-      if (order > 0) {
-        state = "device_newer";
-        reason = "device_newer";
-      } else if (order < 0) {
-        state = "update_available";
-        reason = "version_changed";
-      } else if (artifactMatched === false) {
-        state = "update_available";
-        reason = "artifact_changed";
+    if (isSideloadRelease) {
+      state = "sideload_installed";
+      reason = "sideload_installed";
+    } else {
+      state = "installed";
+      if (delivered && deviceVersion.version_code !== null) {
+        const order = compareDeploymentVersion(deviceVersion, delivered);
+        if (order > 0) {
+          state = "device_newer";
+          reason = "device_newer";
+        } else if (order < 0) {
+          state = "update_available";
+          reason = "version_changed";
+        } else if (artifactMatched === false) {
+          state = "update_available";
+          reason = "artifact_changed";
+        }
       }
     }
   }
   return { id: doc.id, bundle_id: bundle,
     delivered: delivered ? { version_name: delivered.version_name, version_code: delivered.version_code } : null,
     installed: query.installed, device: deviceVersion,
+    distribution_type: distributionType, provision_type: provisionType,
     running: typeof query.running === "boolean" ? query.running : null,
     variant: doc.variants ? doc.variants.default : null,
     state, reason, artifact_matched: artifactMatched, error: query.error || null };
@@ -1111,7 +1120,9 @@ function cmdSync(o) {
   const pending = apps.filter((app) => app.action === "install").length;
   const pendingApps = apps.filter((app) => app.action === "install");
   const newerApps = apps.filter((app) => app.state === "device_newer");
-  const upToDate = apps.filter((app) => app.action === "skip" && app.state !== "device_newer").length;
+  const sideloadApps = apps.filter((app) => app.state === "sideload_installed");
+  const upToDate = apps.filter((app) => app.action === "skip" && app.state !== "device_newer" && app.state !== "sideload_installed").length;
+  const summarySuffix = `${newerApps.length ? `, ${newerApps.length} device newer` : ""}${sideloadApps.length ? `, ${sideloadApps.length} sideload` : ""}`;
   const short = (id) => id.split("/").pop();
   const detail = (app) => {
     if (app.reason === "artifact_changed") return " (artifact_changed)";
@@ -1133,15 +1144,22 @@ function cmdSync(o) {
     const noun = apps.length === 1 ? "app" : "apps";
     if (o.dry_run) {
       progress(`==> Syncing ${apps.length} installed desktop ${noun} (dry run)`);
-      progress(`==> ${pending} pending, ${upToDate} up to date${newerApps.length ? `, ${newerApps.length} device newer` : ""}`);
+      progress(`==> ${pending} pending, ${upToDate} up to date${summarySuffix}`);
       if (pending > 0) progress(`==> Pending: ${pendingApps.map((app) => short(app.id)).join(", ")}`);
       if (newerApps.length > 0) {
         progress(`==> Device newer (skipped): ${newerApps.map((app) => short(app.id)).join(", ")}`);
       }
+      if (sideloadApps.length > 0) {
+        progress(`==> Sideload installed (skipped): ${sideloadApps.map((app) => short(app.id)).join(", ")}`);
+      }
       if (pending === 0) {
-        progress(newerApps.length > 0
-          ? "==> Upgrade the local formula for device-newer apps"
-          : "==> Everything is up to date");
+        if (newerApps.length > 0) {
+          progress("==> Upgrade the local formula for device-newer apps");
+        } else if (sideloadApps.length > 0) {
+          progress("==> Update sideload apps via .app package (or uninstall before switching to ohos-app)");
+        } else {
+          progress("==> Everything is up to date");
+        }
       }
       let index = 0;
       for (const app of apps) {
@@ -1150,20 +1168,27 @@ function cmdSync(o) {
         const verb = app.state === "update_available" ? "Would update" : "Would install";
         progress(`==> [${index}/${pending}] ${verb} ${short(app.id)}${detail(app)}`);
       }
-      progress(`==> Dry run: ${pending} pending, ${upToDate} up to date${newerApps.length ? `, ${newerApps.length} device newer` : ""}`);
+      progress(`==> Dry run: ${pending} pending, ${upToDate} up to date${summarySuffix}`);
       return;
     }
 
     progress(`==> Syncing ${apps.length} installed desktop ${noun}`);
-    progress(`==> ${pending} pending, ${upToDate} up to date${newerApps.length ? `, ${newerApps.length} device newer` : ""}`);
+    progress(`==> ${pending} pending, ${upToDate} up to date${summarySuffix}`);
     if (pending > 0) progress(`==> Pending: ${pendingApps.map((app) => short(app.id)).join(", ")}`);
     if (newerApps.length > 0) {
       progress(`==> Device newer (skipped): ${newerApps.map((app) => short(app.id)).join(", ")}`);
     }
+    if (sideloadApps.length > 0) {
+      progress(`==> Sideload installed (skipped): ${sideloadApps.map((app) => short(app.id)).join(", ")}`);
+    }
     if (pending === 0) {
-      progress(newerApps.length > 0
-        ? "==> Upgrade the local formula for device-newer apps"
-        : "==> Everything is up to date");
+      if (newerApps.length > 0) {
+        progress("==> Upgrade the local formula for device-newer apps");
+      } else if (sideloadApps.length > 0) {
+        progress("==> Update sideload apps via .app package (or uninstall before switching to ohos-app)");
+      } else {
+        progress("==> Everything is up to date");
+      }
     } else {
       let index = 0;
       const interactiveSync = !o.no_prompt &&
@@ -1569,7 +1594,17 @@ function cmdInstall(o) {
   if (ir.status !== 0) {
     const detail = terminal?.error?.detail || ir.stderr?.trim() || "";
     if (!detail) failDetailed("ERR_INSTALL_FAILED", "ohos-device install failed", { stage: "install" });
-    const failure = classifyInstallFailure(detail, signingProfileName);
+    let failure = classifyInstallFailure(detail, signingProfileName);
+    if (failure.code === "ERR_INSTALL_FAILED") {
+      const existing = deviceQuery(devBin, identity.bundle_id, selectedDevice);
+      if (existing.installed === true &&
+          (existing.distribution_type === "developer_id" || existing.provision_type === "release")) {
+        failure = classifyInstallFailure(
+          `${detail} (signature mismatch: device has ${existing.distribution_type || "sideload"}/${existing.provision_type || "release"} build installed)`,
+          signingProfileName,
+        );
+      }
+    }
     failDetailed(failure.code, failure.detail, { stage: "install", fix: failure.fix });
   }
   if (!terminal || terminal.state !== "installed") {

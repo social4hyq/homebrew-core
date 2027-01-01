@@ -217,6 +217,7 @@ if(cmd==="query"){
   if(mode==="newer"){ console.log(JSON.stringify({...base,installed:true,version_name:"2.0",version_code:2,running:true})); process.exit(0); }
   if(mode==="newer-code"){ console.log(JSON.stringify({...base,installed:true,version_name:"0.9",version_code:2,running:true})); process.exit(0); }
   if(mode==="newer-name"){ console.log(JSON.stringify({...base,installed:true,version_name:"1.1",version_code:1,running:true})); process.exit(0); }
+  if(mode==="sideload"){ console.log(JSON.stringify({...base,installed:true,version_name:"0.9",version_code:1,distribution_type:"developer_id",provision_type:"release",running:false})); process.exit(0); }
   console.log(JSON.stringify({...base,installed:true,version_name:"1.0",version_code:1,running:true}));
   process.exit(0);
 }
@@ -1391,6 +1392,37 @@ test("install: --human auto-installs missing desktop formula via brew", () => {
   assert.match(fs.readFileSync(brewLog, "utf8"), /install social4hyq\/core\/auto-fetched-desktop/);
   assert.match(res.stdout, /running brew install social4hyq\/core\/auto-fetched-desktop/);
   assert.match(res.stdout, /==> Installed/);
+});
+
+test("state: developer_id release build is reported as sideload_installed and not pending", () => {
+  const res = run(["state", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "sideload" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.pending, 0);
+  assert.equal(report.apps[0].state, "sideload_installed");
+  assert.equal(report.apps[0].reason, "sideload_installed");
+  assert.equal(report.apps[0].distribution_type, "developer_id");
+  assert.equal(report.apps[0].provision_type, "release");
+});
+
+test("sync: skips a sideload_installed app without attempting debug overwrite", () => {
+  const res = run(["sync", "demo-desktop"], { ...env, FAKE_QUERY_MODE: "sideload" });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(res.stdout, /0 pending, 0 up to date, 1 sideload/);
+  assert.match(res.stdout, /Sideload installed \(skipped\): demo-desktop/);
+  assert.match(res.stdout, /Summary: 0 installed, 1 skipped/);
+  assert.doesNotMatch(res.stdout, /Signing HAP/);
+});
+
+test("install: generic bm install failure on a sideload release build maps to ERR_SIGNATURE_MISMATCH", () => {
+  const res = run(["install", "demo-desktop", "--method", "hdc"], {
+    ...env, FAKE_QUERY_MODE: "sideload",
+    FAKE_INSTALL_FAIL_DETAIL: "bm install failed: error: failed to install bundle.",
+  });
+  assert.notEqual(res.status, 0);
+  const err = JSON.parse(res.stdout.trim().split("\n").pop());
+  assert.equal(err.error.code, "ERR_SIGNATURE_MISMATCH");
+  assert.match(err.error.detail, /developer_id\/release/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
