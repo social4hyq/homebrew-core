@@ -29,6 +29,7 @@ Commands:
   stop UNIT...           Stop one or more units
   restart UNIT...        Restart one or more units
   reload UNIT...         Reload one or more units
+  reset-failed [UNIT...] Reset failed state and start-limit counters
   enable UNIT...         Enable one or more units
   disable UNIT...        Disable one or more units
   is-active UNIT         Check whether unit is active (exit 0=active, 3=inactive)
@@ -73,6 +74,10 @@ fn print_status_unit(unit: &Value) {
         json_str(unit, "source"),
         json_str(unit, "enabled")
     );
+    let ov = json_str(unit, "override_path");
+    if !ov.is_empty() {
+        println!("    Drop-In: {ov}");
+    }
     let pid = json_u64(unit, "pid");
     let pid_info = if pid > 0 {
         format!(" (PID {pid})")
@@ -286,6 +291,39 @@ pub fn main(argv: &[String]) -> i32 {
     };
 
     match cmd {
+        "reset-failed" => {
+            if args.is_empty() {
+                let res = match call_rpc("reset-failed", json!({"unit": ""})) {
+                    Ok(value) => value,
+                    Err(code) => return code,
+                };
+                if opts.json {
+                    println!("{res}");
+                }
+                return 0;
+            }
+            let mut rc = 0;
+            for raw in &args {
+                let res = match call_rpc("reset-failed", json!({"unit": raw})) {
+                    Ok(value) => value,
+                    Err(code) => {
+                        rc = code;
+                        continue;
+                    }
+                };
+                if !res.get("ok").and_then(|item| item.as_bool()).unwrap_or(false) {
+                    eprintln!(
+                        "{}",
+                        handle_rpc_error(&res, &format!("Failed to reset-failed {raw}"))
+                    );
+                    rc = res
+                        .get("code")
+                        .and_then(|item| item.as_i64())
+                        .unwrap_or(1) as i32;
+                }
+            }
+            return rc;
+        }
         "daemon-reload" => {
             let res = match call_rpc("daemon-reload", json!({})) {
                 Ok(value) => value,
@@ -652,6 +690,21 @@ pub fn main(argv: &[String]) -> i32 {
                     ("MainPID", pid.clone()),
                     ("UnitFileState", json_str(unit, "enabled").to_string()),
                     ("FragmentPath", json_str(unit, "source").to_string()),
+                    ("OverridePath", json_str(unit, "override_path").to_string()),
+                    ("ServiceType", json_str(unit, "service_type").to_string()),
+                    ("ErrorLogPath", json_str(unit, "error_log_path").to_string()),
+                    (
+                        "StartLimitHit",
+                        if unit
+                            .get("start_limit_hit")
+                            .and_then(|item| item.as_bool())
+                            .unwrap_or(false)
+                        {
+                            "yes".to_string()
+                        } else {
+                            "no".to_string()
+                        },
+                    ),
                     ("ExecMainPID", pid),
                     ("NRestarts", json_u64(unit, "restarts").to_string()),
                     (

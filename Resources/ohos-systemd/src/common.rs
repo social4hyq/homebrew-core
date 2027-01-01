@@ -41,6 +41,7 @@ pub struct Paths {
 pub struct UnitSpec {
     pub name: String,
     pub source: String,
+    pub override_path: Option<String>,
     pub template: bool,
     pub kind: String,
     pub on_active_sec: Option<f64>,
@@ -51,12 +52,22 @@ pub struct UnitSpec {
     pub after: Vec<String>,
     pub requires: Vec<String>,
     pub service_type: String,
+    pub exec_start_pre: Vec<Vec<String>>,
     pub exec_start: Vec<String>,
+    pub exec_start_post: Vec<Vec<String>>,
+    pub exec_reload: Vec<String>,
     pub exec_stop: Vec<String>,
+    pub pid_file: Option<String>,
+    pub remain_after_exit: bool,
     pub working_directory: Option<String>,
     pub environment: BTreeMap<String, String>,
     pub restart: String,
     pub restart_sec: f64,
+    pub timeout_stop_sec: f64,
+    pub start_limit_interval_sec: f64,
+    pub start_limit_burst: u32,
+    pub nice: Option<i32>,
+    pub standard_input: Option<String>,
     pub standard_output: Option<String>,
     pub standard_error: Option<String>,
     pub wanted_by: Vec<String>,
@@ -69,6 +80,7 @@ impl UnitSpec {
             description: name.clone(),
             name,
             source: path.to_string_lossy().to_string(),
+            override_path: None,
             template: false,
             kind: "service".to_string(),
             on_active_sec: None,
@@ -78,12 +90,22 @@ impl UnitSpec {
             after: Vec::new(),
             requires: Vec::new(),
             service_type: "simple".to_string(),
+            exec_start_pre: Vec::new(),
             exec_start: Vec::new(),
+            exec_start_post: Vec::new(),
+            exec_reload: Vec::new(),
             exec_stop: Vec::new(),
+            pid_file: None,
+            remain_after_exit: false,
             working_directory: None,
             environment: BTreeMap::new(),
             restart: "no".to_string(),
             restart_sec: 1.0,
+            timeout_stop_sec: 5.0,
+            start_limit_interval_sec: 60.0,
+            start_limit_burst: 5,
+            nice: None,
+            standard_input: None,
             standard_output: None,
             standard_error: None,
             wanted_by: Vec::new(),
@@ -496,12 +518,241 @@ pub fn template_instance_parts(instance_name: &str) -> Option<(String, String)> 
     Some((format!("{prefix}@.{suffix}"), instance.to_string()))
 }
 
-fn apply_instance_tokens(text: &str, instance: &str, full_name: &str) -> String {
+fn apply_unit_tokens(text: &str, instance: Option<&str>, full_name: &str) -> String {
     let short_name = full_name.strip_suffix(".service").unwrap_or(full_name);
-    text.replace("%I", instance)
-        .replace("%i", instance)
+    let home = env_home().to_string_lossy().to_string();
+    let user = env::var("USER").unwrap_or_else(|_| "currentUser".to_string());
+    let runtime = env::var("OHOS_SYSTEMD_CHILD_RUNTIME_DIR")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| env::var("XDG_RUNTIME_DIR").ok().filter(|v| !v.is_empty()))
+        .unwrap_or_else(|| format!("{home}/.local/state"));
+    let mut out = text
         .replace("%N", short_name)
         .replace("%n", full_name)
+        .replace("%h", &home)
+        .replace("%u", &user)
+        .replace("%t", &runtime);
+    if let Some(inst) = instance {
+        out = out.replace("%I", inst).replace("%i", inst);
+    }
+    out
+}
+
+fn parse_bool_flag(raw: &str) -> Option<bool> {
+    match raw.trim().to_lowercase().as_str() {
+        "1" | "yes" | "true" | "on" => Some(true),
+        "0" | "no" | "false" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+pub fn apply_unit_text(unit: &mut UnitSpec, text: &str, instance: Option<&str>) {
+    let mut section = String::new();
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_lowercase();
+            continue;
+        }
+        let Some((key, val)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let raw_val = val.trim();
+        let substituted = apply_unit_tokens(raw_val, instance, &unit.name);
+        let val = substituted.as_str();
+        match section.as_str() {
+            "unit" => match key {
+                "Description" => unit.description = val.to_string(),
+                "After" => {
+                    if val.is_empty() {
+                        unit.after.clear();
+                    } else {
+                        unit.after
+                            .extend(val.split_whitespace().map(normalize_unit_name));
+                    }
+                }
+                "Requires" => {
+                    if val.is_empty() {
+                        unit.requires.clear();
+                    } else {
+                        unit.requires
+                            .extend(val.split_whitespace().map(normalize_unit_name));
+                    }
+                }
+                "StartLimitIntervalSec" | "StartLimitInterval" => {
+                    if let Some(seconds) = parse_time_span(val) {
+                        unit.start_limit_interval_sec = seconds;
+                    }
+                }
+                "StartLimitBurst" => {
+                    if let Ok(burst) = val.parse::<u32>() {
+                        unit.start_limit_burst = burst;
+                    }
+                }
+                _ => {}
+            },
+            "service" => match key {
+                "Type" => unit.service_type = val.to_lowercase(),
+                "ExecStartPre" => {
+                    if val.is_empty() {
+                        unit.exec_start_pre.clear();
+                    } else {
+                        let cmd = shlex_split(val);
+                        if !cmd.is_empty() {
+                            unit.exec_start_pre.push(cmd);
+                        }
+                    }
+                }
+                "ExecStart" => {
+                    if val.is_empty() {
+                        unit.exec_start.clear();
+                    } else {
+                        unit.exec_start = shlex_split(val);
+                    }
+                }
+                "ExecStartPost" => {
+                    if val.is_empty() {
+                        unit.exec_start_post.clear();
+                    } else {
+                        let cmd = shlex_split(val);
+                        if !cmd.is_empty() {
+                            unit.exec_start_post.push(cmd);
+                        }
+                    }
+                }
+                "ExecReload" => {
+                    if val.is_empty() {
+                        unit.exec_reload.clear();
+                    } else {
+                        unit.exec_reload = shlex_split(val);
+                    }
+                }
+                "ExecStop" => {
+                    if val.is_empty() {
+                        unit.exec_stop.clear();
+                    } else {
+                        unit.exec_stop = shlex_split(val);
+                    }
+                }
+                "PIDFile" => {
+                    unit.pid_file = if val.is_empty() {
+                        None
+                    } else {
+                        Some(expanduser(val).to_string_lossy().to_string())
+                    };
+                }
+                "RemainAfterExit" => {
+                    if let Some(flag) = parse_bool_flag(val) {
+                        unit.remain_after_exit = flag;
+                    }
+                }
+                "WorkingDirectory" => {
+                    unit.working_directory = if val.is_empty() {
+                        None
+                    } else {
+                        Some(expanduser(val).to_string_lossy().to_string())
+                    };
+                }
+                "Environment" => {
+                    if val.is_empty() {
+                        unit.environment.clear();
+                    } else {
+                        parse_env_assignments(val, &mut unit.environment);
+                    }
+                }
+                "EnvironmentFile" => load_env_file(val, &mut unit.environment),
+                "Restart" => unit.restart = val.to_lowercase(),
+                "RestartSec" => {
+                    if let Some(seconds) = parse_time_span(val) {
+                        unit.restart_sec = seconds.max(0.1);
+                    }
+                }
+                "TimeoutStopSec" => {
+                    if let Some(seconds) = parse_time_span(val) {
+                        unit.timeout_stop_sec = seconds.max(0.5);
+                    }
+                }
+                "Nice" => {
+                    if let Ok(level) = val.parse::<i32>() {
+                        unit.nice = Some(level.clamp(-20, 19));
+                    }
+                }
+                "StandardInput" => {
+                    unit.standard_input = if val.is_empty() {
+                        None
+                    } else {
+                        Some(val.to_string())
+                    };
+                }
+                "StandardOutput" => {
+                    unit.standard_output = if val.is_empty() {
+                        None
+                    } else {
+                        Some(val.to_string())
+                    };
+                }
+                "StandardError" => {
+                    unit.standard_error = if val.is_empty() {
+                        None
+                    } else {
+                        Some(val.to_string())
+                    };
+                }
+                "StartLimitIntervalSec" | "StartLimitInterval" => {
+                    if let Some(seconds) = parse_time_span(val) {
+                        unit.start_limit_interval_sec = seconds;
+                    }
+                }
+                "StartLimitBurst" => {
+                    if let Ok(burst) = val.parse::<u32>() {
+                        unit.start_limit_burst = burst;
+                    }
+                }
+                _ => {}
+            },
+            "timer" => match key {
+                "OnActiveSec" => unit.on_active_sec = parse_time_span(val),
+                "OnBootSec" => unit.on_boot_sec = parse_time_span(val),
+                "OnUnitActiveSec" => unit.on_unit_active_sec = parse_time_span(val),
+                "Unit" => unit.timer_unit = Some(normalize_unit_name(val)),
+                _ => {}
+            },
+            "install" => {
+                if key == "WantedBy" {
+                    unit.wanted_by
+                        .extend(val.split_whitespace().map(|item| item.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn apply_dropins(unit: &mut UnitSpec, paths: &Paths, instance: Option<&str>) {
+    let dropin_dir = paths.user_units.join(format!("{}.d", unit.name));
+    if !dropin_dir.is_dir() {
+        return;
+    }
+    for conf_path in sorted_paths(&dropin_dir) {
+        let is_conf = conf_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(|name| name.ends_with(".conf"))
+            .unwrap_or(false);
+        if !is_conf || !conf_path.is_file() {
+            continue;
+        }
+        if let Ok(bytes) = fs::read(&conf_path) {
+            let text = String::from_utf8_lossy(&bytes);
+            apply_unit_text(unit, &text, instance);
+            unit.override_path = Some(conf_path.to_string_lossy().to_string());
+        }
+    }
 }
 
 pub fn parse_service_file(path: &Path, unit_name: Option<String>) -> UnitSpec {
@@ -524,75 +775,7 @@ pub fn parse_service_file_with_instance(
         Ok(bytes) => String::from_utf8_lossy(&bytes).to_string(),
         Err(_) => return unit,
     };
-    let mut section = String::new();
-    for raw_line in text.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            section = line[1..line.len() - 1].trim().to_lowercase();
-            continue;
-        }
-        let Some((key, val)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
-        let raw_val = val.trim();
-        let substituted = match instance {
-            Some(inst) => apply_instance_tokens(raw_val, inst, &unit.name),
-            None => raw_val.to_string(),
-        };
-        let val = substituted.as_str();
-        match section.as_str() {
-            "unit" => match key {
-                "Description" => unit.description = val.to_string(),
-                "After" => {
-                    unit.after
-                        .extend(val.split_whitespace().map(normalize_unit_name));
-                }
-                "Requires" => {
-                    unit.requires
-                        .extend(val.split_whitespace().map(normalize_unit_name));
-                }
-                _ => {}
-            },
-            "service" => match key {
-                "Type" => unit.service_type = val.to_lowercase(),
-                "ExecStart" => unit.exec_start = shlex_split(val),
-                "ExecStop" => unit.exec_stop = shlex_split(val),
-                "WorkingDirectory" => {
-                    unit.working_directory = Some(expanduser(val).to_string_lossy().to_string())
-                }
-                "Environment" => parse_env_assignments(val, &mut unit.environment),
-                "EnvironmentFile" => load_env_file(val, &mut unit.environment),
-                "Restart" => unit.restart = val.to_lowercase(),
-                "RestartSec" => {
-                    let trimmed = val.trim_end_matches('s');
-                    if let Ok(seconds) = trimmed.parse::<f64>() {
-                        unit.restart_sec = seconds.max(0.1);
-                    }
-                }
-                "StandardOutput" => unit.standard_output = Some(val.to_string()),
-                "StandardError" => unit.standard_error = Some(val.to_string()),
-                _ => {}
-            },
-            "timer" => match key {
-                "OnActiveSec" => unit.on_active_sec = parse_time_span(val),
-                "OnBootSec" => unit.on_boot_sec = parse_time_span(val),
-                "OnUnitActiveSec" => unit.on_unit_active_sec = parse_time_span(val),
-                "Unit" => unit.timer_unit = Some(normalize_unit_name(val)),
-                _ => {}
-            },
-            "install" => {
-                if key == "WantedBy" {
-                    unit.wanted_by
-                        .extend(val.split_whitespace().map(|item| item.to_string()));
-                }
-            }
-            _ => {}
-        }
-    }
+    apply_unit_text(&mut unit, &text, instance);
     let filename = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -780,9 +963,17 @@ pub fn discover_units_with_paths(paths: &Paths) -> BTreeMap<String, UnitSpec> {
             continue;
         }
         let source = PathBuf::from(&template.source);
-        let unit = parse_service_file_with_instance(&source, Some(name.clone()), Some(&instance));
+        let mut unit = parse_service_file_with_instance(&source, Some(name.clone()), Some(&instance));
+        apply_dropins(&mut unit, paths, Some(&instance));
         if !unit.exec_start.is_empty() {
             units.insert(name, unit);
+        }
+    }
+
+    for unit in units.values_mut() {
+        if unit.override_path.is_none() {
+            let inst = template_instance_parts(&unit.name).map(|(_, i)| i);
+            apply_dropins(unit, paths, inst.as_deref());
         }
     }
 
@@ -793,18 +984,41 @@ pub fn discover_units() -> BTreeMap<String, UnitSpec> {
     discover_units_with_paths(&get_paths())
 }
 
-pub fn resolve_log_path(unit: &UnitSpec, paths: &Paths) -> PathBuf {
-    if let Some(spec) = &unit.standard_output {
-        for prefix in ["append:", "file:"] {
-            if let Some(rest) = spec.strip_prefix(prefix) {
-                return expanduser(rest);
+pub fn parse_io_path(spec: &str) -> Option<PathBuf> {
+    for prefix in ["append:", "file:", "truncate:"] {
+        if let Some(rest) = spec.strip_prefix(prefix) {
+            if !rest.is_empty() {
+                return Some(expanduser(rest));
             }
         }
-        if spec.starts_with('/') {
-            return PathBuf::from(spec);
+    }
+    if spec.starts_with('/') || spec.starts_with("~/") {
+        return Some(expanduser(spec));
+    }
+    None
+}
+
+pub fn resolve_log_path(unit: &UnitSpec, paths: &Paths) -> PathBuf {
+    if let Some(spec) = &unit.standard_output {
+        if let Some(path) = parse_io_path(spec) {
+            return path;
+        }
+    }
+    if let Some(spec) = &unit.standard_error {
+        if let Some(path) = parse_io_path(spec) {
+            return path;
         }
     }
     paths.log_dir.join(format!("{}.log", unit.name))
+}
+
+pub fn resolve_error_log_path(unit: &UnitSpec, paths: &Paths) -> PathBuf {
+    if let Some(spec) = &unit.standard_error {
+        if let Some(path) = parse_io_path(spec) {
+            return path;
+        }
+    }
+    resolve_log_path(unit, paths)
 }
 
 pub fn send_once(paths: &Paths, payload: &Value) -> Result<Value, String> {
