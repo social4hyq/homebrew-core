@@ -1,5 +1,5 @@
 diff --git a/src/main/orcad/instance-lock/orcad-instance-lock.ts b/src/main/orcad/instance-lock/orcad-instance-lock.ts
-index ce8f6a8..98b2ac4 100644
+index bee6842..24b2e2b 100644
 --- a/src/main/orcad/instance-lock/orcad-instance-lock.ts
 +++ b/src/main/orcad/instance-lock/orcad-instance-lock.ts
 @@ -1,7 +1,7 @@
@@ -11,15 +11,15 @@ index ce8f6a8..98b2ac4 100644
  import { hostname, userInfo } from 'node:os'
  import { join } from 'node:path'
  import process from 'node:process'
-@@ -23,6 +23,7 @@ import { profileStateAccessMachineIdentity } from '../../persistence/profile-sta
- import { orcadDataRootIsOnLocalDisk } from './orcad-data-root-locality'
- import type { OrcadReclaimHintRuntime } from '../../../shared/remote-runtime/orcad-lifecycle/orcad-stale-lock-reclaim'
- import { reclaimedUnexpectedExit } from '../host-lifecycle/orcad-unexpected-exit'
+@@ -54,6 +54,7 @@ import {
+   type OrcadEndedPidNamespaceHooks
+ } from './orcad-lock-ended-pid-namespace'
+ import { hasErrorCode } from '#shared/errors/errno-code'
 +import { publishStagedFileExclusively } from '#shared/file-write/publish-staged-file'
- import type { OrcadUnexpectedExit } from '../../../shared/remote-runtime/orcad-lifecycle/orcad-unexpected-exit'
- import { errorMessage } from '../../../shared/errors/error-message'
- import {
-@@ -148,7 +149,7 @@ export function acquireOrcadInstanceLock(
+ 
+ export const ORCAD_LOCK_FILE_NAME = 'orcad.lock'
+ // Allow old torn writes time to complete before treating garbled records as abandoned.
+@@ -149,7 +150,7 @@ export function acquireOrcadInstanceLock(
      const staged = `${lockPath}.staged-${process.pid}-${randomUUID()}`
      try {
        writeFileSync(staged, contents, { flag: 'wx', mode: 0o600 })

@@ -1,5 +1,5 @@
 diff --git a/src/main/filesystem/atomic-file-publication.ts b/src/main/filesystem/atomic-file-publication.ts
-index aac664c..dffb0e4 100644
+index 26b5340..514c797 100644
 --- a/src/main/filesystem/atomic-file-publication.ts
 +++ b/src/main/filesystem/atomic-file-publication.ts
 @@ -5,7 +5,7 @@ import {
@@ -12,10 +12,10 @@ index aac664c..dffb0e4 100644
  import { grantDirAcl } from '../windows/windows-directory-acl'
  import { isPermissionError } from './permission-errors'
 @@ -13,6 +13,7 @@ import { isHardLinkUnsupported } from './hard-link-unsupported-error'
- import { isDefinitiveAbsence } from '../../shared/errors/definitive-filesystem-absence'
- import { nodeFileContentsEqualSync } from '../../shared/file-content/node-file-content-equality'
- import { renameFileWithWindowsRetry } from '../../shared/file-write/windows-retry-file-operations'
-+import { publishStagedFileExclusively } from '../../shared/file-write/publish-staged-file'
+ import { isDefinitiveAbsence } from '#shared/errors/definitive-filesystem-absence'
+ import { nodeFileContentsEqualSync } from '#shared/file-content/node-file-content-equality'
+ import { renameFileWithWindowsRetry } from '#shared/file-write/windows-retry-file-operations'
++import { publishStagedFileExclusively } from '#shared/file-write/publish-staged-file'
  import { assertGuardedFileCurrent, recordGuardedPublication } from './concurrent-file-edit-guard'
  
  export function writeFileAtomically(
