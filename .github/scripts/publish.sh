@@ -296,6 +296,6 @@ fi
 # spec and signing succeeded) to both release hosts and write its metadata
 # sidecar for the automatically generated download page. Failures here must
 # not undo a successful bottle publish.
-if ! publish_desktop_app "$MIRROR_TAG"; then
+if [ "${DESKTOP_CANDIDATE:-false}" != true ] && ! publish_desktop_app "$MIRROR_TAG"; then
   echo "::warning::desktop app publishing failed for $FORMULA (bottle publish already completed)"
 fi
