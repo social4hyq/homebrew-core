@@ -397,6 +397,28 @@ else:
               f"{name} exposed signing material in the upload report")
 
 
+def test_icon_sync(work):
+    hap = work / "icon-base.hap"
+    with zipfile.ZipFile(hap, "w") as archive:
+        archive.writestr("module.json", json.dumps({
+            "app": {"bundleName": "com.example.iconapp", "versionCode": 1, "versionName": "1.0.0"},
+            "module": {"name": "electron", "requestPermissions": [{"name": "ohos.permission.INTERNET"}]},
+        }))
+        archive.writestr("libs/arm64-v8a/libelectron.so", b"ELFX")
+        archive.writestr("resources/base/media/app_icon.png", b"REAL_APP_ICON")
+        archive.writestr("resources/base/media/icon.png", b"GENERIC_ELECTRON_ICON")
+    spec = work / "icon-spec.json"
+    spec.write_text(json.dumps({"schema_version": 1, "id": "IconApp", "bundle_id": "com.example.iconapp"}))
+    out_dir = work / "icon-out"
+    result = run("--hap", str(hap), "--spec", str(spec), "--out-dir", str(out_dir))
+    check(result.returncode == 0, f"icon sync staging failed: {result.stderr}")
+    if result.returncode:
+        return
+    with zipfile.ZipFile(out_dir / "IconApp-1.0.0-embedded-unsigned.hap") as archive:
+        check(archive.read("resources/base/media/icon.png") == b"REAL_APP_ICON",
+              "pack_app.py did not sync app_icon.png to icon.png")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -405,6 +427,7 @@ def main():
         test_bundle_mismatch(work)
         test_extensionless_libs_entries(work)
         test_main_entry_validation(work)
+        test_icon_sync(work)
         test_ci_signing_secret(work / "ci")
     if failures:
         print(f"test-pack-app: {len(failures)} failure(s)")
