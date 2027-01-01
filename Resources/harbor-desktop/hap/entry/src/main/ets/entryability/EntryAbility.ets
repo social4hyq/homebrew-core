@@ -5,6 +5,8 @@ import fileIo from '@ohos.file.fs';
 import systemdBridge from 'libsystemd_bridge.so';
 import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
+import { Configuration } from '@ohos.app.ability.Configuration';
+import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
 import window from '@ohos.window';
 import preferences from '@ohos.data.preferences';
 import display from '@ohos.display';
@@ -18,6 +20,7 @@ import emitter from '@ohos.events.emitter';
 import { statusBarManager } from '@kit.StatusBarExtensionKit';
 import { autoStartupManager, Permissions } from '@kit.AbilityKit';
 import { DaemonController, RUNTIME_BIN_PATH, ServiceUnit } from '../daemon/DaemonController';
+import { detectSystemChinese, pickText, resolveChinese } from '../i18n/Locale';
 
 const DOMAIN = 0x0000;
 const TAG = 'OhosSystemd';
@@ -68,6 +71,40 @@ export default class EntryAbility extends UIAbility {
   private permissionWatcherRegistered: boolean = false;
   private windowStageEventWatched: boolean = false;
   private windowMaximized: boolean = false;
+  private systemZh: boolean = true;
+  private languageMode: string = 'system';
+
+  private isZh(): boolean {
+    return resolveChinese(this.languageMode, this.systemZh);
+  }
+
+  private t(zh: string, en: string): string {
+    return pickText(this.isZh(), zh, en);
+  }
+
+  private loadLanguagePrefs(): void {
+    try {
+      const prefs = preferences.getPreferencesSync(this.context, { name: 'harbor_locale' });
+      const saved: string = prefs.getSync('mode', 'system') as string;
+      if (saved === 'system' || saved === 'zh' || saved === 'en') {
+        this.languageMode = saved;
+      }
+    } catch (error) {
+      this.languageMode = 'system';
+    }
+    AppStorage.setOrCreate('harborLanguageMode', this.languageMode);
+  }
+
+  private readonly onLocaleChangedEvent = (mode?: string): void => {
+    if (mode === 'system' || mode === 'zh' || mode === 'en') {
+      this.languageMode = mode;
+    } else {
+      this.loadLanguagePrefs();
+    }
+    AppStorage.setOrCreate('harborLanguageMode', this.languageMode);
+    this.trayMenuSignature = '';
+    this.refreshTrayMenu(true);
+  };
 
   private readonly onPermissionGrantedEvent = (): void => {
     this.activateIfPermitted(true);
@@ -414,6 +451,10 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('harborDaemonError', '');
     AppStorage.setOrCreate('harborPermissionActivated', false);
     AppStorage.setOrCreate('harborNeedsRestart', false);
+    this.systemZh = detectSystemChinese(this.context.config?.language);
+    AppStorage.setOrCreate('harborSystemZh', this.systemZh);
+    this.loadLanguagePrefs();
+    this.context.eventHub.on('harborLocaleChanged', this.onLocaleChangedEvent);
     const autoStartup = launchParam !== undefined &&
       launchParam.launchReason === AbilityConstant.LaunchReason.AUTO_STARTUP;
     let hideRequested = true;
@@ -655,19 +696,22 @@ export default class EntryAbility extends UIAbility {
   }
 
   private serviceStatusText(unit: ServiceUnit): string {
+    if (unit.start_limit_hit === true || unit.sub_state === 'start-limit-hit') {
+      return this.t('已熔断', 'Tripped');
+    }
     if (unit.active_state === 'active') {
-      return '运行中';
+      return this.t('运行中', 'Running');
     }
     if (unit.active_state === 'activating') {
-      return '重启中';
+      return this.t('重启中', 'Restarting');
     }
     if (unit.active_state === 'deactivating') {
-      return '停止中';
+      return this.t('停止中', 'Stopping');
     }
     if (unit.active_state === 'failed') {
-      return '失败';
+      return this.t('失败', 'Failed');
     }
-    return '已停止';
+    return this.t('已停止', 'Stopped');
   }
 
   private trayAction(code: string): statusBarManager.StatusBarMenuAction {
@@ -679,14 +723,14 @@ export default class EntryAbility extends UIAbility {
     const primary: statusBarManager.StatusBarMenuItem[] = [];
     if (this.autoStartupState === 'disabled') {
       primary.push({
-        title: '⚠ 开机自启未开启 · 去设置',
+        title: this.t('⚠ 开机自启未开启 · 去设置', '⚠ Auto-start off · Settings'),
         menuCode: 'open-autostart',
         menuAction: this.trayAction('open-autostart')
       });
     }
     primary.push(
-      { title: '显示服务坞主窗口', menuCode: 'show', menuAction: this.trayAction('show') },
-      { title: '刷新服务状态', menuCode: 'refresh', menuAction: this.trayAction('refresh') }
+      { title: this.t('显示服务坞主窗口', 'Open Harbor Window'), menuCode: 'show', menuAction: this.trayAction('show') },
+      { title: this.t('刷新服务状态', 'Refresh Services'), menuCode: 'refresh', menuAction: this.trayAction('refresh') }
     );
     groups.push(primary);
 
@@ -705,7 +749,9 @@ export default class EntryAbility extends UIAbility {
       }
     }
     primary.push({
-      title: '运行中 ' + activeCount + ' · 异常 ' + failedCount + ' · 自启 ' + enabledCount,
+      title: this.isZh()
+        ? ('运行中 ' + activeCount + ' · 异常 ' + failedCount + ' · 自启 ' + enabledCount)
+        : ('Running ' + activeCount + ' · Abnormal ' + failedCount + ' · Enabled ' + enabledCount),
       menuCode: 'show',
       menuAction: this.trayAction('show')
     });
@@ -734,13 +780,15 @@ export default class EntryAbility extends UIAbility {
         break;
       }
       const shortName = this.shortServiceName(unit.name);
-      const toggleTitle = unit.enabled === 'enabled' ? '禁用开机自启' : '启用开机自启';
+      const toggleTitle = unit.enabled === 'enabled'
+        ? this.t('禁用开机自启', 'Disable Auto-start')
+        : this.t('启用开机自启', 'Enable Auto-start');
       const subMenu: statusBarManager.StatusBarSubMenuItem[] = [
-        { subTitle: '启动服务', menuCode: 'start:' + unit.name,
+        { subTitle: this.t('启动服务', 'Start'), menuCode: 'start:' + unit.name,
           menuAction: this.trayAction('start:' + unit.name) },
-        { subTitle: '停止服务', menuCode: 'stop:' + unit.name,
+        { subTitle: this.t('停止服务', 'Stop'), menuCode: 'stop:' + unit.name,
           menuAction: this.trayAction('stop:' + unit.name) },
-        { subTitle: '重启服务', menuCode: 'restart:' + unit.name,
+        { subTitle: this.t('重启服务', 'Restart'), menuCode: 'restart:' + unit.name,
           menuAction: this.trayAction('restart:' + unit.name) },
         { subTitle: toggleTitle, menuCode: 'toggle:' + unit.name,
           menuAction: this.trayAction('toggle:' + unit.name) }
@@ -757,14 +805,16 @@ export default class EntryAbility extends UIAbility {
 
     const batch: statusBarManager.StatusBarMenuItem[] = [
       {
-        title: '启动已启用服务 (' + activeCount + '/' + enabledCount + ')',
+        title: this.isZh()
+          ? ('启动已启用服务 (' + activeCount + '/' + enabledCount + ')')
+          : ('Start Enabled Services (' + activeCount + '/' + enabledCount + ')'),
         menuCode: 'start-enabled',
         menuAction: this.trayAction('start-enabled')
       },
-      { title: '重新加载服务配置', menuCode: 'reload', menuAction: this.trayAction('reload') }
+      { title: this.t('重新加载服务配置', 'Reload Configuration'), menuCode: 'reload', menuAction: this.trayAction('reload') }
     ];
     groups.push(batch);
-    groups.push([{ title: '退出服务坞', menuCode: 'quit', menuAction: this.trayAction('quit') }]);
+    groups.push([{ title: this.t('退出服务坞', 'Quit Harbor'), menuCode: 'quit', menuAction: this.trayAction('quit') }]);
     return groups;
   }
 
@@ -780,7 +830,7 @@ export default class EntryAbility extends UIAbility {
       for (const unit of units) {
         signatureParts.push(unit.name + ':' + unit.active_state + ':' + unit.enabled + ':' + unit.pid);
       }
-      const signature = this.autoStartupState + '|' + signatureParts.join('|');
+      const signature = this.autoStartupState + '|' + (this.isZh() ? 'zh' : 'en') + '|' + signatureParts.join('|');
       if (!force && signature === this.trayMenuSignature) {
         return;
       }
@@ -854,15 +904,17 @@ export default class EntryAbility extends UIAbility {
       });
     }
     const exitText = unit.exit_code === undefined || unit.exit_code === null
-      ? '未知' : '' + unit.exit_code;
+      ? this.t('未知', 'unknown') : '' + unit.exit_code;
     const request: notificationManager.NotificationRequest = {
       id: this.notificationIdFor(unit.name),
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
-          title: 'Harbor 服务异常',
-          text: unit.name + ' 已进入失败状态（退出码 ' + exitText + '）',
-          additionalText: '打开服务坞查看日志'
+          title: this.t('Harbor 服务异常', 'Harbor Service Alert'),
+          text: this.isZh()
+            ? (unit.name + ' 已进入失败状态（退出码 ' + exitText + '）')
+            : (unit.name + ' entered failed state (exit code ' + exitText + ')'),
+          additionalText: this.t('打开服务坞查看日志', 'Open Harbor to inspect logs')
         }
       }
     };
@@ -905,9 +957,9 @@ export default class EntryAbility extends UIAbility {
       const iconBlack = this.makeTrayIcon($r('app.media.tray_black').id);
       const item: statusBarManager.StatusBarItem = {
         icons: { white: iconWhite, black: iconBlack },
-        quickOperation: { title: '服务坞', height: 84, abilityName: '' },
+        quickOperation: { title: this.t('服务坞', 'Harbor'), height: 84, abilityName: '' },
         statusBarGroupMenu: this.buildTrayMenus([]),
-        hoverTips: '服务坞 · ohos-systemd'
+        hoverTips: this.t('服务坞 · ohos-systemd', 'Harbor · ohos-systemd')
       };
       try {
         statusBarManager.off('statusBarIconClick');
@@ -1132,6 +1184,19 @@ export default class EntryAbility extends UIAbility {
     this.windowStage = undefined;
   }
 
+  onConfigurationUpdate(newConfig: Configuration): void {
+    const nextZh = detectSystemChinese(newConfig.language);
+    if (nextZh !== this.systemZh) {
+      this.systemZh = nextZh;
+      AppStorage.setOrCreate('harborSystemZh', this.systemZh);
+      this.trayMenuSignature = '';
+      this.refreshTrayMenu(true);
+    }
+    if (newConfig.colorMode !== undefined) {
+      AppStorage.setOrCreate('harborSystemDark', newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+    }
+  }
+
   onDestroy(): void {
     hilog.info(DOMAIN, TAG, 'onDestroy');
     this.unregisterPermissionWatcher();
@@ -1139,6 +1204,7 @@ export default class EntryAbility extends UIAbility {
     this.context.eventHub.off('harborPermissionGranted', this.onPermissionGrantedEvent);
     this.context.eventHub.off('harborRestartApp', this.onRestartAppEvent);
     this.context.eventHub.off('harborWindowAction', this.onHarborWindowAction);
+    this.context.eventHub.off('harborLocaleChanged', this.onLocaleChangedEvent);
     this.cleanup();
   }
 }

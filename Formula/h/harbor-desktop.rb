@@ -5,7 +5,7 @@ class HarborDesktop < Formula
   version "0.1.0"
   sha256 "1a20463fa218d49e6952a6b2e1fb638ab74263ae7244fc9f2a05d916fc27539a"
   license "MIT"
-  revision 46
+  revision 47
 
   livecheck do
     skip "Source lives in this tap"
@@ -27,6 +27,8 @@ class HarborDesktop < Formula
     Resources/harbor-desktop/app-package.json
     Resources/harbor-desktop/hap/AppScope/app.json5
     Resources/harbor-desktop/hap/AppScope/resources/base/element/string.json
+    Resources/harbor-desktop/hap/AppScope/resources/en_US/element/string.json
+    Resources/harbor-desktop/hap/AppScope/resources/zh_CN/element/string.json
     Resources/harbor-desktop/hap/AppScope/resources/base/media/background.png
     Resources/harbor-desktop/hap/AppScope/resources/base/media/foreground.png
     Resources/harbor-desktop/hap/AppScope/resources/base/media/layered_image.json
@@ -40,12 +42,15 @@ class HarborDesktop < Formula
     Resources/harbor-desktop/hap/entry/src/main/cpp/types/libsystemd_bridge/oh-package.json5
     Resources/harbor-desktop/hap/entry/src/main/ets/daemon/DaemonController.ets
     Resources/harbor-desktop/hap/entry/src/main/ets/entryability/EntryAbility.ets
+    Resources/harbor-desktop/hap/entry/src/main/ets/i18n/Locale.ets
     Resources/harbor-desktop/hap/entry/src/main/ets/pages/Index.ets
     Resources/harbor-desktop/hap/entry/src/main/ets/statusbar/StatusBarAbility.ets
     Resources/harbor-desktop/hap/entry/src/main/ets/statusbar/StatusBarPage.ets
     Resources/harbor-desktop/hap/entry/src/main/module.json5
     Resources/harbor-desktop/hap/entry/src/main/resources/base/element/color.json
     Resources/harbor-desktop/hap/entry/src/main/resources/base/element/string.json
+    Resources/harbor-desktop/hap/entry/src/main/resources/en_US/element/string.json
+    Resources/harbor-desktop/hap/entry/src/main/resources/zh_CN/element/string.json
     Resources/harbor-desktop/hap/entry/src/main/resources/base/media/background.png
     Resources/harbor-desktop/hap/entry/src/main/resources/base/media/foreground.png
     Resources/harbor-desktop/hap/entry/src/main/resources/base/media/layered_image.json
@@ -420,5 +425,8 @@ class HarborDesktop < Formula
     assert_match "Drop-in 覆写配置", index_source
     assert_match "表单向导", index_source
     assert_match "overflowMenu", index_source
+    assert_match "harborSystemZh", index_source
+    assert_match "harborLanguageMode", index_source
+    assert_match "cycleLanguageMode", index_source
   end
 end
