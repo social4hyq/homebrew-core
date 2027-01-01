@@ -692,6 +692,7 @@ export default class EntryAbility extends UIAbility {
 
     let activeCount = 0;
     let enabledCount = 0;
+    let failedCount = 0;
     for (const unit of units) {
       if (unit.active_state === 'active') {
         activeCount++;
@@ -699,11 +700,37 @@ export default class EntryAbility extends UIAbility {
       if (unit.enabled === 'enabled') {
         enabledCount++;
       }
+      if (this.daemon.isAbnormalUnit(unit)) {
+        failedCount++;
+      }
     }
+    primary.push({
+      title: '运行中 ' + activeCount + ' · 异常 ' + failedCount + ' · 自启 ' + enabledCount,
+      menuCode: 'show',
+      menuAction: this.trayAction('show')
+    });
+
+    const sortedUnits = units.slice();
+    sortedUnits.sort((a: ServiceUnit, b: ServiceUnit) => {
+      const rank = (u: ServiceUnit): number => {
+        if (this.daemon.isAbnormalUnit(u)) {
+          return 0;
+        }
+        if (u.active_state === 'active') {
+          return 1;
+        }
+        if (u.enabled === 'enabled') {
+          return 2;
+        }
+        return 3;
+      };
+      const diff = rank(a) - rank(b);
+      return diff !== 0 ? diff : (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0));
+    });
 
     let shown = 0;
-    for (const unit of units) {
-      if (shown >= 6) {
+    for (const unit of sortedUnits) {
+      if (shown >= 10) {
         break;
       }
       const shortName = this.shortServiceName(unit.name);
@@ -859,10 +886,11 @@ export default class EntryAbility extends UIAbility {
     for (const unit of units) {
       seen.add(unit.name);
       const previous = this.unitStates.get(unit.name);
-      if (unit.active_state === 'failed' && previous !== undefined && previous !== 'failed') {
+      const nowAbnormal = unit.active_state === 'failed' || unit.start_limit_hit === true;
+      if (nowAbnormal && previous !== undefined && previous !== 'failed') {
         this.publishServiceFailure(unit);
       }
-      this.unitStates.set(unit.name, unit.active_state);
+      this.unitStates.set(unit.name, nowAbnormal ? 'failed' : unit.active_state);
     }
     for (const name of Array.from(this.unitStates.keys())) {
       if (!seen.has(name)) {

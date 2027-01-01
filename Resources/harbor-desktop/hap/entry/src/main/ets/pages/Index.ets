@@ -6,7 +6,7 @@ import pasteboard from '@ohos.pasteboard';
 import preferences from '@ohos.data.preferences';
 import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
 import uiAppearance from '@ohos.uiAppearance';
-import { CommandResult, DaemonController, HOME, ServiceUnit } from '../daemon/DaemonController';
+import { CommandResult, DaemonController, FailureDiagnosis, HOME, ServiceUnit } from '../daemon/DaemonController';
 
 const COLOR_INK = '#1A1A18';
 const COLOR_MUTED = '#5C5C58';
@@ -106,6 +106,13 @@ struct Index {
   @State historyText: string = '暂无操作历史';
   @State newUnitName: string = '';
   @State newUnitContent: string = '';
+  @State newUnitMode: string = 'form';
+  @State newUnitDesc: string = '';
+  @State newUnitExec: string = '';
+  @State newUnitWorkDir: string = '';
+  @State newUnitRestart: boolean = true;
+  @State overrideEditorContent: string = '';
+  @State overrideLoadedFor: string = '';
   @State templateInstanceName: string = '';
   @State unitText: string = '';
   @State envText: string = '';
@@ -913,6 +920,8 @@ struct Index {
     this.selectedName = unit.name;
     this.templateInstanceName = '';
     this.logMoreOpen = false;
+    this.overrideEditorContent = this.daemon.readOverrideFile(unit);
+    this.overrideLoadedFor = unit.name;
     this.loadLog(true);
   }
 
@@ -1004,9 +1013,38 @@ struct Index {
     }
   }
 
+  private syncNewUnitFromForm(): void {
+    const desc = this.newUnitDesc.trim().length > 0 ? this.newUnitDesc.trim() : (this.newUnitName.trim() || 'Custom Service');
+    const execCmd = this.newUnitExec.trim().length > 0 ? this.newUnitExec.trim() : '/bin/sh -c "echo hello; sleep 30"';
+    let lines: string[] = [
+      '[Unit]',
+      'Description=' + desc,
+      '',
+      '[Service]',
+      'ExecStart=' + execCmd
+    ];
+    if (this.newUnitWorkDir.trim().length > 0) {
+      lines.push('WorkingDirectory=' + this.newUnitWorkDir.trim());
+    }
+    lines.push('Restart=' + (this.newUnitRestart ? 'on-failure' : 'no'));
+    if (this.newUnitRestart) {
+      lines.push('RestartSec=2');
+    }
+    lines.push('');
+    lines.push('[Install]');
+    lines.push('WantedBy=default.target');
+    lines.push('');
+    this.newUnitContent = lines.join('\n');
+  }
+
   private openNewUnit(): void {
     this.newUnitName = '';
-    this.newUnitContent = '[Unit]\nDescription=New Service\n\n[Service]\nExecStart=/bin/sh -c "echo hello; sleep 30"\nRestart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n';
+    this.newUnitMode = 'form';
+    this.newUnitDesc = '';
+    this.newUnitExec = '';
+    this.newUnitWorkDir = '';
+    this.newUnitRestart = true;
+    this.syncNewUnitFromForm();
     this.unitViewerOpen = false;
     this.envViewerOpen = false;
     this.logExpanded = false;
@@ -1014,6 +1052,9 @@ struct Index {
   }
 
   private createNewUnit(enable: boolean): void {
+    if (this.newUnitMode === 'form') {
+      this.syncNewUnitFromForm();
+    }
     const result = this.daemon.createUnitFile(this.newUnitName, this.newUnitContent);
     if (result.code !== 0) {
       this.statusMessage = '创建服务失败：' + result.output;
@@ -1070,6 +1111,41 @@ struct Index {
       ? '已删除服务：' + unit.name
       : '已删除 ' + unit.name + '，但重载失败：' + reload.output;
     this.refresh(false);
+  }
+
+  private saveCurrentOverride(unit: ServiceUnit): void {
+    const result = this.daemon.saveOverrideFile(unit, this.overrideEditorContent);
+    if (result.code !== 0) {
+      this.statusMessage = '保存 Override 失败：' + result.output;
+      this.recordHistory('保存 Override', unit.name, '失败：' + result.output);
+      return;
+    }
+    const reload = this.daemon.reloadDaemonConfiguration();
+    this.recordHistory('保存 Override', unit.name, reload.code === 0 ? '成功' : '重载失败');
+    this.statusMessage = reload.code === 0
+      ? '已保存覆写配置并重载：' + unit.name + '（重启服务后生效）'
+      : '已保存覆写配置，但重载失败：' + reload.output;
+    this.refresh(false);
+  }
+
+  private deleteCurrentOverride(unit: ServiceUnit): void {
+    const result = this.daemon.deleteOverrideFile(unit);
+    if (result.code !== 0) {
+      this.statusMessage = '删除 Override 失败：' + result.output;
+      return;
+    }
+    const reload = this.daemon.reloadDaemonConfiguration();
+    this.overrideEditorContent = this.daemon.readOverrideFile(unit);
+    this.recordHistory('删除 Override', unit.name, '成功');
+    this.statusMessage = reload.code === 0
+      ? '已移除覆写配置并重载：' + unit.name
+      : '已移除覆写配置，但重载失败：' + reload.output;
+    this.refresh(false);
+  }
+
+  private resetAndRestartUnit(unit: ServiceUnit): void {
+    this.daemon.resetFailed(unit.name);
+    this.runAction('restart', unit.name);
   }
 
   private saveCurrentUnit(unit: ServiceUnit): void {
@@ -1253,7 +1329,7 @@ struct Index {
       } else if (this.domain === 'timers') {
         inDomain = this.isTimerUnit(unit);
       } else if (this.domain === 'failed') {
-        inDomain = unit.active_state === 'failed';
+        inDomain = this.daemon.isAbnormalUnit(unit);
       } else if (this.domain === 'readonly') {
         inDomain = this.isReadOnlyUnit(unit);
       }
@@ -1335,7 +1411,7 @@ struct Index {
   private countFailed(): number {
     let count = 0;
     for (const unit of this.units) {
-      if (unit.active_state === 'failed') {
+      if (this.daemon.isAbnormalUnit(unit)) {
         count++;
       }
     }
@@ -1378,11 +1454,14 @@ struct Index {
 
 
   private statusLabel(unit: ServiceUnit): string {
+    if (unit.start_limit_hit === true || unit.sub_state === 'start-limit-hit') {
+      return '已熔断';
+    }
     if (unit.active_state === 'active') {
-      return '运行中';
+      return unit.sub_state === 'exited' ? '已完成' : '运行中';
     }
     if (unit.active_state === 'activating') {
-      return '重启中';
+      return unit.restarts >= 3 ? '崩溃重启中' : '重启中';
     }
     if (unit.active_state === 'deactivating') {
       return '停止中';
@@ -2431,14 +2510,44 @@ struct Index {
       .bindMenu(menus)
   }
 
+  private overflowMenu(): Array<MenuElement> {
+    return [
+      { value: '新建服务…', action: () => { this.openNewUnit(); } },
+      { value: '环境变量…', action: () => { this.openEnvViewer(); } },
+      { value: '重新加载服务配置', action: () => { this.reloadUnits(); } },
+      { value: this.startEnabledButtonLabel(), enabled: !this.startingEnabled && this.pendingEnabledCount() > 0,
+        action: () => { this.startAllEnabled(); } },
+      { value: '打开开机自启设置', action: () => { this.openAutoStartSettings(); } },
+      { value: '操作历史…', action: () => { this.openHistory(); } },
+      { value: '切换主题（当前：' + this.themeModeLabel() + '）', action: () => { this.cycleThemeMode(); } },
+      { value: '快捷键与关于', action: () => { this.openShortcutHelp(); } }
+    ];
+  }
+
   @Builder
   topMenuStrip() {
     Row() {
-      this.menuBarItem('文件', this.fileMenu())
-      this.menuBarItem('编辑', this.editMenu())
-      this.menuBarItem('视图', this.viewMenu())
-      this.menuBarItem('工具', this.toolsMenu())
-      this.menuBarItem('帮助', this.helpMenu())
+      Text('☰')
+        .fontSize(13)
+        .fontColor(this.color(COLOR_MUTED))
+        .width(28)
+        .height(26)
+        .textAlign(TextAlign.Center)
+        .borderRadius(6)
+        .backgroundColor(this.hoveredMenu === '__sidebar' ? this.color(COLOR_HOVER) : Color.Transparent)
+        .onHover((isHover: boolean) => {
+          this.hoveredMenu = isHover ? '__sidebar' : '';
+        })
+        .onClick(() => {
+          this.sidebarVisible = !this.sidebarVisible;
+        })
+        .accessibilityText('切换侧边栏')
+
+      Text('服务坞')
+        .fontSize(12.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.color(COLOR_INK))
+        .margin({ left: 6 })
 
       Row() {}
         .layoutWeight(1)
@@ -2463,6 +2572,20 @@ struct Index {
           this.openCommandPalette();
         })
         .accessibilityText('打开命令面板')
+
+      Text('···')
+        .fontSize(13)
+        .fontColor(this.color(COLOR_INK))
+        .width(28)
+        .height(24)
+        .textAlign(TextAlign.Center)
+        .borderRadius(5)
+        .backgroundColor(this.hoveredMenu === '__more' ? this.color(COLOR_HOVER) : this.color(COLOR_PANEL_ALT))
+        .bindMenu(this.overflowMenu())
+        .onHover((isHover: boolean) => {
+          this.hoveredMenu = isHover ? '__more' : '';
+        })
+        .accessibilityText('更多操作')
 
       Row({ space: 4 }) {
         this.winCtrlButton('minimize')
@@ -2567,10 +2690,9 @@ struct Index {
           .margin({ bottom: 4 })
           .alignItems(VerticalAlign.Center)
 
-          this.filterItem('services', '服务', '▤')
-          this.filterItem('timers', '定时器', '◷')
+          this.filterItem('services', '全部服务', '▤')
           this.filterItem('failed', '异常服务', '!')
-          this.filterItem('readonly', '只读 Unit', '◇')
+          this.filterItem('timers', '定时器', '◷')
 
           Row()
             .width('100%')
@@ -2580,9 +2702,6 @@ struct Index {
 
           this.sideActionItem('side-env', '环境变量', '≡', () => {
             this.openEnvViewer();
-          })
-          this.sideActionItem('side-history', '操作历史', '≡', () => {
-            this.openHistory();
           })
         }
         .width('100%')
@@ -3230,69 +3349,200 @@ struct Index {
   }
 
   @Builder
-  detailConfigSections(unit: ServiceUnit) {
-    Column({ space: 10 }) {
-      Text('Requires 依赖')
-        .fontSize(11)
-        .fontColor(this.color(COLOR_MUTED))
-        .width('100%')
-      this.depChips(unit.requires, '没有 Requires 依赖')
-      Text('After 启动顺序')
-        .fontSize(11)
-        .fontColor(this.color(COLOR_MUTED))
-        .width('100%')
-      this.depChips(unit.after, '无特定启动顺序依赖')
-      Text(this.dependencyText(unit.requires))
-        .fontSize(10)
-        .fontColor(this.color(COLOR_DIM))
-        .width('100%')
-        .maxLines(1)
-        .copyOption(CopyOptions.LocalDevice)
+  diagnosisCard(unit: ServiceUnit, diag: FailureDiagnosis) {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Text('!')
+          .fontSize(11)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#FFFFFF')
+          .width(18)
+          .height(18)
+          .textAlign(TextAlign.Center)
+          .borderRadius(9)
+          .backgroundColor(this.color(COLOR_DANGER))
+        Text(diag.title)
+          .fontSize(12.5)
+          .fontWeight(600)
+          .fontColor(this.color(COLOR_DANGER))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
 
-      Flex({ wrap: FlexWrap.Wrap }) {
-        Button('依赖图')
-          .height(28)
-          .padding({ left: 10, right: 10 })
-          .fontSize(12)
+      Text(diag.explanation)
+        .fontSize(11)
+        .fontColor(this.color(COLOR_INK))
+        .width('100%')
+      Text('建议：' + diag.suggestion)
+        .fontSize(11)
+        .fontColor(this.color(COLOR_MUTED))
+        .width('100%')
+
+      Row({ space: 6 }) {
+        Button('查看日志')
+          .height(26)
+          .padding({ left: 9, right: 9 })
+          .fontSize(11)
           .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .backgroundColor(this.color(COLOR_SURFACE))
           .border({ width: 1, color: this.color(COLOR_BORDER) })
           .borderRadius(6)
-          .margin({ right: 6, bottom: 6 })
           .onClick(() => {
-            this.openDependencyGraph();
+            this.detailTab = 'logs';
+            this.loadLog(true);
           })
-        Button('编辑 Unit')
-          .height(28)
-          .padding({ left: 10, right: 10 })
-          .fontSize(12)
+        Button('编辑覆写')
+          .height(26)
+          .padding({ left: 9, right: 9 })
+          .fontSize(11)
           .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .backgroundColor(this.color(COLOR_SURFACE))
           .border({ width: 1, color: this.color(COLOR_BORDER) })
           .borderRadius(6)
-          .margin({ right: 6, bottom: 6 })
           .onClick(() => {
-            this.openUnitViewer(unit);
+            if (this.overrideLoadedFor !== unit.name) {
+              this.overrideEditorContent = this.daemon.readOverrideFile(unit);
+              this.overrideLoadedFor = unit.name;
+            }
+            this.detailTab = 'config';
           })
-        Button('环境变量')
-          .height(28)
-          .padding({ left: 10, right: 10 })
-          .fontSize(12)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color(COLOR_PANEL_ALT))
-          .border({ width: 1, color: this.color(COLOR_BORDER) })
+        Button('重置并重启')
+          .height(26)
+          .padding({ left: 9, right: 9 })
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .backgroundColor(this.color(COLOR_DANGER))
           .borderRadius(6)
-          .margin({ right: 6, bottom: 6 })
           .onClick(() => {
-            this.openEnvViewer();
+            this.resetAndRestartUnit(unit);
           })
       }
       .width('100%')
+      .margin({ top: 2 })
     }
     .width('100%')
-    .padding(12)
+    .padding(11)
     .borderRadius(9)
-    .backgroundColor(this.color(COLOR_PANEL_ALT))
+    .backgroundColor(this.color(COLOR_DANGER_SOFT))
+    .border({ width: 1, color: this.color(COLOR_DANGER) })
+  }
+
+  @Builder
+  detailConfigSections(unit: ServiceUnit) {
+    Column({ space: 10 }) {
+      Column({ space: 8 }) {
+        Row({ space: 6 }) {
+          Text('Drop-in 覆写配置')
+            .fontSize(12)
+            .fontWeight(600)
+            .fontColor(this.color(COLOR_INK))
+            .layoutWeight(1)
+          if (this.daemon.hasOverrideFile(unit)) {
+            Text('已生效')
+              .fontSize(10)
+              .fontColor(this.color(COLOR_RUNNING))
+              .backgroundColor(this.color(COLOR_RUNNING_SOFT))
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(4)
+          }
+        }
+        .width('100%')
+
+        Text(this.daemon.overrideFilePath(unit))
+          .fontSize(10)
+          .fontFamily('monospace')
+          .fontColor(this.color(COLOR_DIM))
+          .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .copyOption(CopyOptions.LocalDevice)
+
+        TextArea({ placeholder: '# [Service]\n# ExecStart=\n# ExecStart=...', text: this.overrideEditorContent })
+          .height(148)
+          .width('100%')
+          .fontSize(11.5)
+          .fontFamily('monospace')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_SURFACE))
+          .borderRadius(8)
+          .border({ width: 1, color: this.color(COLOR_BORDER) })
+          .onChange((value: string) => {
+            this.overrideEditorContent = value;
+          })
+
+        Row({ space: 6 }) {
+          Button('保存覆写并重载')
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .fontSize(11.5)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.color(COLOR_CTA))
+            .borderRadius(6)
+            .onClick(() => {
+              this.saveCurrentOverride(unit);
+            })
+          if (this.daemon.hasOverrideFile(unit)) {
+            Button('移除覆写')
+              .height(28)
+              .padding({ left: 10, right: 10 })
+              .fontSize(11.5)
+              .fontColor(this.color(COLOR_DANGER))
+              .backgroundColor(this.color(COLOR_DANGER_SOFT))
+              .borderRadius(6)
+              .onClick(() => {
+                this.deleteCurrentOverride(unit);
+              })
+          }
+          Blank()
+          Button('查看原 Unit')
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .fontSize(11.5)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .border({ width: 1, color: this.color(COLOR_BORDER) })
+            .borderRadius(6)
+            .onClick(() => {
+              this.openUnitViewer(unit);
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(12)
+      .borderRadius(9)
+      .backgroundColor(this.color(COLOR_PANEL_ALT))
+
+      Column({ space: 8 }) {
+        Text('依赖关系')
+          .fontSize(12)
+          .fontWeight(600)
+          .fontColor(this.color(COLOR_INK))
+          .width('100%')
+        Text('Requires 依赖')
+          .fontSize(11)
+          .fontColor(this.color(COLOR_MUTED))
+          .width('100%')
+        this.depChips(unit.requires, '没有 Requires 依赖')
+        Text('After 启动顺序')
+          .fontSize(11)
+          .fontColor(this.color(COLOR_MUTED))
+          .width('100%')
+        this.depChips(unit.after, '无特定启动顺序依赖')
+        Text(this.dependencyText(unit.requires))
+          .fontSize(10)
+          .fontColor(this.color(COLOR_DIM))
+          .width('100%')
+          .maxLines(1)
+          .copyOption(CopyOptions.LocalDevice)
+      }
+      .width('100%')
+      .padding(12)
+      .borderRadius(9)
+      .backgroundColor(this.color(COLOR_PANEL_ALT))
+    }
+    .width('100%')
   }
 
   @Builder
@@ -3360,6 +3610,16 @@ struct Index {
             Text(this.unitSourceLabel(this.selectedUnit()))
               .fontSize(10)
               .fontColor(this.color(COLOR_MUTED))
+            if (this.daemon.hasOverrideFile(this.selectedUnit())) {
+              Text('已覆写')
+                .fontSize(9.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_CTA))
+                .backgroundColor(this.color(COLOR_INFO_SOFT))
+                .padding({ left: 6, right: 6 })
+                .height(18)
+                .borderRadius(9)
+            }
           }
           .alignItems(VerticalAlign.Center)
         }
@@ -3409,19 +3669,13 @@ struct Index {
         .alignItems(VerticalAlign.Center)
       }
 
-      if (this.isReadOnlyUnit(this.selectedUnit())) {
-        Text('只读来源 Unit · 可查看状态、配置与日志')
-          .fontSize(11)
-          .fontColor(this.color(COLOR_MUTED))
-          .width('100%')
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-          .borderRadius(7)
-          .backgroundColor(this.color(COLOR_PANEL_ALT))
+      if (this.daemon.diagnoseFailure(this.selectedUnit(), this.logText) !== undefined) {
+        this.diagnosisCard(this.selectedUnit(), this.daemon.diagnoseFailure(this.selectedUnit(), this.logText)!)
       }
 
       Row({ space: 2 }) {
-        Button('详情')
-          .width(62)
+        Button('概览')
+          .width(64)
           .height(24)
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
@@ -3432,8 +3686,21 @@ struct Index {
           .onClick(() => {
             this.detailTab = 'overview';
           })
+        Button('实时日志')
+          .width(76)
+          .height(24)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.detailTab === 'logs' ? '#FFFFFF' : this.color(COLOR_INK))
+          .backgroundColor(this.detailTab === 'logs' ? this.color(COLOR_CTA) : Color.Transparent)
+          .borderRadius(5)
+          .padding(0)
+          .onClick(() => {
+            this.detailTab = 'logs';
+            this.loadLog(true);
+          })
         Button('配置与依赖')
-          .width(96)
+          .width(88)
           .height(24)
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
@@ -3442,6 +3709,11 @@ struct Index {
           .borderRadius(5)
           .padding(0)
           .onClick(() => {
+            const u = this.selectedUnit();
+            if (this.overrideLoadedFor !== u.name) {
+              this.overrideEditorContent = this.daemon.readOverrideFile(u);
+              this.overrideLoadedFor = u.name;
+            }
             this.detailTab = 'config';
           })
       }
@@ -3471,68 +3743,55 @@ struct Index {
         .padding(12)
         .borderRadius(9)
         .backgroundColor(this.color(COLOR_PANEL_ALT))
+      } else if (this.detailTab === 'logs') {
+        Column({ space: 8 }) {
+          Row({ space: 6 }) {
+            Text(this.logMetaText())
+              .fontSize(10.5)
+              .fontColor(this.color(COLOR_DIM))
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Button('复制日志')
+              .height(26)
+              .padding({ left: 8, right: 8 })
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+              .backgroundColor(Color.Transparent)
+              .borderRadius(6)
+              .onClick(() => {
+                this.copyText(this.logDisplayText(), '日志');
+              })
+            Button('放大')
+              .height(26)
+              .padding({ left: 8, right: 8 })
+              .fontSize(11)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color(COLOR_PANEL_ALT))
+              .border({ width: 1, color: this.color(COLOR_BORDER) })
+              .borderRadius(6)
+              .onClick(() => {
+                this.openExpandedLog();
+              })
+            Button('···')
+              .height(26)
+              .padding({ left: 8, right: 8 })
+              .fontSize(12)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color(COLOR_PANEL_ALT))
+              .border({ width: 1, color: this.color(COLOR_BORDER) })
+              .borderRadius(6)
+              .bindMenu(this.logMoreMenu())
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+
+          this.logToolbarCompact()
+          this.logTerminalCard()
+        }
+        .width('100%')
       } else {
         this.detailConfigSections(this.selectedUnit())
-      }
-
-      Row() {
-        Text(this.logCollapsed ? '▸' : '▾')
-          .fontSize(10)
-          .fontColor(this.color(COLOR_ACCENT))
-          .margin({ right: 4 })
-        Text('实时日志')
-          .fontSize(12)
-          .fontWeight(600)
-          .fontColor(this.color(COLOR_INK))
-        Text(this.logMetaText())
-          .fontSize(10)
-          .fontColor(this.color(COLOR_DIM))
-          .margin({ left: 8 })
-          .layoutWeight(1)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Button('复制日志')
-          .height(26)
-          .padding({ left: 8, right: 8 })
-          .fontSize(11)
-          .fontColor(this.color(COLOR_MUTED))
-          .backgroundColor(Color.Transparent)
-          .borderRadius(6)
-          .onClick(() => {
-            this.copyText(this.logDisplayText(), '日志');
-          })
-        Button('放大')
-          .height(26)
-          .padding({ left: 8, right: 8 })
-          .fontSize(11)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color(COLOR_PANEL_ALT))
-          .border({ width: 1, color: this.color(COLOR_BORDER) })
-          .borderRadius(6)
-          .onClick(() => {
-            this.openExpandedLog();
-          })
-        Button('···')
-          .height(26)
-          .padding({ left: 8, right: 8 })
-          .fontSize(12)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color(COLOR_PANEL_ALT))
-          .border({ width: 1, color: this.color(COLOR_BORDER) })
-          .borderRadius(6)
-          .bindMenu(this.logMoreMenu())
-      }
-      .width('100%')
-      .margin({ top: 2 })
-      .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        this.logCollapsed = !this.logCollapsed;
-        this.saveLogPrefs();
-      })
-
-      if (!this.logCollapsed) {
-        this.logToolbarCompact()
-        this.logTerminalCard()
       }
     }
   }
@@ -4187,6 +4446,34 @@ struct Index {
         .width('100%')
         .margin({ bottom: 14 })
 
+        Row({ space: 6 }) {
+          Button('表单向导')
+            .height(26)
+            .padding({ left: 10, right: 10 })
+            .fontSize(11.5)
+            .fontColor(this.newUnitMode === 'form' ? '#FFFFFF' : this.color(COLOR_INK))
+            .backgroundColor(this.newUnitMode === 'form' ? this.color(COLOR_CTA) : this.color(COLOR_PANEL_ALT))
+            .borderRadius(6)
+            .onClick(() => {
+              this.newUnitMode = 'form';
+            })
+          Button('INI 源码')
+            .height(26)
+            .padding({ left: 10, right: 10 })
+            .fontSize(11.5)
+            .fontColor(this.newUnitMode === 'ini' ? '#FFFFFF' : this.color(COLOR_INK))
+            .backgroundColor(this.newUnitMode === 'ini' ? this.color(COLOR_CTA) : this.color(COLOR_PANEL_ALT))
+            .borderRadius(6)
+            .onClick(() => {
+              if (this.newUnitMode === 'form') {
+                this.syncNewUnitFromForm();
+              }
+              this.newUnitMode = 'ini';
+            })
+        }
+        .width('100%')
+        .margin({ bottom: 10 })
+
         TextInput({ placeholder: '服务名称（如 my-service.service）', text: this.newUnitName })
           .height(36)
           .fontSize(12)
@@ -4197,23 +4484,78 @@ struct Index {
           .onChange((value: string) => {
             this.newUnitName = value;
           })
-        Text('内容需包含 [Service] 与 ExecStart=；创建后自动 daemon-reload，可选同时启用开机自启')
-          .fontSize(11)
-          .fontColor(this.color(COLOR_MUTED))
+
+        if (this.newUnitMode === 'form') {
+          Column({ space: 10 }) {
+            TextInput({ placeholder: '服务描述（可选，如 本地代理服务）', text: this.newUnitDesc })
+              .height(36)
+              .fontSize(12)
+              .fontColor(this.color(COLOR_INK))
+              .placeholderColor(this.color(COLOR_DIM))
+              .backgroundColor(this.color(COLOR_PANEL))
+              .borderRadius(8)
+              .onChange((value: string) => {
+                this.newUnitDesc = value;
+              })
+            TextInput({ placeholder: '启动命令 ExecStart（如 /storage/Users/currentUser/.harmonybrew/bin/xxx --flag）', text: this.newUnitExec })
+              .height(36)
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.color(COLOR_INK))
+              .placeholderColor(this.color(COLOR_DIM))
+              .backgroundColor(this.color(COLOR_PANEL))
+              .borderRadius(8)
+              .onChange((value: string) => {
+                this.newUnitExec = value;
+              })
+            TextInput({ placeholder: '工作目录 WorkingDirectory（可选，默认用户主目录）', text: this.newUnitWorkDir })
+              .height(36)
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.color(COLOR_INK))
+              .placeholderColor(this.color(COLOR_DIM))
+              .backgroundColor(this.color(COLOR_PANEL))
+              .borderRadius(8)
+              .onChange((value: string) => {
+                this.newUnitWorkDir = value;
+              })
+            Row({ space: 8 }) {
+              Text('异常退出时自动重启（Restart=on-failure）')
+                .fontSize(12)
+                .fontColor(this.color(COLOR_INK))
+                .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.newUnitRestart })
+                .selectedColor(this.color(COLOR_CTA))
+                .onChange((isOn: boolean) => {
+                  this.newUnitRestart = isOn;
+                })
+            }
+            .width('100%')
+            .padding({ top: 4, bottom: 4 })
+            .alignItems(VerticalAlign.Center)
+          }
           .width('100%')
-          .margin({ top: 6, bottom: 8 })
-        TextArea({ placeholder: 'Unit 文件内容', text: this.newUnitContent })
-          .fontSize(12)
-          .fontColor(this.color(COLOR_INK))
-          .fontFamily('monospace')
-          .backgroundColor(this.color(COLOR_PANEL))
-          .borderRadius(10)
-          .border({ width: 1, color: this.color(COLOR_LINE) })
-          .width('100%')
+          .margin({ top: 10 })
           .layoutWeight(1)
-          .onChange((value: string) => {
-            this.newUnitContent = value;
-          })
+        } else {
+          Text('内容需包含 [Service] 与 ExecStart=；创建后自动 daemon-reload，可选同时启用开机自启')
+            .fontSize(11)
+            .fontColor(this.color(COLOR_MUTED))
+            .width('100%')
+            .margin({ top: 6, bottom: 8 })
+          TextArea({ placeholder: 'Unit 文件内容', text: this.newUnitContent })
+            .fontSize(12)
+            .fontColor(this.color(COLOR_INK))
+            .fontFamily('monospace')
+            .backgroundColor(this.color(COLOR_PANEL))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            .width('100%')
+            .layoutWeight(1)
+            .onChange((value: string) => {
+              this.newUnitContent = value;
+            })
+        }
       }
       .width('76%')
       .height('80%')

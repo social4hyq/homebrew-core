@@ -17,14 +17,19 @@ export interface ServiceUnit {
   name: string;
   description: string;
   source: string;
+  override_path?: string | null;
+  service_type?: string;
   active_state: string;
   sub_state: string;
   pid: number;
   exit_code?: number;
   restarts: number;
+  start_limit_hit?: boolean;
+  last_error?: string | null;
   enabled: string;
   exec_start: string[];
   log_path: string;
+  error_log_path?: string;
   uptime_seconds?: number | null;
   memory_bytes?: number | null;
   after?: string[];
@@ -33,6 +38,13 @@ export interface ServiceUnit {
   kind?: string;
   timer_unit?: string | null;
   timer_next_seconds?: number | null;
+}
+
+export interface FailureDiagnosis {
+  category: string;
+  title: string;
+  explanation: string;
+  suggestion: string;
 }
 
 export interface CommandResult {
@@ -86,6 +98,7 @@ export class DaemonController {
   private runtimePath: string = RUNTIME_BIN_PATH;
   private stopping: boolean = false;
   private busy: boolean = false;
+  private lastSpawnAt: number = 0;
   private lastError: string = '';
 
   constructor() {
@@ -131,11 +144,14 @@ export class DaemonController {
     env['HOME'] = HOME;
     env['USER'] = 'currentUser';
     env['LOGNAME'] = 'currentUser';
-    env['PATH'] = this.prefix + '/bin:' + this.prefix + '/sbin:/usr/local/bin:/usr/bin:/bin';
+    env['PATH'] = this.prefix + '/bin:' + this.prefix + '/sbin:' + HOME +
+      '/.local/bin:/usr/local/bin:/usr/bin:/bin:/data/app/bin:/data/service/hnp/bin:/system/bin:/vendor/bin';
     env['HOMEBREW_PREFIX'] = this.prefix;
     env['XDG_CONFIG_HOME'] = HOME + '/.config';
     env['XDG_STATE_HOME'] = HOME + '/.local/state';
     env['XDG_RUNTIME_DIR'] = HOME + '/.local/state';
+    env['OHOS_SYSTEMD_CHILD_RUNTIME_DIR'] = '/data/storage/el2/base/cache/harbor-runtime';
+    env['TMPDIR'] = '/data/storage/el2/base/cache/harbor-tmp';
     env['OHOS_SYSTEMD_OWNER'] = 'hap';
     env['LANG'] = 'C.UTF-8';
     env['HARBOR_PROVIDER_PRIVATE'] = '/data/storage/el2/base/files/providers';
@@ -226,6 +242,10 @@ export class DaemonController {
     if (this.busy || this.stopping) {
       return;
     }
+    const now = Date.now();
+    if (now - this.lastSpawnAt < 1500 && systemdBridge.pidFromPidfile(PID_FILE) > 0) {
+      return;
+    }
     this.busy = true;
     try {
       const pid: number = systemdBridge.pidFromPidfile(PID_FILE);
@@ -248,6 +268,7 @@ export class DaemonController {
           return;
         }
       }
+      this.lastSpawnAt = Date.now();
       const spawned: number = this.spawnDaemon();
       if (spawned < 0) {
         return;
@@ -390,6 +411,145 @@ export class DaemonController {
 
   reloadUnits(): CommandResult {
     return this.runSystemctl(['daemon-reload'], 4000);
+  }
+
+  resetFailed(name: string): CommandResult {
+    return this.runSystemctl(['reset-failed', name], 5000);
+  }
+
+  overrideFilePath(unit: ServiceUnit): string {
+    return HOME + '/.config/systemd/user/' + unit.name + '.d/override.conf';
+  }
+
+  hasOverrideFile(unit: ServiceUnit): boolean {
+    if (unit.override_path !== undefined && unit.override_path !== null && unit.override_path.length > 0) {
+      return true;
+    }
+    return pathExists(this.overrideFilePath(unit));
+  }
+
+  defaultOverrideTemplate(unit: ServiceUnit): string {
+    const cmd = unit.exec_start.length > 0 ? unit.exec_start.join(' ') : '/path/to/binary';
+    return '# Drop-in override for ' + unit.name + '\n' +
+      '# 提示：覆写 ExecStart 前须先写一行空的 ExecStart= 清空原命令\n' +
+      '[Service]\n' +
+      '# ExecStart=\n' +
+      '# ExecStart=' + cmd + '\n' +
+      '# WorkingDirectory=' + HOME + '\n' +
+      '# Environment="KEY=VALUE"\n';
+  }
+
+  readOverrideFile(unit: ServiceUnit): string {
+    const path = (unit.override_path !== undefined && unit.override_path !== null && unit.override_path.length > 0)
+      ? unit.override_path
+      : this.overrideFilePath(unit);
+    if (!pathExists(path)) {
+      return this.defaultOverrideTemplate(unit);
+    }
+    const raw = readText(path);
+    return raw.length > 0 ? raw : this.defaultOverrideTemplate(unit);
+  }
+
+  saveOverrideFile(unit: ServiceUnit, content: string): CommandResult {
+    if (content.trim().length === 0) {
+      return { code: 1, output: 'Override 内容不能为空（如需清除请点击删除覆写）' };
+    }
+    const path = this.overrideFilePath(unit);
+    try {
+      const result: number = systemdBridge.writeTextFile(path, content, 0o644);
+      if (result !== 0) {
+        return { code: 1, output: '写入覆写文件失败（errno ' + (-result) + '）' };
+      }
+      return { code: 0, output: path };
+    } catch (error) {
+      return { code: 1, output: JSON.stringify(error) };
+    }
+  }
+
+  deleteOverrideFile(unit: ServiceUnit): CommandResult {
+    const path = this.overrideFilePath(unit);
+    if (!pathExists(path)) {
+      return { code: 0, output: '' };
+    }
+    try {
+      fileIo.unlinkSync(path);
+      return { code: 0, output: '' };
+    } catch (error) {
+      return { code: 1, output: JSON.stringify(error) };
+    }
+  }
+
+  isAbnormalUnit(unit: ServiceUnit): boolean {
+    if (unit.active_state === 'failed' || unit.start_limit_hit === true) {
+      return true;
+    }
+    if (unit.active_state === 'activating' && unit.sub_state === 'auto-restart' && unit.restarts >= 3) {
+      return true;
+    }
+    return false;
+  }
+
+  diagnoseFailure(unit: ServiceUnit, logTail: string): FailureDiagnosis | undefined {
+    if (!this.isAbnormalUnit(unit)) {
+      return undefined;
+    }
+    const sample = ((unit.last_error ?? '') + '\n' + logTail).toLowerCase();
+    if (sample.indexOf('listen unix') >= 0 && sample.indexOf('operation not permitted') >= 0) {
+      return {
+        category: 'hmdfs-socket',
+        title: 'HMDFS 文件系统禁止创建 Unix Socket',
+        explanation: '鸿蒙用户存储目录（/storage/Users/currentUser）不支持 bind Unix Domain Socket。',
+        suggestion: '点击「编辑 Override」将 socket 路径改到原生目录或切换为 userspace / TCP 模式。'
+      };
+    }
+    if (sample.indexOf('iptables') >= 0 || sample.indexOf('/dev/net/tun') >= 0 ||
+      sample.indexOf('cap_net_admin') >= 0) {
+      return {
+        category: 'sandbox-priv',
+        title: '需要 root 或内核网络权限（HAP 沙箱受限）',
+        explanation: 'Harbor 托管的服务运行在普通应用沙箱内，无法访问内核 TUN 设备或 iptables。',
+        suggestion: '请通过「编辑 Override」切换为用户态模式（如 tailscaled --tun=userspace-networking）。'
+      };
+    }
+    if (sample.indexOf('cannot create lock') >= 0 || sample.indexOf('permission denied') >= 0) {
+      return {
+        category: 'permission',
+        title: '文件锁或目录权限被拒绝',
+        explanation: '服务尝试写入无权限的运行目录、锁文件或特权端口（<1024）。',
+        suggestion: '请通过「编辑 Override」调整 WorkingDirectory、监听端口或配置文件中的 pid/lock 路径。'
+      };
+    }
+    if (sample.indexOf('address already in use') >= 0 || sample.indexOf('eaddrinuse') >= 0) {
+      return {
+        category: 'port-conflict',
+        title: '端口或监听地址已被占用',
+        explanation: '另一个进程正在占用该服务配置的监听端口或地址。',
+        suggestion: '请检查冲突进程，或通过「编辑 Override」修改监听端口后重启。'
+      };
+    }
+    if (sample.indexOf('no such file or directory') >= 0 || sample.indexOf('executable file not found') >= 0) {
+      return {
+        category: 'missing-path',
+        title: '可执行文件或配置路径不存在',
+        explanation: 'Unit 中引用的二进制程序或配置文件路径缺失。',
+        suggestion: '请确认对应 Homebrew 软件包已完整安装，或检查配置路径是否正确。'
+      };
+    }
+    if (unit.start_limit_hit === true || unit.sub_state === 'start-limit-hit') {
+      return {
+        category: 'start-limit',
+        title: '连续崩溃已触发重启熔断',
+        explanation: '服务在短时间内多次异常退出，Harbor 已自动停止无限重试以保护系统资源。',
+        suggestion: '请先在「日志」页排查报错并调整配置，随后点击「重置并重启」。'
+      };
+    }
+    return {
+      category: 'generic',
+      title: unit.sub_state === 'auto-restart' ? '服务正在频繁崩溃重启' : '服务异常退出',
+      explanation: '退出码：' + (unit.exit_code !== undefined && unit.exit_code !== null ? '' + unit.exit_code : '未知') +
+        ' · 已重启 ' + unit.restarts + ' 次。',
+      suggestion: '请切换到「日志」页查看详细报错，或通过「编辑 Override」调整启动参数。'
+    };
   }
 
   deleteUnitFile(unit: ServiceUnit): CommandResult {
