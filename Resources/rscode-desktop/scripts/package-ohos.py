@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
@@ -167,6 +168,9 @@ def materialize_tree(app_dir: Path, target: Path):
         copy_path(child, target / child.name)
 
 
+BUN_HNP_VERSION = "1.4.5"
+
+
 def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
     stage = stage_root / "rscode-app"
     target = stage / "resources/app"
@@ -183,27 +187,14 @@ def build_app_hnp(app_dir: Path, stage_root: Path, version: str) -> Path:
         wrapper = app_bin / "rscode"
         wrapper.write_text(
             "#!/bin/sh\n"
-            "if [ -n \"$RSCODE_APP_ROOT\" ] && [ -f \"$RSCODE_APP_ROOT/bin/rscode-cli.js\" ]; then\n"
-            "  app_root=\"$RSCODE_APP_ROOT\"\n"
-            "else\n"
-            "  app_root=\"\"\n"
-            "  for candidate in /data/app/rscode-app.org/rscode-app_*/resources/app /data/service/hnp/rscode-app.org/rscode-app_*/resources/app; do\n"
-            "    if [ -f \"$candidate/bin/rscode-cli.js\" ]; then app_root=\"$candidate\"; fi\n"
-            "  done\n"
-            "fi\n"
-            "if [ -z \"$app_root\" ]; then\n"
-            "  echo \"rscode: CLI script not found\" >&2\n"
-            "  exit 1\n"
-            "fi\n"
-            "if command -v bun >/dev/null 2>&1; then\n"
-            "  exec bun \"$app_root/bin/rscode-cli.js\" \"$@\"\n"
-            "fi\n"
-            "for bun_bin in /data/app/bin/bun /data/service/hnp/bin/bun; do\n"
-            "  if [ -x \"$bun_bin\" ]; then\n"
-            "    exec \"$bun_bin\" \"$app_root/bin/rscode-cli.js\" \"$@\"\n"
+            "for base in /data/app /data/app/el1/bundle/100/hnp/com.social4hyq.rscode /data/service/hnp; do\n"
+            f'  app_root="$base/rscode-app.org/rscode-app_{version}/resources/app"\n'
+            f'  bun_bin="$base/rscode-app.org/rscode-bun_{BUN_HNP_VERSION}/bin/bun"\n'
+            '  if [ -x "$bun_bin" ] && [ -f "$app_root/bin/rscode-cli.js" ]; then\n'
+            '    exec "$bun_bin" "$app_root/bin/rscode-cli.js" "$@"\n'
             "  fi\n"
             "done\n"
-            "echo \"rscode: bun not found\" >&2\n"
+            'echo "rscode: private app or Bun HNP not found" >&2\n'
             "exit 1\n"
         )
         wrapper.chmod(0o755)
@@ -238,7 +229,7 @@ def build_bun_hnp(bun: Path, stage_root: Path) -> Path:
     (stage / "hnp.json").write_text(json.dumps({
         "type": "hnp-config",
         "name": "rscode-bun",
-        "version": "1.4.5",
+        "version": BUN_HNP_VERSION,
         "install": {"links": [{"source": "/bin/bun", "target": "bun"}]},
     }, indent=2) + "\n")
     return pack_hnp(stage, stage_root)
@@ -321,6 +312,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--version", default="1.151.0.1")
     args = parser.parse_args()
+    if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)+", args.version):
+        parser.error("--version must be a dotted numeric HNP version")
     with tempfile.TemporaryDirectory(prefix="rscode-hnp-", dir=args.output.parent) as directory:
         root = Path(directory)
         app_hnp = build_app_hnp(args.app, root, args.version)
