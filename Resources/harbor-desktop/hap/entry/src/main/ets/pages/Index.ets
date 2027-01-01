@@ -8,24 +8,57 @@ import ConfigurationConstant from '@ohos.app.ability.ConfigurationConstant';
 import uiAppearance from '@ohos.uiAppearance';
 import { CommandResult, DaemonController, HOME, ServiceUnit } from '../daemon/DaemonController';
 
-const COLOR_INK = '#142A33';
-const COLOR_MUTED = '#5F7479';
-const COLOR_CANVAS = '#F3F6F5';
+const COLOR_INK = '#1A1A18';
+const COLOR_MUTED = '#5C5C58';
+const COLOR_DIM = '#9C9C96';
+const COLOR_CANVAS = '#F5F5F0';
+const COLOR_PANEL = '#FAFAF7';
 const COLOR_SURFACE = '#FFFFFF';
-const COLOR_LINE = '#DDE6E4';
-const COLOR_ACCENT = '#0F766E';
-const COLOR_MINT = '#14B8A6';
-const COLOR_SIDEBAR = '#0E1D2A';
-const COLOR_RUNNING = '#16A36A';
-const COLOR_STOPPED = '#88989C';
+const COLOR_PANEL_ALT = '#E2E2DC';
+const COLOR_HOVER = '#F0F0EB';
+const COLOR_SELECTED = '#FEF3DC';
+const COLOR_LINE = '#EAEAE3';
+const COLOR_BORDER = '#DCDCD4';
+const COLOR_ACCENT = '#E8971C';
+const COLOR_ACCENT_TEXT = '#9A6310';
+const COLOR_ACCENT_SOFT = '#FEF3DC';
+const COLOR_CTA = '#007AFF';
+const COLOR_RUNNING = '#3CB371';
+const COLOR_RUNNING_SOFT = '#EBF7F1';
+const COLOR_STOPPED = '#6B6B66';
 const COLOR_WARNING = '#C77A12';
-const COLOR_DANGER = '#C0392B';
+const COLOR_WARNING_SOFT = '#FEF8EC';
+const COLOR_DANGER = '#D9534F';
+const COLOR_DANGER_SOFT = '#FDECEC';
+const COLOR_INFO = '#5B9BD5';
+const COLOR_INFO_SOFT = '#EBF3FB';
+const TERMINAL_BG = '#141414';
 
 interface HistoryEntry {
   time: string;
   action: string;
   target: string;
   result: string;
+}
+
+interface PaletteCommand {
+  id: string;
+  title: string;
+  hint: string;
+  enabled: boolean;
+  action: () => void;
+}
+
+interface KvOpts {
+  label: string;
+  value: string;
+  fg: string;
+}
+
+interface ModalHeaderOpts {
+  title: string;
+  subtitle: string;
+  onClose: () => void;
 }
 
 function emptyUnit(): ServiceUnit {
@@ -58,9 +91,10 @@ struct Index {
   @State logFollow: boolean = true;
   @State logExpanded: boolean = false;
   @State logCollapsed: boolean = false;
+  @State domain: string = 'services';
   @State logMoreOpen: boolean = false;
   @State logFontSize: number = 11;
-  @State detailTab: string = 'logs';
+  @State detailTab: string = 'overview';
   @State unitViewerOpen: boolean = false;
   @State unitEditable: boolean = false;
   @State unitDeleteConfirm: boolean = false;
@@ -88,6 +122,28 @@ struct Index {
   @StorageLink('harborDaemonError') daemonError: string = '';
   @StorageLink('harborSystemDark') systemDark: boolean = false;
   @State themeMode: string = 'system';
+  @State sortBy: string = 'name';
+  @State pinnedNames: string[] = [];
+  @State actionBusy: boolean = false;
+  @State sidebarWidth: number = 220;
+  @State inspectorWidth: number = 400;
+  @State sidebarVisible: boolean = true;
+  @State hoveredUnitName: string = '';
+  @State hoveredMenu: string = '';
+  @State hoveredNavKey: string = '';
+  @State commandPaletteOpen: boolean = false;
+  @State commandPaletteQuery: string = '';
+  @State paletteIndex: number = 0;
+  @State shortcutHelpOpen: boolean = false;
+  @State actionNotice: string = '';
+  @State actionNoticeDetail: string = '';
+  @State actionNoticeKind: string = 'warning';
+  @State actionNoticeUnit: string = '';
+  @State statusDetailOpen: boolean = false;
+  @State statusDetailText: string = '';
+  @State statusDetailTitle: string = '';
+  private sidebarDragStartWidth: number = 220;
+  private inspectorDragStartWidth: number = 400;
   @State permissionGranted: boolean = false;
   @State permissionBusy: boolean = false;
   @State waitingForGrant: boolean = false;
@@ -105,6 +161,9 @@ struct Index {
   private historyPrefs: preferences.Preferences | undefined = undefined;
   private logPrefs: preferences.Preferences | undefined = undefined;
   private themePrefs: preferences.Preferences | undefined = undefined;
+  private pinPrefs: preferences.Preferences | undefined = undefined;
+  private actionVerifyTimers: number[] = [];
+  private actionVerifySeq: number = 0;
 
   private readonly onRestartRequired = (): void => {
     this.stopPermissionPolling();
@@ -126,6 +185,7 @@ struct Index {
     this.loadHistory();
     this.loadLogPrefs();
     this.loadThemePrefs();
+    this.loadPinPrefs();
     const context = getContext(this) as common.UIAbilityContext;
     context.eventHub.on('harborRestartRequired', this.onRestartRequired);
     context.eventHub.on('harborPermissionActivated', this.onPermissionActivated);
@@ -139,6 +199,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.clearActionVerifyTimers();
     this.stopPermissionPolling();
     const context = getContext(this) as common.UIAbilityContext;
     context.eventHub.off('harborRestartRequired', this.onRestartRequired);
@@ -302,19 +363,8 @@ struct Index {
   }
 
   private applyAppColorMode(): void {
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
-      const appContext = context.getApplicationContext();
-      if (this.themeMode === 'dark') {
-        appContext.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
-      } else if (this.themeMode === 'light') {
-        appContext.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
-      } else {
-        appContext.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
-      }
-    } catch (error) {
-      // Fallback palette still follows themeMode/systemDark even if API fails.
-    }
+    // Palette colors are computed inline from isDarkTheme(); calling setColorMode()
+    // on ApplicationContext recreates the window/process and disturbs tray residency.
   }
 
   private setThemeMode(mode: string): void {
@@ -362,14 +412,14 @@ struct Index {
       case "#142A33": return "#E8F3F2";
       case "#5F7479": return "#9AB0B5";
       case "#F3F6F5": return "#0B141A";
-      case "#FFFFFF": return "#12212B";
+      case "#FFFFFF": return "#2D2D2D";
       case "#DDE6E4": return "#223640";
       case "#0F766E": return "#2BB8A8";
       case "#14B8A6": return "#2DD4BF";
       case "#0E1D2A": return "#09151D";
       case "#16A36A": return "#34D399";
       case "#88989C": return "#93A6AC";
-      case "#C77A12": return "#F0AD4E";
+      case "#C77A12": return "#F5C26B";
       case "#C0392B": return "#F87171";
       case "#162F3D": return "#10232E";
       case "#16303D": return "#122D38";
@@ -421,6 +471,27 @@ struct Index {
       case "#FF8A80": return "#FF8A80";
       case "#FFD180": return "#FFD180";
       case "#FFF6E5": return "#352914";
+      case "#1A1A18": return "#F0F0ED";
+      case "#5C5C58": return "#B0B0B0";
+      case "#9C9C96": return "#6B6B6B";
+      case "#F5F5F0": return "#1A1A1A";
+      case "#FAFAF7": return "#222222";
+      case "#E2E2DC": return "#2D2D2D";
+      case "#F0F0EB": return "#2D2D2D";
+      case "#FEF3DC": return "#2E2618";
+      case "#EAEAE3": return "#2B2B2B";
+      case "#DCDCD4": return "#3A3A3A";
+      case "#E8971C": return "#E8971C";
+      case "#9A6310": return "#F5C26B";
+      case "#007AFF": return "#0A84FF";
+      case "#3CB371": return "#52C98A";
+      case "#EBF7F1": return "#1D2E25";
+      case "#6B6B66": return "#9C9C96";
+      case "#FEF8EC": return "#332918";
+      case "#D9534F": return "#E87370";
+      case "#FDECEC": return "#342020";
+      case "#5B9BD5": return "#7AB3E0";
+      case "#EBF3FB": return "#1E2936";
       default: return "";
     }
   }
@@ -478,12 +549,12 @@ struct Index {
       lower.includes('exception') || lower.includes('fatal') ||
       lower.includes('panic') || lower.includes('traceback') ||
       line.includes('失败') || line.includes('错误')) {
-      return this.color('#FF8A80');
+      return '#E87370';
     }
     if (lower.includes('warn') || line.includes('警告')) {
-      return this.color('#FFD180');
+      return '#F5C26B';
     }
-    return this.color('#D7E8E6');
+    return '#D4D4D4';
   }
 
   private logDisplayLines(): string[] {
@@ -669,39 +740,6 @@ struct Index {
     }
   }
 
-  private autoStartupLabel(): string {
-    if (this.autoStartupState === 'enabled') {
-      return '已开启';
-    }
-    if (this.autoStartupState === 'disabled') {
-      return '未开启';
-    }
-    if (this.autoStartupState === 'unsupported') {
-      return '设备不支持';
-    }
-    return '检测中…';
-  }
-
-  private autoStartupMark(): string {
-    if (this.autoStartupState === 'enabled') {
-      return '●';
-    }
-    if (this.autoStartupState === 'disabled') {
-      return '!';
-    }
-    return '○';
-  }
-
-  private autoStartupColor(): string {
-    if (this.autoStartupState === 'enabled') {
-      return this.color('#4CE0B8');
-    }
-    if (this.autoStartupState === 'disabled') {
-      return this.color('#F5C77E');
-    }
-    return this.color('#8BA7AE');
-  }
-
   private refresh(showMessage: boolean): void {
     const previousPid = this.daemonPid;
     const pid = this.daemon.pid();
@@ -877,6 +915,7 @@ struct Index {
     this.logMoreOpen = false;
     this.loadLog(true);
   }
+
 
   private isTemplateUnit(unit: ServiceUnit): boolean {
     return unit.template === true || unit.name.indexOf('@.') >= 0;
@@ -1099,32 +1138,60 @@ struct Index {
   }
 
   private runAction(action: string, name: string): void {
-    let result: CommandResult;
-    if (action === 'start') {
-      result = this.daemon.startUnit(name);
-    } else if (action === 'stop') {
-      result = this.daemon.stopUnit(name);
-    } else if (action === 'restart') {
-      result = this.daemon.restartUnit(name);
-    } else if (action === 'enable') {
-      result = this.daemon.enableUnit(name);
-    } else if (action === 'disable') {
-      result = this.daemon.disableUnit(name);
-    } else {
-      result = { code: 1, output: '未知操作' };
+    if (this.actionBusy) {
+      return;
     }
-    if (result.code === 0) {
-      this.statusMessage = '已完成操作：' + name;
-      this.recordHistory(this.actionLabel(action), name, '成功');
-    } else {
-      const failure = result.output.length > 0 ? result.output : name;
-      this.statusMessage = '操作失败：' + failure;
-      this.recordHistory(this.actionLabel(action), name, '失败：' + failure);
+    this.clearActionVerifyTimers();
+    this.actionVerifySeq++;
+    this.actionBusy = true;
+    let result: CommandResult;
+    try {
+      if (action === 'start') {
+        result = this.daemon.startUnit(name);
+      } else if (action === 'stop') {
+        result = this.daemon.stopUnit(name);
+      } else if (action === 'restart') {
+        result = this.daemon.restartUnit(name);
+      } else if (action === 'enable') {
+        result = this.daemon.enableUnit(name);
+      } else if (action === 'disable') {
+        result = this.daemon.disableUnit(name);
+      } else {
+        result = { code: 1, output: '未知操作' };
+      }
+    } finally {
+      this.actionBusy = false;
     }
     this.refresh(false);
+    const label = this.actionLabel(action);
+    if (result.code !== 0) {
+      const failure = result.output.length > 0 ? result.output : name;
+      this.actionNotice = label + '失败：' + name;
+      this.actionNoticeDetail = failure;
+      this.actionNoticeKind = 'error';
+      this.actionNoticeUnit = name;
+      this.statusMessage = '操作失败：' + failure;
+      this.recordHistory(label, name, '失败：' + failure);
+      return;
+    }
+    if (action === 'enable' || action === 'disable') {
+      this.clearActionNotice();
+      this.statusMessage = (action === 'enable' ? '已开启开机自启：' : '已关闭开机自启：') + name;
+      this.recordHistory(label, name, '成功');
+      return;
+    }
+    this.clearActionNotice();
+    this.statusMessage = label + '指令已下发，正在确认 ' + name + ' 运行状态…';
+    this.scheduleActionCheck(action, name, label, 900);
+    this.scheduleActionCheck(action, name, label, 2400);
   }
 
+
+
   private startAllEnabled(): void {
+    if (this.actionBusy) {
+      return;
+    }
     const pendingBefore = this.pendingEnabledCount();
     if (pendingBefore === 0) {
       this.statusMessage = '已启用服务均处于运行状态';
@@ -1177,31 +1244,22 @@ struct Index {
     return count;
   }
 
-  private filterCount(key: string): number {
-    if (key === 'all') {
-      return this.units.length;
-    }
-    if (key === 'active') {
-      return this.countActive();
-    }
-    if (key === 'stopped') {
-      return this.countStopped();
-    }
-    if (key === 'enabled') {
-      return this.countEnabled();
-    }
-    if (key === 'failed') {
-      return this.countFailed();
-    }
-    if (key === 'readonly') {
-      return this.countReadOnly();
-    }
-    return 0;
-  }
-
   private filteredUnits(): ServiceUnit[] {
     const keyword = this.query.trim().toLowerCase();
-    return this.units.filter((unit: ServiceUnit) => {
+    const list = this.units.filter((unit: ServiceUnit) => {
+      let inDomain = true;
+      if (this.domain === 'services') {
+        inDomain = !this.isTimerUnit(unit);
+      } else if (this.domain === 'timers') {
+        inDomain = this.isTimerUnit(unit);
+      } else if (this.domain === 'failed') {
+        inDomain = unit.active_state === 'failed';
+      } else if (this.domain === 'readonly') {
+        inDomain = this.isReadOnlyUnit(unit);
+      }
+      if (!inDomain) {
+        return false;
+      }
       let matchFilter = true;
       if (this.filter === 'active') {
         matchFilter = unit.active_state === 'active' || unit.active_state === 'activating';
@@ -1209,10 +1267,6 @@ struct Index {
         matchFilter = unit.active_state === 'inactive' || unit.active_state === 'deactivating';
       } else if (this.filter === 'enabled') {
         matchFilter = unit.enabled === 'enabled';
-      } else if (this.filter === 'failed') {
-        matchFilter = unit.active_state === 'failed';
-      } else if (this.filter === 'readonly') {
-        matchFilter = this.isReadOnlyUnit(unit);
       }
       if (!matchFilter) {
         return false;
@@ -1225,32 +1279,53 @@ struct Index {
         unit.description.toLowerCase().includes(keyword) ||
         command.includes(keyword);
     });
+    const sorted = list.slice();
+    sorted.sort((a: ServiceUnit, b: ServiceUnit) => {
+      const pa = this.isPinned(a.name) ? 0 : 1;
+      const pb = this.isPinned(b.name) ? 0 : 1;
+      if (pa !== pb) {
+        return pa - pb;
+      }
+      if (this.sortBy === 'status') {
+        const rank = (u: ServiceUnit): number => {
+          if (u.active_state === 'active') {
+            return 0;
+          }
+          if (u.active_state === 'activating') {
+            return 1;
+          }
+          if (u.active_state === 'failed') {
+            return 2;
+          }
+          return 3;
+        };
+        const diff = rank(a) - rank(b);
+        return diff !== 0 ? diff : (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0));
+      }
+      if (this.sortBy === 'memory') {
+        const ma = a.memory_bytes ?? 0;
+        const mb = b.memory_bytes ?? 0;
+        if (ma !== mb) {
+          return mb - ma;
+        }
+      } else if (this.sortBy === 'uptime') {
+        const ua = a.uptime_seconds ?? -1;
+        const ub = b.uptime_seconds ?? -1;
+        if (ua !== ub) {
+          return ub - ua;
+        }
+      }
+      return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+    });
+    return sorted;
   }
+
+
 
   private countActive(): number {
     let count = 0;
     for (const unit of this.units) {
       if (unit.active_state === 'active') {
-        count++;
-      }
-    }
-    return count;
-  }
-
-  private countStopped(): number {
-    let count = 0;
-    for (const unit of this.units) {
-      if (unit.active_state === 'inactive' || unit.active_state === 'deactivating') {
-        count++;
-      }
-    }
-    return count;
-  }
-
-  private countEnabled(): number {
-    let count = 0;
-    for (const unit of this.units) {
-      if (unit.enabled === 'enabled') {
         count++;
       }
     }
@@ -1289,23 +1364,18 @@ struct Index {
   }
 
   private filterTitle(): string {
-    if (this.filter === 'active') {
-      return '运行中的服务';
+    if (this.domain === 'timers') {
+      return '定时器';
     }
-    if (this.filter === 'stopped') {
-      return '已停止的服务';
-    }
-    if (this.filter === 'enabled') {
-      return '开机自启服务';
-    }
-    if (this.filter === 'failed') {
+    if (this.domain === 'failed') {
       return '异常服务';
     }
-    if (this.filter === 'readonly') {
+    if (this.domain === 'readonly') {
       return '只读 Unit';
     }
-    return '全部服务';
+    return '服务';
   }
+
 
   private statusLabel(unit: ServiceUnit): string {
     if (unit.active_state === 'active') {
@@ -1347,23 +1417,6 @@ struct Index {
       return this.color('#F9E4E1');
     }
     return this.color('#EDF1F1');
-  }
-
-  private statusMark(unit: ServiceUnit): string {
-    if (unit.active_state === 'active') {
-      return '●';
-    }
-    if (unit.active_state === 'activating' || unit.active_state === 'deactivating') {
-      return '◐';
-    }
-    if (unit.active_state === 'failed') {
-      return '!';
-    }
-    return '○';
-  }
-
-  private enabledLabel(unit: ServiceUnit): string {
-    return unit.enabled === 'enabled' ? '开机自启' : '手动启动';
   }
 
   private commandText(unit: ServiceUnit): string {
@@ -1453,147 +1506,269 @@ struct Index {
     return this.daemonStarting ? '正在等待 systemd-userd 就绪' : '未检测到 systemd-userd';
   }
 
-  @Builder
-  filterItem(key: string, label: string) {
-    Row() {
-      Text(label)
-        .fontSize(14)
-        .fontColor(this.filter === key ? '#FFFFFF' : this.color('#B8C9CE'))
-        .fontWeight(this.filter === key ? FontWeight.Medium : FontWeight.Normal)
-      Blank()
-      Text('' + this.filterCount(key))
-        .fontSize(12)
-        .fontColor(this.filter === key ? this.color('#D8F7F1') : this.color('#88A2A9'))
-        .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-        .backgroundColor(this.filter === key ? this.color('#245A5F') : this.color('#193340'))
-        .borderRadius(10)
-    }
-    .width('100%')
-    .height(38)
-    .padding({ left: 12, right: 10 })
-    .borderRadius(10)
-    .backgroundColor(this.filter === key ? this.color('#1B4B52') : Color.Transparent)
-    .onClick(() => {
-      this.filter = key;
-    })
-  }
-
-  @Builder
-  statCard(label: string, value: number, color: string, hint: string) {
-    Column({ space: 4 }) {
-      Row() {
-        Text(label)
-          .fontSize(12)
-          .fontColor(this.color(COLOR_MUTED))
-        Blank()
-        Text(hint)
-          .fontSize(11)
-          .fontColor(color)
+  private loadPinPrefs(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      this.pinPrefs = preferences.getPreferencesSync(context, { name: 'harbor_pins' });
+      const raw: string = this.pinPrefs.getSync('names', '[]') as string;
+      const parsed: string[] = JSON.parse(raw) as string[];
+      if (parsed !== undefined && parsed !== null) {
+        this.pinnedNames = parsed;
       }
-      .width('100%')
-      Text('' + value)
-        .fontSize(26)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(color)
-        .width('100%')
+    } catch (error) {
+      this.pinnedNames = [];
     }
-    .layoutWeight(1)
-    .padding(14)
-    .backgroundColor(this.color(COLOR_SURFACE))
-    .borderRadius(14)
-    .border({ width: 1, color: this.color(COLOR_LINE) })
   }
 
-  private serviceRowKey(unit: ServiceUnit): string {
-    return unit.name + '|' + unit.description + '|' + unit.source + '|' +
-      unit.active_state + '|' + unit.sub_state + '|' + unit.enabled + '|' +
-      unit.pid + '|' + (unit.kind ?? 'service') + '|' + (unit.template === true ? '1' : '0');
+  private savePinPrefs(): void {
+    if (this.pinPrefs === undefined) {
+      return;
+    }
+    try {
+      this.pinPrefs.putSync('names', JSON.stringify(this.pinnedNames));
+      this.pinPrefs.flushSync();
+    } catch (error) {
+      // Pin changes still apply immediately in memory.
+    }
   }
 
-  @Builder
-  serviceRow(unit: ServiceUnit) {
-    Row({ space: 10 }) {
-      Column() {
-        Text(this.statusMark(unit))
-          .fontSize(16)
-          .fontColor(this.statusColor(unit))
+  private isPinned(name: string): boolean {
+    return this.pinnedNames.indexOf(name) >= 0;
+  }
+
+  private togglePin(name: string): void {
+    const next: string[] = [];
+    for (const item of this.pinnedNames) {
+      if (item !== name) {
+        next.push(item);
       }
-      .width(22)
-      .justifyContent(FlexAlign.Center)
+    }
+    if (this.isPinned(name)) {
+      this.pinnedNames = next;
+      this.statusMessage = '已取消置顶：' + name;
+    } else {
+      this.pinnedNames = [name].concat(next);
+      this.statusMessage = '已置顶到列表顶部：' + name;
+    }
+    this.savePinPrefs();
+  }
 
-      Column({ space: 5 }) {
-        Row({ space: 8 }) {
-          Text(unit.name.endsWith('.service') ? unit.name.substring(0, unit.name.length - 8) : unit.name)
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-          if (this.unitSourceLabel(unit) !== '用户') {
-            Text(this.unitSourceLabel(unit))
-              .fontSize(10)
-              .fontColor(this.color('#4B5563'))
-              .backgroundColor(this.color('#E5E7EB'))
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(6)
-          }
-          if (this.isTimerUnit(unit)) {
-            Text('定时器')
-              .fontSize(10)
-              .fontColor(this.color('#1E3A8A'))
-              .backgroundColor(this.color('#DBEAFE'))
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(6)
-          }
-          if (this.isTemplateUnit(unit)) {
-            Text('模板')
-              .fontSize(10)
-              .fontColor(this.color('#7C4A03'))
-              .backgroundColor(this.color('#FDE9C8'))
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(6)
-          }
-          Text(this.statusLabel(unit))
-            .fontSize(11)
-            .fontColor(this.statusColor(unit))
-            .backgroundColor(this.statusSoftColor(unit))
-            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-            .borderRadius(9)
+  private cliCommand(action: string, unitName: string): string {
+    return 'systemctl --user ' + action + ' ' + unitName;
+  }
+
+  private restartFailedUnits(): void {
+    if (this.actionBusy) {
+      return;
+    }
+    const targets: string[] = [];
+    for (const unit of this.units) {
+      if (unit.active_state === 'failed') {
+        targets.push(unit.name);
+      }
+    }
+    if (targets.length === 0) {
+      this.statusMessage = '当前没有异常服务';
+      return;
+    }
+    this.actionBusy = true;
+    try {
+      for (const name of targets) {
+        this.daemon.restartUnit(name);
+      }
+    } finally {
+      this.actionBusy = false;
+    }
+    this.refresh(false);
+    this.statusMessage = '已对 ' + targets.length + ' 个异常服务下发重启，正在确认…';
+    const seq = ++this.actionVerifySeq;
+    this.clearActionVerifyTimers();
+    const t: number = setTimeout(() => {
+      this.actionVerifyTimers = this.actionVerifyTimers.filter((id: number) => id !== t);
+      if (seq !== this.actionVerifySeq) {
+        return;
+      }
+      this.refresh(false);
+      let ok = 0;
+      const badLines: string[] = [];
+      for (const name of targets) {
+        const u = this.findUnit(name);
+        if (u !== undefined && u.active_state === 'active') {
+          ok++;
+        } else if (u !== undefined) {
+          badLines.push(name + '：' + this.shortStatusLine(this.extractUnitFailureHint(u)));
         }
-        .width('100%')
-        Text(unit.description)
-          .fontSize(12)
-          .fontColor(this.color(COLOR_MUTED))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        Row({ space: 8 }) {
-          Text(unit.enabled === 'enabled' ? '自启' : '手动')
-            .fontSize(10)
-            .fontColor(unit.enabled === 'enabled' ? this.color(COLOR_ACCENT) : this.color(COLOR_STOPPED))
-            .backgroundColor(unit.enabled === 'enabled' ? this.color('#E3F4EC') : this.color('#EDF1F1'))
-            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-            .borderRadius(6)
-          Text(unit.pid > 0 ? 'PID ' + unit.pid : unit.sub_state)
-            .fontSize(11)
-            .fontColor(this.color('#7B8F94'))
-        }
-        .width('100%')
       }
-      .layoutWeight(1)
+      this.statusMessage = '异常服务重启确认：' + ok + '/' + targets.length + ' 已运行';
+      this.recordHistory('重启异常服务', 'failed', ok + '/' + targets.length + ' 恢复运行');
+      if (badLines.length > 0) {
+        this.actionNotice = '部分异常服务重启后仍未运行（' + badLines.length + ' 个）';
+        this.actionNoticeDetail = badLines.slice(0, 3).join('\n');
+        this.actionNoticeKind = 'error';
+      }
+    }, 2400);
+    this.actionVerifyTimers.push(t);
+  }
+
+
+  private openTimerTarget(): void {
+    const target = this.timerTargetText(this.selectedUnit());
+    if (target === '—') {
+      return;
     }
-    .width('100%')
-    .padding(14)
-    .backgroundColor(this.selectedName === unit.name ? this.color('#E8F5F2') : this.color(COLOR_SURFACE))
-    .borderRadius(12)
-    .border({
-      width: 1,
-      color: this.selectedName === unit.name ? this.color('#79C7BE') : this.color(COLOR_LINE)
-    })
-    .onClick(() => {
-      this.selectUnit(unit);
-    })
+    const found = this.findUnit(target);
+    if (found !== undefined) {
+      this.domain = 'services';
+      this.filter = 'all';
+      this.detailTab = 'overview';
+      this.selectUnit(found);
+      this.statusMessage = '已打开触发目标：' + target;
+    } else {
+      this.copyText(target, '目标名称');
+      this.statusMessage = '列表中未找到该目标单元，已复制名称：' + target;
+    }
+  }
+
+  private sortButtonLabel(): string {
+    if (this.sortBy === 'memory') {
+      return '排序：内存';
+    }
+    if (this.sortBy === 'uptime') {
+      return '排序：时长';
+    }
+    if (this.sortBy === 'status') {
+      return '排序：状态';
+    }
+    return '排序：名称';
+  }
+
+  private clearActionVerifyTimers(): void {
+    for (const t of this.actionVerifyTimers) {
+      clearTimeout(t);
+    }
+    this.actionVerifyTimers = [];
+  }
+
+  private clearActionNotice(): void {
+    this.actionNotice = '';
+    this.actionNoticeDetail = '';
+    this.actionNoticeUnit = '';
+  }
+
+  private extractUnitFailureHint(unit: ServiceUnit): string {
+    const raw = this.daemon.readLogTail(unit, 40);
+    const lines: string[] = [];
+    for (const line of raw.split('\n')) {
+      const t = line.trim();
+      if (t.length > 0 && t.indexOf('暂无日志输出') < 0 && t.indexOf('没有配置日志路径') < 0) {
+        lines.push(t.length > 160 ? t.substring(0, 160) + '…' : t);
+      }
+    }
+    if (lines.length === 0) {
+      return '日志无新输出（' + unit.active_state + '/' + unit.sub_state + '）';
+    }
+    const keywords = ['error', 'fail', 'already', 'refused', 'in use', 'denied', 'unauthorized', 'exit', 'not found', '失败', '错误', '占用'];
+    const preferred: string[] = [];
+    for (let i = lines.length - 1; i >= 0 && preferred.length < 2; i--) {
+      const low = lines[i].toLowerCase();
+      for (const kw of keywords) {
+        if (low.indexOf(kw) >= 0) {
+          preferred.unshift(lines[i]);
+          break;
+        }
+      }
+    }
+    const picked = preferred.length > 0 ? preferred : lines.slice(Math.max(0, lines.length - 2));
+    return picked.join('\n');
+  }
+
+  private shortStatusLine(text: string): string {
+    const first = text.split('\n')[0] || '';
+    return first.length > 64 ? first.substring(0, 64) + '…' : first;
+  }
+
+  private scheduleActionCheck(action: string, name: string, label: string, delayMs: number): void {
+    const seq = this.actionVerifySeq;
+    const timerId: number = setTimeout(() => {
+      this.actionVerifyTimers = this.actionVerifyTimers.filter((id: number) => id !== timerId);
+      if (seq !== this.actionVerifySeq) {
+        return;
+      }
+      this.evaluateActionOutcome(action, name, label, delayMs < 2000);
+    }, delayMs);
+    this.actionVerifyTimers.push(timerId);
+  }
+
+  private evaluateActionOutcome(action: string, name: string, label: string, isEarlyCheck: boolean): void {
+    this.refresh(false);
+    const unit = this.findUnit(name);
+    if (unit === undefined) {
+      if (!isEarlyCheck) {
+        this.actionNotice = name + ' 操作后未在单元列表中找到';
+        this.actionNoticeDetail = '';
+        this.actionNoticeKind = 'warning';
+        this.actionNoticeUnit = name;
+        this.statusMessage = '未找到服务：' + name;
+      }
+      return;
+    }
+    const state = unit.active_state;
+    if (action === 'stop') {
+      if (state === 'inactive') {
+        this.actionVerifySeq++;
+        this.clearActionVerifyTimers();
+        this.clearActionNotice();
+        this.statusMessage = '已停止：' + name;
+        this.recordHistory(label, name, '成功');
+      } else if (!isEarlyCheck) {
+        this.actionNotice = name + ' 停止指令已下发，当前仍为 ' + state;
+        this.actionNoticeDetail = this.extractUnitFailureHint(unit);
+        this.actionNoticeKind = 'warning';
+        this.actionNoticeUnit = name;
+        this.statusMessage = '停止确认：' + name + ' 当前为 ' + state;
+        this.recordHistory(label, name, '未完全停止');
+      }
+      return;
+    }
+    if (state === 'active') {
+      this.actionVerifySeq++;
+      this.clearActionVerifyTimers();
+      this.clearActionNotice();
+      this.statusMessage = '已启动并运行：' + name;
+      this.recordHistory(label, name, '成功');
+      return;
+    }
+    if (state === 'activating') {
+      if (!isEarlyCheck) {
+        this.statusMessage = '服务仍在启动中：' + name;
+      }
+      return;
+    }
+    if (isEarlyCheck) {
+      return;
+    }
+    const hint = this.extractUnitFailureHint(unit);
+    const exitCode = this.exitText(unit);
+    const stateDetail = state + '/' + unit.sub_state + (exitCode !== '—' ? '，退出码 ' + exitCode : '');
+    this.actionNotice = name + ' 启动后未保持运行（' + stateDetail + '）';
+    this.actionNoticeDetail = hint;
+    this.actionNoticeKind = state === 'failed' ? 'error' : 'warning';
+    this.actionNoticeUnit = name;
+    this.statusMessage = '启动未成功：' + this.shortUnitName(name) + ' · ' + this.shortStatusLine(hint);
+    this.recordHistory(label, name, '未保持运行');
+  }
+
+  private openStatusDetail(name: string): void {
+    const res = this.daemon.unitStatus(name);
+    this.statusDetailTitle = 'systemctl status · ' + name;
+    this.statusDetailText = res.output.length > 0 ? res.output : ('status 退出码 ' + res.code + '，无文本输出');
+    this.unitViewerOpen = false;
+    this.envViewerOpen = false;
+    this.logExpanded = false;
+    this.newUnitOpen = false;
+    this.historyOpen = false;
+    this.depGraphOpen = false;
+    this.statusDetailOpen = true;
   }
 
   private actionButtonRealAction(action: string): string {
@@ -1606,7 +1781,7 @@ struct Index {
   private actionButtonLabel(action: string): string {
     const real = this.actionButtonRealAction(action);
     if (real === 'start') {
-      return '启动';
+      return '启动服务';
     }
     if (real === 'stop') {
       return '停止';
@@ -1624,6 +1799,9 @@ struct Index {
   }
 
   private actionButtonEnabled(action: string): boolean {
+    if (this.actionBusy) {
+      return false;
+    }
     const unit = this.selectedUnit();
     if (this.isTemplateUnit(unit)) {
       return false;
@@ -1638,28 +1816,359 @@ struct Index {
     return true;
   }
 
-  private actionButtonAccent(action: string): string {
-    const real = this.actionButtonRealAction(action);
-    if (real === 'start') {
-      return this.color(COLOR_RUNNING);
-    }
-    if (real === 'stop') {
-      return this.color('#4B646C');
-    }
-    if (real === 'restart') {
-      return this.color('#2563EB');
-    }
-    return this.color(COLOR_ACCENT);
-  }
 
   private isSelectedUnitRunning(): boolean {
     const state = this.selectedUnit().active_state;
     return state === 'active' || state === 'activating';
   }
 
+  private serviceRowKey(unit: ServiceUnit): string {
+    return unit.name + '|' + unit.description + '|' + unit.source + '|' +
+      unit.active_state + '|' + unit.sub_state + '|' + unit.enabled + '|' +
+      unit.pid + '|' + (unit.kind ?? 'service') + '|' + (unit.template === true ? '1' : '0') +
+      '|' + (unit.timer_next_seconds ?? -1);
+  }
+
+  private shortUnitName(name: string): string {
+    if (name.endsWith('.service')) {
+      return name.substring(0, name.length - 8);
+    }
+    return name;
+  }
+
+  private domainCount(): number {
+    let count = 0;
+    for (const unit of this.units) {
+      if (this.domain === 'services' && !this.isTimerUnit(unit)) {
+        count++;
+      } else if (this.domain === 'timers' && this.isTimerUnit(unit)) {
+        count++;
+      } else if (this.domain === 'failed' && unit.active_state === 'failed') {
+        count++;
+      } else if (this.domain === 'readonly' && this.isReadOnlyUnit(unit)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private setDomain(d: string): void {
+    this.domain = d;
+    this.filter = 'all';
+    this.ensureVisibleSelection();
+  }
+
+  private selectFilter(key: string): void {
+    if (key === 'services' || key === 'timers' || key === 'failed' || key === 'readonly') {
+      this.setDomain(key);
+      return;
+    }
+    if (this.domain === 'failed' || this.domain === 'readonly') {
+      this.domain = 'services';
+    }
+    this.filter = key;
+    this.ensureVisibleSelection();
+  }
+
+  private ensureVisibleSelection(): void {
+    const list = this.filteredUnits();
+    let found = false;
+    for (const unit of list) {
+      if (unit.name === this.selectedName) {
+        found = true;
+        break;
+      }
+    }
+    if (!found && list.length > 0) {
+      this.selectUnit(list[0]);
+    } else if (list.length === 0) {
+      this.selectedName = '';
+      this.logText = '';
+    }
+  }
+
+  private reloadUnits(): void {
+    const result = this.daemon.reloadDaemonConfiguration();
+    if (result.code === 0) {
+      this.statusMessage = '已重新加载服务配置';
+      this.recordHistory('重新加载配置', 'daemon', '成功');
+    } else {
+      this.statusMessage = '重载配置失败：' + result.output;
+      this.recordHistory('重新加载配置', 'daemon', '失败：' + result.output);
+    }
+    this.refresh(false);
+  }
+
+  private openExpandedLog(): void {
+    this.logMoreOpen = false;
+    this.logExpanded = true;
+    if (this.logFollow) {
+      setTimeout(() => {
+        this.expandedLogScroller.scrollEdge(Edge.Bottom);
+      }, 60);
+    }
+  }
+
+
+  private openShortcutHelp(): void {
+    this.shortcutHelpOpen = true;
+  }
+
+
+  private emitWindowAction(action: string): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      context.eventHub.emit('harborWindowAction', action);
+    } catch (error) {
+      // Window actions are best-effort.
+    }
+  }
+
+  private openCommandPalette(): void {
+    this.commandPaletteQuery = '';
+    this.paletteIndex = 0;
+    this.commandPaletteOpen = true;
+    setTimeout(() => {
+      focusControl.requestFocus('harborCommandPaletteInput');
+    }, 50);
+  }
+
+
+  private closeOverlaysOnEscape(): boolean {
+    if (this.commandPaletteOpen) {
+      this.commandPaletteOpen = false;
+      return true;
+    }
+    if (this.shortcutHelpOpen) {
+      this.shortcutHelpOpen = false;
+      return true;
+    }
+    if (this.logExpanded) {
+      this.logExpanded = false;
+      return true;
+    }
+    if (this.unitViewerOpen) {
+      this.unitViewerOpen = false;
+      return true;
+    }
+    if (this.envViewerOpen) {
+      this.envViewerOpen = false;
+      return true;
+    }
+    if (this.newUnitOpen) {
+      this.newUnitOpen = false;
+      return true;
+    }
+    if (this.historyOpen) {
+      this.historyOpen = false;
+      return true;
+    }
+    if (this.depGraphOpen) {
+      this.depGraphOpen = false;
+      return true;
+    }
+    if (this.statusDetailOpen) {
+      this.statusDetailOpen = false;
+      return true;
+    }
+    if (this.query.length > 0) {
+      this.query = '';
+      return true;
+    }
+    return false;
+  }
+
+  private paletteCommands(): PaletteCommand[] {
+    const hasSelection = this.selectedName.length > 0 && this.findUnit(this.selectedName) !== undefined;
+    const template = hasSelection ? this.isTemplateUnit(this.selectedUnit()) : true;
+    const list: PaletteCommand[] = [
+      { id: 'start-sel', title: '启动当前服务', hint: this.selectedName, enabled: hasSelection && !template,
+        action: () => this.runAction('start', this.selectedName) },
+      { id: 'stop-sel', title: '停止当前服务', hint: this.selectedName, enabled: hasSelection && !template,
+        action: () => this.runAction('stop', this.selectedName) },
+      { id: 'restart-sel', title: '重启当前服务', hint: this.selectedName, enabled: hasSelection && !template,
+        action: () => this.runAction('restart', this.selectedName) },
+      { id: 'toggle-auto', title: this.selectedUnit().enabled === 'enabled' ? '禁用当前服务开机自启' : '启用当前服务开机自启',
+        hint: this.selectedName, enabled: hasSelection,
+        action: () => this.runAction(this.actionButtonRealAction('toggle'), this.selectedName) },
+      { id: 'start-enabled', title: '启动已启用服务', hint: '批量启动', enabled: !this.startingEnabled,
+        action: () => this.startAllEnabled() },
+      { id: 'refresh', title: '刷新服务状态', hint: 'Ctrl+R', enabled: true,
+        action: () => this.refresh(true) },
+      { id: 'reload', title: '重新加载服务配置', hint: 'daemon-reload', enabled: true,
+        action: () => this.reloadUnits() },
+      { id: 'new-unit', title: '新建服务…', hint: '创建 Unit', enabled: true,
+        action: () => this.openNewUnit() },
+      { id: 'unit-file', title: '查看 / 编辑 Unit 文件', hint: this.selectedName, enabled: hasSelection,
+        action: () => this.openUnitViewer(this.selectedUnit()) },
+      { id: 'env', title: '环境变量…', hint: 'environment.d', enabled: true,
+        action: () => this.openEnvViewer() },
+      { id: 'graph', title: '查看依赖图', hint: this.selectedName, enabled: hasSelection,
+        action: () => this.openDependencyGraph() },
+      { id: 'history', title: '操作历史…', hint: '' + this.historyEntries.length + ' 条', enabled: true,
+        action: () => this.openHistory() },
+      { id: 'console', title: '打开完整实时日志窗口', hint: 'Ctrl+`', enabled: true,
+        action: () => this.openExpandedLog() },
+      { id: 'theme-dark', title: '切换主题：深色', hint: '视图', enabled: true,
+        action: () => this.setThemeMode('dark') },
+      { id: 'theme-light', title: '切换主题：浅色', hint: '视图', enabled: true,
+        action: () => this.setThemeMode('light') },
+      { id: 'theme-system', title: '切换主题：跟随系统', hint: '视图', enabled: true,
+        action: () => this.setThemeMode('system') },
+      { id: 'autostart', title: '打开开机自启设置', hint: '系统设置', enabled: true,
+        action: () => this.openAutoStartSettings() },
+      { id: 'shortcuts', title: '键盘快捷键', hint: '帮助', enabled: true,
+        action: () => { this.openShortcutHelp(); } }
+    ];
+    return list;
+  }
+
+  private filteredPaletteCommands(): PaletteCommand[] {
+    const keyword = this.commandPaletteQuery.trim().toLowerCase();
+    const result: PaletteCommand[] = [];
+    for (const cmd of this.paletteCommands()) {
+      if (!cmd.enabled) {
+        continue;
+      }
+      if (keyword.length === 0 || cmd.title.toLowerCase().includes(keyword) ||
+        cmd.hint.toLowerCase().includes(keyword)) {
+        result.push(cmd);
+      }
+    }
+    return result;
+  }
+
+  private runPaletteCommand(cmd: PaletteCommand): void {
+    if (!this.commandPaletteOpen) {
+      return;
+    }
+    this.commandPaletteOpen = false;
+    setTimeout(() => {
+      cmd.action();
+    }, 40);
+  }
+
+  private runSelectedPaletteCommand(): void {
+    const list = this.filteredPaletteCommands();
+    if (list.length === 0) {
+      return;
+    }
+    const index = Math.max(0, Math.min(this.paletteIndex, list.length - 1));
+    this.runPaletteCommand(list[index]);
+  }
+
+  private adjustPaletteIndex(delta: number): void {
+    const count = this.filteredPaletteCommands().length;
+    if (count === 0) {
+      this.paletteIndex = 0;
+      return;
+    }
+    this.paletteIndex = (this.paletteIndex + delta + count) % count;
+  }
+
+  private handlePaletteInputKey(event: KeyEvent): boolean {
+    if (event.type !== KeyType.Down) {
+      return false;
+    }
+    if (event.keyCode === 2070) {
+      this.commandPaletteOpen = false;
+      return true;
+    }
+    if (event.keyCode === 2012) {
+      this.adjustPaletteIndex(-1);
+      return true;
+    }
+    if (event.keyCode === 2013) {
+      this.adjustPaletteIndex(1);
+      return true;
+    }
+    if (event.keyCode === 2054) {
+      this.runSelectedPaletteCommand();
+      return true;
+    }
+    return false;
+  }
+
+  private handleKeyEvent(event: KeyEvent): void {
+    if (event.type !== KeyType.Down) {
+      return;
+    }
+    let ctrl = false;
+    let shift = false;
+    try {
+      if (event.getModifierKeyState !== undefined) {
+        ctrl = event.getModifierKeyState(['Ctrl']);
+        shift = event.getModifierKeyState(['Shift']);
+      }
+    } catch (error) {
+      ctrl = false;
+    }
+    if (event.keyCode === 2070) {
+      if (this.closeOverlaysOnEscape()) {
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (this.commandPaletteOpen) {
+      if (event.keyCode === 2012) {
+        this.adjustPaletteIndex(-1);
+        event.stopPropagation();
+      } else if (event.keyCode === 2013) {
+        this.adjustPaletteIndex(1);
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (!ctrl) {
+      return;
+    }
+    if (event.keyCode === 2027) {
+      this.openCommandPalette();
+      event.stopPropagation();
+    } else if (event.keyCode === 2022) {
+      focusControl.requestFocus('harborServiceSearch');
+      event.stopPropagation();
+    } else if (event.keyCode === 2034) {
+      this.refresh(true);
+      event.stopPropagation();
+    } else if (event.keyCode === 2018) {
+      this.sidebarVisible = !this.sidebarVisible;
+      event.stopPropagation();
+    } else if (event.keyCode >= 2001 && event.keyCode <= 2004) {
+      const keys: string[] = ['all', 'active', 'stopped', 'enabled'];
+      this.selectFilter(keys[event.keyCode - 2001]);
+      event.stopPropagation();
+    } else if (event.keyCode === 2056) {
+      this.openExpandedLog();
+      event.stopPropagation();
+    } else if (event.keyCode === 2058) {
+      this.logFontSize = Math.min(18, this.logFontSize + 1);
+      this.saveLogPrefs();
+      event.stopPropagation();
+    } else if (event.keyCode === 2057) {
+      this.logFontSize = Math.max(9, this.logFontSize - 1);
+      this.saveLogPrefs();
+      event.stopPropagation();
+    } else if (event.keyCode === 2000) {
+      this.logFontSize = 11;
+      this.saveLogPrefs();
+      event.stopPropagation();
+    } else if (event.keyCode === 2064 && shift) {
+      this.openShortcutHelp();
+      event.stopPropagation();
+    }
+  }
+
+
   private detailMoreMenu(): Array<MenuElement> {
     const unit = this.selectedUnit();
     const items: Array<MenuElement> = [
+      {
+        value: this.isPinned(unit.name) ? '取消置顶' : '置顶到列表顶部',
+        action: () => {
+          this.togglePin(unit.name);
+        }
+      },
       {
         value: '查看 / 编辑 Unit 文件',
         action: () => {
@@ -1679,20 +2188,72 @@ struct Index {
         }
       },
       {
+        value: '复制重启命令',
+        enabled: !this.isTemplateUnit(unit),
+        action: () => {
+          this.copyText(this.cliCommand('restart', unit.name), '重启命令');
+        }
+      },
+      {
+        value: '查看 systemctl status',
+        action: () => {
+          this.openStatusDetail(unit.name);
+        }
+      },
+      {
+        value: '复制状态查看命令',
+        action: () => {
+          this.copyText(this.cliCommand('status', unit.name), '状态命令');
+        }
+      },
+      {
         value: '复制 Unit 路径',
+        enabled: unit.source.length > 0,
         action: () => {
           this.copyText(unit.source, ' Unit 路径');
         }
       },
       {
         value: '复制日志路径',
+        enabled: unit.log_path.length > 0,
         action: () => {
           this.copyText(unit.log_path, '日志路径');
+        }
+      },
+      {
+        value: '复制服务名称',
+        action: () => {
+          this.copyText(unit.name, '服务名称');
         }
       }
     ];
     return items;
   }
+
+
+  private rowMenu(unit: ServiceUnit): Array<MenuElement> {
+    const template = this.isTemplateUnit(unit);
+    const active = unit.active_state === 'active' || unit.active_state === 'activating';
+    return [
+      { value: this.isPinned(unit.name) ? '取消置顶' : '置顶到列表顶部',
+        action: () => { this.togglePin(unit.name); } },
+      { value: '启动服务', enabled: !template && !active,
+        action: () => { this.runAction('start', unit.name); } },
+      { value: '停止服务', enabled: !template && active,
+        action: () => { this.runAction('stop', unit.name); } },
+      { value: '重启服务', enabled: !template,
+        action: () => { this.runAction('restart', unit.name); } },
+      { value: unit.enabled === 'enabled' ? '禁用开机自启' : '启用开机自启',
+        action: () => { this.runAction(unit.enabled === 'enabled' ? 'disable' : 'enable', unit.name); } },
+      { value: '复制重启命令', enabled: !template,
+        action: () => { this.copyText(this.cliCommand('restart', unit.name), '重启命令'); } },
+      { value: '查看 / 编辑 Unit 文件',
+        action: () => { this.selectUnit(unit); this.openUnitViewer(unit); } },
+      { value: '查看依赖图',
+        action: () => { this.selectUnit(unit); this.openDependencyGraph(); } }
+    ];
+  }
+
 
   private logMoreMenu(): Array<MenuElement> {
     const items: Array<MenuElement> = [
@@ -1746,14 +2307,14 @@ struct Index {
         }
       },
       {
-        value: '增大字号（当前 ' + this.logFontSize + 'px）',
+        value: '增大字号（当前 ' + this.logFontSize + '）',
         action: () => {
           this.logFontSize = Math.min(18, this.logFontSize + 1);
           this.saveLogPrefs();
         }
       },
       {
-        value: '减小字号（当前 ' + this.logFontSize + 'px）',
+        value: '减小字号（当前 ' + this.logFontSize + '）',
         action: () => {
           this.logFontSize = Math.max(9, this.logFontSize - 1);
           this.saveLogPrefs();
@@ -1769,19 +2330,811 @@ struct Index {
     return items;
   }
 
+
+  private fileMenu(): Array<MenuElement> {
+    return [
+      { value: '新建服务…', action: () => { this.openNewUnit(); } },
+      { value: '环境变量…', action: () => { this.openEnvViewer(); } },
+      { value: '操作历史…', action: () => { this.openHistory(); } },
+      { value: '重新加载服务配置', action: () => { this.reloadUnits(); } },
+      { value: '隐藏主窗口到托盘', action: () => { this.emitWindowAction('close'); } }
+    ];
+  }
+
+  private editMenu(): Array<MenuElement> {
+    const hasUnit = this.selectedName.length > 0;
+    return [
+      { value: '刷新服务', action: () => { this.refresh(true); } },
+      { value: '查看 / 编辑 Unit 文件', enabled: hasUnit,
+        action: () => { this.openUnitViewer(this.selectedUnit()); } },
+      { value: '复制 Unit 路径', enabled: hasUnit,
+        action: () => { this.copyText(this.selectedUnit().source, ' Unit 路径'); } },
+      { value: '命令面板', action: () => { this.openCommandPalette(); } }
+    ];
+  }
+
+  private viewMenu(): Array<MenuElement> {
+    return [
+      { value: (this.domain === 'services' ? '✓ ' : '') + '服务', action: () => { this.setDomain('services'); } },
+      { value: (this.domain === 'timers' ? '✓ ' : '') + '定时器', action: () => { this.setDomain('timers'); } },
+      { value: (this.domain === 'failed' ? '✓ ' : '') + '异常服务', action: () => { this.setDomain('failed'); } },
+      { value: (this.domain === 'readonly' ? '✓ ' : '') + '只读 Unit', action: () => { this.setDomain('readonly'); } },
+      { value: (this.sidebarVisible ? '✓ ' : '') + '显示侧边栏', action: () => { this.sidebarVisible = !this.sidebarVisible; } },
+      { value: '放大实时日志窗口', action: () => { this.openExpandedLog(); } },
+      { value: (this.themeMode === 'system' ? '✓ ' : '') + '主题：跟随系统', action: () => { this.setThemeMode('system'); } },
+      { value: (this.themeMode === 'light' ? '✓ ' : '') + '主题：浅色', action: () => { this.setThemeMode('light'); } },
+      { value: (this.themeMode === 'dark' ? '✓ ' : '') + '主题：深色', action: () => { this.setThemeMode('dark'); } }
+    ];
+  }
+
+  private toolsMenu(): Array<MenuElement> {
+    return [
+      { value: this.startEnabledButtonLabel(), enabled: !this.startingEnabled && this.pendingEnabledCount() > 0,
+        action: () => { this.startAllEnabled(); } },
+      { value: '重新加载服务配置', action: () => { this.reloadUnits(); } },
+      { value: '查看依赖图', enabled: this.selectedName.length > 0,
+        action: () => { this.openDependencyGraph(); } },
+      { value: '环境变量', action: () => { this.openEnvViewer(); } },
+      { value: '打开开机自启设置', action: () => { this.openAutoStartSettings(); } }
+    ];
+  }
+
+  private helpMenu(): Array<MenuElement> {
+    return [
+      { value: '键盘快捷键', action: () => { this.openShortcutHelp(); } },
+      { value: '命令面板', action: () => { this.openCommandPalette(); } },
+      { value: '关于服务坞', action: () => { this.openShortcutHelp(); } }
+    ];
+  }
+
+  private sortMenu(): Array<MenuElement> {
+    return [
+      { value: (this.sortBy === 'name' ? '✓ ' : '') + '名称', action: () => { this.sortBy = 'name'; } },
+      { value: (this.sortBy === 'status' ? '✓ ' : '') + '运行状态', action: () => { this.sortBy = 'status'; } },
+      { value: (this.sortBy === 'memory' ? '✓ ' : '') + '内存占用', action: () => { this.sortBy = 'memory'; } },
+      { value: (this.sortBy === 'uptime' ? '✓ ' : '') + '运行时长', action: () => { this.sortBy = 'uptime'; } }
+    ];
+  }
+
+
+  private statusSegWidth(key: string): number {
+    if (key === 'active' || key === 'stopped') {
+      return 64;
+    }
+    return 56;
+  }
+
+  private statusSegLabel(key: string): string {
+    if (key === 'active') {
+      return '运行中';
+    }
+    if (key === 'stopped') {
+      return '已停止';
+    }
+    if (key === 'enabled') {
+      return '自启';
+    }
+    return '全部';
+  }
+
+  @Builder
+  menuBarItem(label: string, menus: Array<MenuElement>) {
+    Text(label)
+      .fontSize(13)
+      .fontColor(this.color(COLOR_INK))
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .borderRadius(5)
+      .backgroundColor(this.hoveredMenu === label ? this.color(COLOR_HOVER) : Color.Transparent)
+      .onHover((isHover: boolean) => {
+        this.hoveredMenu = isHover ? label : '';
+      })
+      .bindMenu(menus)
+  }
+
+  @Builder
+  topMenuStrip() {
+    Row() {
+      this.menuBarItem('文件', this.fileMenu())
+      this.menuBarItem('编辑', this.editMenu())
+      this.menuBarItem('视图', this.viewMenu())
+      this.menuBarItem('工具', this.toolsMenu())
+      this.menuBarItem('帮助', this.helpMenu())
+
+      Row() {}
+        .layoutWeight(1)
+        .height('100%')
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) {
+            this.emitWindowAction('drag');
+          }
+        })
+
+      Text('Ctrl K')
+        .fontSize(10)
+        .fontColor(this.color(COLOR_MUTED))
+        .backgroundColor(this.hoveredMenu === '__palette' ? this.color(COLOR_HOVER) : this.color(COLOR_PANEL_ALT))
+        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+        .borderRadius(4)
+        .margin({ right: 6 })
+        .onHover((isHover: boolean) => {
+          this.hoveredMenu = isHover ? '__palette' : '';
+        })
+        .onClick(() => {
+          this.openCommandPalette();
+        })
+        .accessibilityText('打开命令面板')
+
+      Row({ space: 4 }) {
+        this.winCtrlButton('minimize')
+        this.winCtrlButton('zoom')
+        this.winCtrlButton('close')
+      }
+      .margin({ left: 8, right: 2 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .height(36)
+    .padding({ left: 8, right: 8 })
+    .backgroundColor(this.color(COLOR_PANEL))
+    .border({ width: { bottom: 1 }, color: this.color(COLOR_LINE) })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  filterItem(key: string, label: string, iconText: string) {
+    Row({ space: 8 }) {
+      Text(iconText)
+        .fontSize(12)
+        .fontColor(this.domain === key ? this.color(COLOR_ACCENT_TEXT) : this.color(COLOR_MUTED))
+        .width(20)
+        .textAlign(TextAlign.Center)
+      Text(label)
+        .fontSize(13)
+        .fontWeight(this.domain === key ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.domain === key ? this.color(COLOR_ACCENT_TEXT) : this.color(COLOR_INK))
+        .layoutWeight(1)
+      if (key === 'failed' && this.countFailed() > 0) {
+        Text('' + this.countFailed())
+          .fontSize(9.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.color(COLOR_DANGER))
+          .backgroundColor(this.color(COLOR_DANGER_SOFT))
+          .padding({ left: 7, right: 7 })
+          .height(18)
+          .borderRadius(9)
+          .textAlign(TextAlign.Center)
+      }
+    }
+    .width('100%')
+    .height(34)
+    .padding({ left: 8, right: 8 })
+    .borderRadius(6)
+    .backgroundColor(this.domain === key
+      ? this.color(COLOR_SELECTED)
+      : (this.hoveredNavKey === key ? this.color(COLOR_HOVER) : Color.Transparent))
+    .onHover((isHover: boolean) => {
+      this.hoveredNavKey = isHover ? key : '';
+    })
+    .onClick(() => {
+      this.setDomain(key);
+    })
+  }
+
+  @Builder
+  sideActionItem(key: string, label: string, iconText: string, action: () => void) {
+    Row({ space: 8 }) {
+      Text(iconText)
+        .fontSize(12)
+        .fontColor(this.color(COLOR_MUTED))
+        .width(20)
+        .textAlign(TextAlign.Center)
+      Text(label)
+        .fontSize(13)
+        .fontColor(this.color(COLOR_INK))
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .height(34)
+    .padding({ left: 8, right: 8 })
+    .borderRadius(6)
+    .backgroundColor(this.hoveredNavKey === key ? this.color(COLOR_HOVER) : Color.Transparent)
+    .onHover((isHover: boolean) => {
+      this.hoveredNavKey = isHover ? key : '';
+    })
+    .onClick(() => {
+      action();
+    })
+  }
+
+  @Builder
+  sidebarPane() {
+    Column() {
+      Scroll() {
+        Column({ space: 2 }) {
+          Row({ space: 10 }) {
+            Image($r('app.media.startIcon'))
+              .width(26)
+              .height(26)
+              .borderRadius(6)
+            Text('服务坞')
+              .fontSize(16)
+              .fontWeight(600)
+              .fontColor(this.color(COLOR_INK))
+          }
+          .width('100%')
+          .height(44)
+          .padding({ left: 8, right: 8 })
+          .margin({ bottom: 4 })
+          .alignItems(VerticalAlign.Center)
+
+          this.filterItem('services', '服务', '▤')
+          this.filterItem('timers', '定时器', '◷')
+          this.filterItem('failed', '异常服务', '!')
+          this.filterItem('readonly', '只读 Unit', '◇')
+
+          Row()
+            .width('100%')
+            .height(1)
+            .backgroundColor(this.color(COLOR_LINE))
+            .margin({ top: 8, bottom: 8 })
+
+          this.sideActionItem('side-env', '环境变量', '≡', () => {
+            this.openEnvViewer();
+          })
+          this.sideActionItem('side-history', '操作历史', '≡', () => {
+            this.openHistory();
+          })
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .align(Alignment.TopStart)
+      .scrollBar(BarState.Off)
+
+      if (this.autoStartupState === 'disabled') {
+        Row() {
+          Text('开机自启未开启')
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.color(COLOR_ACCENT_TEXT))
+          Blank()
+          Text('去设置')
+            .fontSize(11)
+            .fontColor(this.color(COLOR_CTA))
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .margin({ bottom: 8 })
+        .borderRadius(7)
+        .backgroundColor(this.color(COLOR_WARNING_SOFT))
+        .onClick(() => {
+          this.openAutoStartSettings();
+        })
+      }
+
+      Row({ space: 6 }) {
+        Circle()
+          .width(6)
+          .height(6)
+          .fill(this.daemonPid > 0 ? this.color(COLOR_RUNNING) : this.color(COLOR_DIM))
+        Text(this.daemonPid > 0 ? 'Harbor 执行端已连接' : this.daemonStatusLabel())
+          .fontSize(11)
+          .fontColor(this.color(COLOR_MUTED))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Text('主题 · ' + this.themeModeLabel())
+          .fontSize(10.5)
+          .fontColor(this.color(COLOR_MUTED))
+          .onClick(() => {
+            this.cycleThemeMode();
+          })
+        Blank()
+        Text(this.daemonPid > 0 ? 'PID ' + this.daemonPid : '未托管')
+          .fontSize(10)
+          .fontFamily('monospace')
+          .fontColor(this.color(COLOR_DIM))
+      }
+      .width('100%')
+      .padding({ left: 16, right: 12, bottom: 4 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width(this.sidebarWidth)
+    .height('100%')
+    .padding({ left: 8, right: 8, bottom: 6, top: 8 })
+    .backgroundColor(this.color(COLOR_PANEL))
+  }
+
+  @Builder
+  statusSegControl() {
+    Row({ space: 2 }) {
+      ForEach(['all', 'active', 'stopped', 'enabled'], (key: string) => {
+        Button(this.statusSegLabel(key))
+          .width(this.statusSegWidth(key))
+          .height(24)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.filter === key ? '#FFFFFF' : this.color(COLOR_INK))
+          .backgroundColor(this.filter === key ? this.color(COLOR_CTA) : Color.Transparent)
+          .borderRadius(5)
+          .padding(0)
+          .onClick(() => {
+            this.selectFilter(key);
+          })
+      }, (key: string) => key)
+    }
+    .padding(2)
+    .borderRadius(7)
+    .backgroundColor(this.color(COLOR_PANEL_ALT))
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  actionNoticeBanner() {
+    Column({ space: 6 }) {
+      Row({ space: 8 }) {
+        Text(this.actionNoticeKind === 'error' ? '!' : '!')
+          .fontSize(11)
+          .fontWeight(600)
+          .fontColor(this.color(COLOR_DANGER))
+          .width(16)
+          .height(16)
+          .borderRadius(8)
+          .backgroundColor(this.color(COLOR_DANGER_SOFT))
+          .textAlign(TextAlign.Center)
+        Text(this.actionNotice)
+          .fontSize(12)
+          .fontWeight(600)
+          .fontColor(this.color(COLOR_INK))
+          .layoutWeight(1)
+          .maxLines(2)
+        if (this.actionNoticeUnit.length > 0) {
+          Text('systemctl status')
+            .fontSize(11)
+            .fontColor(this.color(COLOR_CTA))
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .onClick(() => {
+              this.openStatusDetail(this.actionNoticeUnit);
+            })
+        }
+        Text('×')
+          .fontSize(14)
+          .fontColor(this.color(COLOR_MUTED))
+          .width(20)
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.clearActionNotice();
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      if (this.actionNoticeDetail.length > 0) {
+        Text(this.actionNoticeDetail)
+          .fontSize(11)
+          .fontFamily('monospace')
+          .fontColor(this.color(COLOR_INK))
+          .width('100%')
+          .maxLines(4)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .copyOption(CopyOptions.LocalDevice)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+      }
+    }
+    .width('100%')
+    .padding(12)
+    .margin({ left: 12, right: 12, top: 10 })
+    .borderRadius(8)
+    .backgroundColor(this.actionNoticeKind === 'error' ? this.color(COLOR_DANGER_SOFT) : this.color(COLOR_WARNING_SOFT))
+    .border({ width: 1, color: this.color(COLOR_LINE) })
+  }
+
+  @Builder
+  centerPane() {
+    Column() {
+      Column({ space: 12 }) {
+        Row() {
+          Column({ space: 4 }) {
+            Text(this.filterTitle())
+              .fontSize(17)
+              .fontWeight(600)
+              .fontColor(this.color(COLOR_INK))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.listSubtitleText())
+              .fontSize(12)
+              .fontColor(this.color(COLOR_MUTED))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Row({ space: 6 }) {
+            this.searchGlyph()
+            TextInput({ placeholder: '搜索服务名称、描述或命令', text: this.query })
+              .fontSize(12)
+              .fontColor(this.color(COLOR_INK))
+              .placeholderColor(this.color(COLOR_DIM))
+              .height(26)
+              .layoutWeight(1)
+              .backgroundColor(Color.Transparent)
+              .padding(0)
+              .id('harborServiceSearch')
+              .onChange((value: string) => {
+                this.query = value;
+              })
+            if (this.query.length > 0) {
+              Text('清除')
+                .fontSize(11)
+                .fontColor(this.color(COLOR_CTA))
+                .padding({ left: 4, right: 2 })
+                .onClick(() => {
+                  this.query = '';
+                })
+            }
+          }
+          .width(240)
+          .height(30)
+          .padding({ left: 8, right: 6 })
+          .borderRadius(6)
+          .backgroundColor(this.color(COLOR_SURFACE))
+          .border({ width: 1, color: this.color(COLOR_BORDER) })
+          .alignItems(VerticalAlign.Center)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        if (this.domain === 'services' || this.domain === 'timers') {
+          this.statusSegControl()
+        }
+
+        Row({ space: 8 }) {
+          if (this.domain === 'failed') {
+            Button(this.actionBusy ? '正在重启…' : '一键重启异常服务 (' + this.countFailed() + ')')
+              .height(28)
+              .padding({ left: 10, right: 10 })
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.color(COLOR_CTA))
+              .borderRadius(6)
+              .enabled(!this.actionBusy && this.countFailed() > 0)
+              .onClick(() => {
+                this.restartFailedUnits();
+              })
+          } else if (this.domain === 'services') {
+            Button(this.startEnabledButtonLabel())
+              .height(28)
+              .padding({ left: 10, right: 10 })
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.color(COLOR_INK))
+              .backgroundColor(this.color(COLOR_PANEL_ALT))
+              .border({ width: 1, color: this.color(COLOR_BORDER) })
+              .borderRadius(6)
+              .enabled(!this.startingEnabled && this.pendingEnabledCount() > 0 && !this.actionBusy)
+              .onClick(() => {
+                this.startAllEnabled();
+              })
+            Button('+ 新建')
+              .height(28)
+              .padding({ left: 10, right: 10 })
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.color(COLOR_CTA))
+              .borderRadius(6)
+              .onClick(() => {
+                this.openNewUnit();
+              })
+            if (this.countFailed() > 0) {
+              Button('查看异常 (' + this.countFailed() + ')')
+                .height(28)
+                .padding({ left: 10, right: 10 })
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.color(COLOR_DANGER))
+                .backgroundColor(this.color(COLOR_DANGER_SOFT))
+                .borderRadius(6)
+                .onClick(() => {
+                  this.setDomain('failed');
+                })
+            }
+          }
+          Blank()
+          Button(this.sortButtonLabel())
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .border({ width: 1, color: this.color(COLOR_BORDER) })
+            .borderRadius(6)
+            .bindMenu(this.sortMenu())
+          Button('刷新')
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .border({ width: 1, color: this.color(COLOR_BORDER) })
+            .borderRadius(6)
+            .onClick(() => {
+              this.refresh(true);
+            })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .padding(16)
+      .border({ width: { bottom: 1 }, color: this.color(COLOR_LINE) })
+      .alignItems(HorizontalAlign.Start)
+
+      if (this.daemonPid <= 0) {
+        Row() {
+          Text(this.daemonStarting ? '正在启动守护进程…' : '守护进程启动失败')
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.daemonError.length > 0 ? this.color(COLOR_DANGER) : this.color(COLOR_ACCENT_TEXT))
+            .margin({ left: 6 })
+          Text('  ' + this.daemonDetailText())
+            .fontSize(11)
+            .fontColor(this.color(COLOR_MUTED))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Text('重试')
+            .fontSize(11)
+            .fontColor(this.color(COLOR_CTA))
+            .onClick(() => {
+              this.daemonStarting = true;
+              this.startupPollCount = 0;
+              this.pollDaemonStartup();
+            })
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+        .backgroundColor(this.daemonError.length > 0 ? this.color(COLOR_DANGER_SOFT) : this.color(COLOR_WARNING_SOFT))
+      }
+
+      if (this.actionNotice.length > 0) {
+        this.actionNoticeBanner()
+      }
+
+      Column() {
+        if (this.filteredUnits().length === 0) {
+          Column({ space: 8 }) {
+            Text(this.domainCount() === 0 ? '○' : '⌕')
+              .fontSize(24)
+              .fontColor(this.color(COLOR_DIM))
+            Text(this.domainCount() === 0
+              ? (this.domain === 'timers' ? '暂无定时器单元' : '此分类下没有服务')
+              : '没有匹配的服务')
+              .fontSize(14)
+              .fontWeight(600)
+              .fontColor(this.color(COLOR_INK))
+            Text(this.domainCount() === 0
+              ? '在 ~/.config/systemd/user 或 Homebrew opt 中添加单元'
+              : '尝试清空搜索关键词或切换筛选')
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+              .textAlign(TextAlign.Center)
+            if (this.query.length > 0) {
+              Button('清除搜索')
+                .height(28)
+                .fontSize(12)
+                .fontColor(this.color(COLOR_INK))
+                .backgroundColor(this.color(COLOR_PANEL_ALT))
+                .border({ width: 1, color: this.color(COLOR_BORDER) })
+                .borderRadius(6)
+                .onClick(() => {
+                  this.query = '';
+                })
+            }
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .padding(20)
+        } else {
+          List({ space: 0 }) {
+            ForEach(this.filteredUnits(), (unit: ServiceUnit) => {
+              ListItem() {
+                this.serviceRow(unit)
+              }
+            }, (unit: ServiceUnit) => this.serviceRowKey(unit))
+          }
+          .width('100%')
+          .height('100%')
+          .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.Spring)
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .backgroundColor(this.color(COLOR_PANEL))
+    }
+    .layoutWeight(1)
+    .height('100%')
+    .backgroundColor(this.color(COLOR_PANEL))
+  }
+
+  private listSubtitleText(): string {
+    if (this.domain === 'failed') {
+      return this.domainCount() + ' 个异常单元待处理';
+    }
+    if (this.domain === 'readonly') {
+      return this.countReadOnly() + ' 个只读来源 Unit';
+    }
+    return this.domainCount() + ' 个单元 · ' + this.countActive() + ' 个正在运行';
+  }
+
+  @Builder
+  serviceRow(unit: ServiceUnit) {
+    Row({ space: 9 }) {
+      Circle()
+        .width(6)
+        .height(6)
+        .fill(this.statusColor(unit))
+        .flexShrink(0)
+
+      Column({ space: 2 }) {
+        Row({ space: 6 }) {
+          Text(this.shortUnitName(unit.name))
+            .fontSize(13)
+            .fontWeight(600)
+            .fontColor(this.color(COLOR_INK))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+          if (this.isPinned(unit.name)) {
+            Text('置顶')
+              .fontSize(9)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.color(COLOR_ACCENT_TEXT))
+              .backgroundColor(this.color(COLOR_ACCENT_SOFT))
+              .padding({ left: 5, right: 5 })
+              .height(16)
+              .borderRadius(4)
+          }
+          if (this.unitSourceLabel(unit) !== '用户') {
+            Text(this.unitSourceLabel(unit))
+              .fontSize(9.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.color(COLOR_ACCENT_TEXT))
+              .backgroundColor(this.color(COLOR_ACCENT_SOFT))
+              .padding({ left: 7, right: 7 })
+              .height(18)
+              .borderRadius(9)
+          }
+          if (this.isTemplateUnit(unit)) {
+            Text('模板')
+              .fontSize(9.5)
+              .fontColor(this.color(COLOR_ACCENT_TEXT))
+              .backgroundColor(this.color(COLOR_WARNING_SOFT))
+              .padding({ left: 7, right: 7 })
+              .height(18)
+              .borderRadius(9)
+          }
+          Blank()
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Text(this.rowMetaText(unit))
+          .fontSize(10)
+          .fontFamily('monospace')
+          .fontColor(this.color(COLOR_MUTED))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Row() {
+        if (this.hoveredUnitName === unit.name || this.selectedName === unit.name) {
+          Text('···')
+            .fontSize(11)
+            .fontColor(this.color(COLOR_MUTED))
+            .width(24)
+            .height(20)
+            .textAlign(TextAlign.Center)
+            .borderRadius(4)
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .bindMenu(this.rowMenu(unit))
+        } else {
+          Text('›')
+            .fontSize(11)
+            .fontColor(this.color(COLOR_DIM))
+            .width(24)
+            .textAlign(TextAlign.Center)
+        }
+      }
+      .width(24)
+      .justifyContent(FlexAlign.End)
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .height(52)
+    .padding({ left: 12, right: 12 })
+    .backgroundColor(this.selectedName === unit.name
+      ? this.color(COLOR_SELECTED)
+      : (this.hoveredUnitName === unit.name ? this.color(COLOR_HOVER) : Color.Transparent))
+    .border({ width: { bottom: 0.5 }, color: this.color(COLOR_LINE) })
+    .alignItems(VerticalAlign.Center)
+    .onHover((isHover: boolean) => {
+      this.hoveredUnitName = isHover ? unit.name : '';
+    })
+    .onClick(() => {
+      this.selectUnit(unit);
+    })
+  }
+
+  private rowMetaText(unit: ServiceUnit): string {
+    if (this.isTimerUnit(unit)) {
+      return '下次 ' + this.timerNextText(unit) + ' · ' + (unit.enabled === 'enabled' ? '自启' : '手动');
+    }
+    if (unit.pid > 0) {
+      return this.statusLabel(unit) + ' · PID ' + unit.pid;
+    }
+    return this.statusLabel(unit) + ' · ' + unit.sub_state;
+  }
+
+  @Builder
+  kvRow(o: KvOpts) {
+    Row({ space: 8 }) {
+      Text(o.label)
+        .fontSize(11)
+        .fontColor(this.color(COLOR_MUTED))
+        .width(100)
+      Text(o.value)
+        .fontSize(11.5)
+        .fontColor(o.fg)
+        .layoutWeight(1)
+        .maxLines(3)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .copyOption(CopyOptions.LocalDevice)
+        .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+    }
+    .width('100%')
+    .padding({ top: 3, bottom: 3 })
+    .alignItems(VerticalAlign.Top)
+  }
+
   @Builder
   actionButton(action: string) {
     Button(this.actionButtonLabel(action))
-      .fontSize(13)
+      .height(28)
+      .padding({ left: 10, right: 10 })
+      .fontSize(12)
+      .fontWeight(FontWeight.Medium)
       .fontColor(action === 'start'
-        ? (this.actionButtonEnabled(action) ? '#FFFFFF' : this.color('#9AA8AB'))
-        : (this.actionButtonEnabled(action) ? this.color(COLOR_INK) : this.color('#9AA8AB')))
+        ? '#FFFFFF'
+        : (this.actionButtonEnabled(action)
+          ? (action === 'stop' ? this.color(COLOR_DANGER) : this.color(COLOR_INK))
+          : this.color(COLOR_DIM)))
       .backgroundColor(action === 'start'
-        ? (this.actionButtonEnabled(action) ? this.color(COLOR_ACCENT) : this.color('#E6ECEB'))
-        : this.color('#EEF3F2'))
-      .height(34)
-      .padding({ left: 14, right: 14 })
-      .borderRadius(9)
+        ? (this.actionButtonEnabled(action) ? this.color(COLOR_CTA) : this.color(COLOR_PANEL_ALT))
+        : (action === 'stop' && this.actionButtonEnabled(action) ? this.color(COLOR_DANGER_SOFT) : this.color(COLOR_PANEL_ALT)))
+      .border({
+        width: 1,
+        color: action === 'start'
+          ? (this.actionButtonEnabled(action) ? this.color(COLOR_CTA) : this.color(COLOR_PANEL_ALT))
+          : this.color(COLOR_BORDER)
+      })
+      .borderRadius(6)
       .enabled(this.actionButtonEnabled(action))
       .onClick(() => {
         this.runAction(this.actionButtonRealAction(action), this.selectedUnit().name);
@@ -1789,58 +3142,260 @@ struct Index {
   }
 
   @Builder
-  detailPane() {
-    Column({ space: 12 }) {
-      Row({ space: 12 }) {
-        Column({ space: 5 }) {
-          Row({ space: 8 }) {
-            Text(this.selectedUnit().name)
-              .fontSize(22)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color(COLOR_INK))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(this.statusLabel(this.selectedUnit()))
-              .fontSize(11)
-              .fontColor(this.statusColor(this.selectedUnit()))
-              .backgroundColor(this.statusSoftColor(this.selectedUnit()))
-              .padding({ left: 9, right: 9, top: 3, bottom: 3 })
-              .borderRadius(9)
-            Text(this.enabledLabel(this.selectedUnit()))
-              .fontSize(11)
-              .fontColor(this.selectedUnit().enabled === 'enabled' ? this.color(COLOR_ACCENT) : this.color(COLOR_MUTED))
-              .backgroundColor(this.selectedUnit().enabled === 'enabled' ? this.color('#E3F4EC') : this.color('#EDF1F1'))
-              .padding({ left: 9, right: 9, top: 3, bottom: 3 })
-              .borderRadius(9)
-          }
-          Text(this.selectedUnit().description)
-            .fontSize(12)
-            .fontColor(this.color(COLOR_MUTED))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+  templatePanel(unit: ServiceUnit) {
+    Column({ space: 6 }) {
+      Text('模板实例 · 指定实例名后启动')
+        .fontSize(11)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.color(COLOR_ACCENT_TEXT))
+        .width('100%')
+      Row({ space: 6 }) {
+        Row() {
+          TextInput({ placeholder: '实例名，如 work', text: this.templateInstanceName })
+            .height(24)
+            .fontSize(11)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(Color.Transparent)
+            .padding(0)
+            .onChange((value: string) => {
+              this.templateInstanceName = value;
+            })
         }
-        .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
+        .height(28)
+        .padding({ left: 8, right: 8 })
+        .backgroundColor(this.color(COLOR_SURFACE))
+        .borderRadius(6)
+        .border({ width: 1, color: this.color(COLOR_BORDER) })
+        Button('启动')
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .fontSize(11)
+          .fontColor('#FFFFFF')
+          .backgroundColor(this.color(COLOR_CTA))
+          .borderRadius(6)
+          .onClick(() => {
+            this.runTemplateInstance(this.selectedUnit(), false);
+          })
+        Button('并启用')
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .fontSize(11)
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
+          .onClick(() => {
+            this.runTemplateInstance(this.selectedUnit(), true);
+          })
       }
       .width('100%')
+    }
+    .width('100%')
+    .padding(10)
+    .borderRadius(9)
+    .backgroundColor(this.color(COLOR_WARNING_SOFT))
+  }
 
-      Row({ space: 8 }) {
-        if (!this.isTemplateUnit(this.selectedUnit())) {
+  @Builder
+  depChips(items: string[] | undefined, emptyText: string) {
+    if (items === undefined || items.length === 0) {
+      Text(emptyText)
+        .fontSize(11)
+        .fontColor(this.color(COLOR_MUTED))
+        .width('100%')
+    } else {
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(items, (dep: string) => {
+          Text(dep)
+            .fontSize(10)
+            .fontFamily('monospace')
+            .fontColor(this.findUnit(dep) !== undefined ? this.color(COLOR_CTA) : this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_SURFACE))
+            .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+            .margin({ right: 6, bottom: 6 })
+            .borderRadius(6)
+            .maxLines(1)
+            .onClick(() => {
+              const target = this.findUnit(dep);
+              if (target !== undefined) {
+                this.selectUnit(target);
+              } else {
+                this.copyText(dep, '依赖名称');
+              }
+            })
+        }, (dep: string) => dep)
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  detailConfigSections(unit: ServiceUnit) {
+    Column({ space: 10 }) {
+      Text('Requires 依赖')
+        .fontSize(11)
+        .fontColor(this.color(COLOR_MUTED))
+        .width('100%')
+      this.depChips(unit.requires, '没有 Requires 依赖')
+      Text('After 启动顺序')
+        .fontSize(11)
+        .fontColor(this.color(COLOR_MUTED))
+        .width('100%')
+      this.depChips(unit.after, '无特定启动顺序依赖')
+      Text(this.dependencyText(unit.requires))
+        .fontSize(10)
+        .fontColor(this.color(COLOR_DIM))
+        .width('100%')
+        .maxLines(1)
+        .copyOption(CopyOptions.LocalDevice)
+
+      Flex({ wrap: FlexWrap.Wrap }) {
+        Button('依赖图')
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .fontSize(12)
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .border({ width: 1, color: this.color(COLOR_BORDER) })
+          .borderRadius(6)
+          .margin({ right: 6, bottom: 6 })
+          .onClick(() => {
+            this.openDependencyGraph();
+          })
+        Button('编辑 Unit')
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .fontSize(12)
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .border({ width: 1, color: this.color(COLOR_BORDER) })
+          .borderRadius(6)
+          .margin({ right: 6, bottom: 6 })
+          .onClick(() => {
+            this.openUnitViewer(unit);
+          })
+        Button('环境变量')
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .fontSize(12)
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .border({ width: 1, color: this.color(COLOR_BORDER) })
+          .borderRadius(6)
+          .margin({ right: 6, bottom: 6 })
+          .onClick(() => {
+            this.openEnvViewer();
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(9)
+    .backgroundColor(this.color(COLOR_PANEL_ALT))
+  }
+
+  @Builder
+  timerTargetRow() {
+    Row({ space: 8 }) {
+      Text('触发目标')
+        .fontSize(11)
+        .fontColor(this.color(COLOR_MUTED))
+        .width(100)
+      Text(this.timerTargetText(this.selectedUnit()))
+        .fontSize(11.5)
+        .fontColor(this.color(COLOR_CTA))
+        .layoutWeight(1)
+        .maxLines(2)
+      Text('打开 ›')
+        .fontSize(10)
+        .fontColor(this.color(COLOR_CTA))
+    }
+    .width('100%')
+    .padding({ top: 3, bottom: 3 })
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.openTimerTarget();
+    })
+  }
+
+  @Builder
+  detailPane() {
+    Column({ space: 10 }) {
+      Row({ space: 9 }) {
+        Column() {
+          Text('▣')
+            .fontSize(22)
+            .fontColor(this.color(COLOR_ACCENT))
+        }
+        .width(44)
+        .height(44)
+        .justifyContent(FlexAlign.Center)
+        .borderRadius(10)
+        .border({ width: 1, color: this.color(COLOR_ACCENT) })
+
+        Column({ space: 4 }) {
+          Text(this.selectedUnit().name)
+            .fontSize(16)
+            .fontWeight(600)
+            .fontColor(this.color(COLOR_INK))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+          Row({ space: 6 }) {
+            Text(this.statusLabel(this.selectedUnit()))
+              .fontSize(9.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.statusColor(this.selectedUnit()))
+              .backgroundColor(this.statusSoftColor(this.selectedUnit()))
+              .padding({ left: 7, right: 7 })
+              .height(18)
+              .borderRadius(9)
+            if (this.selectedUnit().pid > 0) {
+              Text('PID ' + this.selectedUnit().pid)
+                .fontSize(10)
+                .fontFamily('monospace')
+                .fontColor(this.color(COLOR_DIM))
+            }
+            Text(this.unitSourceLabel(this.selectedUnit()))
+              .fontSize(10)
+              .fontColor(this.color(COLOR_MUTED))
+          }
+          .alignItems(VerticalAlign.Center)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (this.isTemplateUnit(this.selectedUnit())) {
+        this.templatePanel(this.selectedUnit())
+      } else {
+        Row({ space: 6 }) {
           if (this.isSelectedUnitRunning()) {
             this.actionButton('stop')
             this.actionButton('restart')
           } else {
             this.actionButton('start')
+            this.actionButton('restart')
           }
-          Row({ space: 6 }) {
-            Text('开机自启')
-              .fontSize(12)
+          Button('···')
+            .height(28)
+            .padding({ left: 9, right: 9 })
+            .fontSize(12)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .border({ width: 1, color: this.color(COLOR_BORDER) })
+            .borderRadius(6)
+            .bindMenu(this.detailMoreMenu())
+          Blank()
+          Row({ space: 4 }) {
+            Text('自启')
+              .fontSize(11)
               .fontColor(this.color(COLOR_MUTED))
-            Toggle({
-              type: ToggleType.Switch,
-              isOn: this.selectedUnit().enabled === 'enabled'
-            })
-              .selectedColor(this.color(COLOR_ACCENT))
+            Toggle({ type: ToggleType.Switch, isOn: this.selectedUnit().enabled === 'enabled' })
+              .selectedColor(this.color(COLOR_CTA))
               .onChange((isOn: boolean) => {
                 const currentlyEnabled = this.selectedUnit().enabled === 'enabled';
                 if (isOn !== currentlyEnabled) {
@@ -1848,433 +3403,186 @@ struct Index {
                 }
               })
           }
-          .padding({ left: 6 })
           .alignItems(VerticalAlign.Center)
         }
-        Blank()
-        Text(this.unitSourceLabel(this.selectedUnit()))
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      }
+
+      if (this.isReadOnlyUnit(this.selectedUnit())) {
+        Text('只读来源 Unit · 可查看状态、配置与日志')
           .fontSize(11)
           .fontColor(this.color(COLOR_MUTED))
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .backgroundColor(this.color('#F1F6F5'))
-          .borderRadius(7)
-        Button('···')
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#EEF3F2'))
-          .height(32)
-          .padding({ left: 10, right: 10 })
-          .borderRadius(8)
-          .bindMenu(this.detailMoreMenu())
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-
-      if (this.isTemplateUnit(this.selectedUnit())) {
-        Column({ space: 8 }) {
-          Text('模板实例')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color('#7C4A03'))
-            .width('100%')
-          Text('该 Unit 是模板（@），需指定实例名后启动或启用；%i 会替换为实例名。')
-            .fontSize(11)
-            .fontColor(this.color('#8A5A1A'))
-            .width('100%')
-          Row({ space: 8 }) {
-            TextInput({ placeholder: '实例名称，如 work', text: this.templateInstanceName })
-              .height(34)
-              .fontSize(12)
-              .layoutWeight(1)
-              .onChange((value: string) => {
-                this.templateInstanceName = value;
-              })
-            Button('启动实例')
-              .fontSize(12)
-              .height(34)
-              .fontColor('#FFFFFF')
-              .backgroundColor(this.color(COLOR_ACCENT))
-              .borderRadius(8)
-              .onClick(() => {
-                this.runTemplateInstance(this.selectedUnit(), false);
-              })
-            Button('启动并启用')
-              .fontSize(12)
-              .height(34)
-              .fontColor('#FFFFFF')
-              .backgroundColor(this.color(COLOR_RUNNING))
-              .borderRadius(8)
-              .onClick(() => {
-                this.runTemplateInstance(this.selectedUnit(), true);
-              })
-          }
           .width('100%')
-        }
-        .width('100%')
-        .padding(12)
-        .backgroundColor(this.color('#FFF6E5'))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color('#F0D39A') })
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(7)
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
       }
 
-      if (this.isTimerUnit(this.selectedUnit())) {
-        Column({ space: 6 }) {
-          Text('定时器配置')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color('#1E3A8A'))
-            .width('100%')
-          Text('触发目标：' + this.timerTargetText(this.selectedUnit()))
-            .fontSize(12)
-            .fontColor(this.color('#223B6B'))
-            .width('100%')
-            .copyOption(CopyOptions.LocalDevice)
-            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-          Text('下次触发：' + this.timerNextText(this.selectedUnit()))
-            .fontSize(12)
-            .fontColor(this.color('#223B6B'))
-            .width('100%')
-        }
-        .width('100%')
-        .padding(12)
-        .backgroundColor(this.color('#EFF6FF'))
-        .borderRadius(10)
-        .border({ width: 1, color: this.color('#BFDBFE') })
-      }
-
-      Row() {
-        Column({ space: 3 }) {
-          Text('运行状态')
-            .fontSize(10)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state)
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Row().width(1).height(28).backgroundColor(this.color(COLOR_LINE)).margin({ left: 8, right: 10 })
-        Column({ space: 3 }) {
-          Text('PID')
-            .fontSize(10)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.pidText(this.selectedUnit()))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-            .copyOption(CopyOptions.LocalDevice)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Row().width(1).height(28).backgroundColor(this.color(COLOR_LINE)).margin({ left: 8, right: 10 })
-        Column({ space: 3 }) {
-          Text('运行时长')
-            .fontSize(10)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.uptimeText(this.selectedUnit()))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-            .copyOption(CopyOptions.LocalDevice)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Row().width(1).height(28).backgroundColor(this.color(COLOR_LINE)).margin({ left: 8, right: 10 })
-        Column({ space: 3 }) {
-          Text('内存占用')
-            .fontSize(10)
-            .fontColor(this.color(COLOR_MUTED))
-          Text(this.memoryText(this.selectedUnit()))
-            .fontSize(13)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.color(COLOR_INK))
-            .copyOption(CopyOptions.LocalDevice)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-      }
-      .width('100%')
-      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-      .backgroundColor(this.color(COLOR_SURFACE))
-      .borderRadius(12)
-      .border({ width: 1, color: this.color(COLOR_LINE) })
-
-      Row({ space: 4 }) {
-        Button('实时日志')
+      Row({ space: 2 }) {
+        Button('详情')
+          .width(62)
+          .height(24)
           .fontSize(12)
-          .height(32)
-          .layoutWeight(1)
-          .fontColor(this.detailTab === 'logs' ? '#FFFFFF' : this.color(COLOR_MUTED))
-          .fontWeight(this.detailTab === 'logs' ? FontWeight.Medium : FontWeight.Normal)
-          .backgroundColor(this.detailTab === 'logs' ? this.color(COLOR_ACCENT) : Color.Transparent)
-          .borderRadius(8)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.detailTab === 'overview' ? '#FFFFFF' : this.color(COLOR_INK))
+          .backgroundColor(this.detailTab === 'overview' ? this.color(COLOR_CTA) : Color.Transparent)
+          .borderRadius(5)
+          .padding(0)
           .onClick(() => {
-            this.detailTab = 'logs';
+            this.detailTab = 'overview';
           })
         Button('配置与依赖')
+          .width(96)
+          .height(24)
           .fontSize(12)
-          .height(32)
-          .layoutWeight(1)
-          .fontColor(this.detailTab === 'config' ? '#FFFFFF' : this.color(COLOR_MUTED))
-          .fontWeight(this.detailTab === 'config' ? FontWeight.Medium : FontWeight.Normal)
-          .backgroundColor(this.detailTab === 'config' ? this.color(COLOR_ACCENT) : Color.Transparent)
-          .borderRadius(8)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.detailTab === 'config' ? '#FFFFFF' : this.color(COLOR_INK))
+          .backgroundColor(this.detailTab === 'config' ? this.color(COLOR_CTA) : Color.Transparent)
+          .borderRadius(5)
+          .padding(0)
           .onClick(() => {
             this.detailTab = 'config';
           })
       }
-      .width('100%')
-      .padding(3)
-      .backgroundColor(this.color('#F1F6F5'))
-      .borderRadius(10)
-      .border({ width: 1, color: this.color(COLOR_LINE) })
+      .padding(2)
+      .borderRadius(7)
+      .backgroundColor(this.color(COLOR_PANEL_ALT))
+      .margin({ top: 2 })
+      .alignItems(VerticalAlign.Center)
 
-      if (this.detailTab === 'logs') {
-        Column({ space: 8 }) {
-          this.logToolbarCompact()
-          this.logBody(false)
-        }
-        .width('100%')
-        .layoutWeight(1)
-      } else {
-        Scroll() {
-          Column({ space: 12 }) {
-            Column({ space: 10 }) {
-              Row() {
-                Text('依赖关系')
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.color(COLOR_INK))
-                Blank()
-                Button('依赖图')
-                  .fontSize(10)
-                  .height(28)
-                  .fontColor(this.color(COLOR_INK))
-                  .backgroundColor(this.color('#E7F0EF'))
-                  .borderRadius(7)
-                  .onClick(() => {
-                    this.openDependencyGraph();
-                  })
-              }
-              .width('100%')
-              Row({ space: 10 }) {
-                Column({ space: 4 }) {
-                  Text('Requires 依赖')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_MUTED))
-                  Text(this.dependencyText(this.selectedUnit().requires))
-                    .fontSize(12)
-                    .fontColor(this.color(COLOR_INK))
-                    .width('100%')
-                    .wordBreak(WordBreak.BREAK_ALL)
-                    .copyOption(CopyOptions.LocalDevice)
-                    .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                .padding(10)
-                .backgroundColor(this.color('#F1F6F5'))
-                .borderRadius(8)
-                Column({ space: 4 }) {
-                  Text('After 启动顺序')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_MUTED))
-                  Text(this.dependencyText(this.selectedUnit().after))
-                    .fontSize(12)
-                    .fontColor(this.color(COLOR_INK))
-                    .width('100%')
-                    .wordBreak(WordBreak.BREAK_ALL)
-                    .copyOption(CopyOptions.LocalDevice)
-                    .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                .padding(10)
-                .backgroundColor(this.color('#F1F6F5'))
-                .borderRadius(8)
-              }
-              .width('100%')
-            }
-            .width('100%')
-            .padding(14)
-            .backgroundColor(this.color(COLOR_SURFACE))
-            .borderRadius(12)
-            .border({ width: 1, color: this.color(COLOR_LINE) })
-
-            Column({ space: 10 }) {
-              Text('运行配置')
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.color(COLOR_INK))
-                .width('100%')
-              Column({ space: 4 }) {
-                Text('启动命令')
-                  .fontSize(10)
-                  .fontColor(this.color(COLOR_MUTED))
-                  .width('100%')
-                Text(this.commandText(this.selectedUnit()))
-                  .fontSize(12)
-                  .fontColor(this.color(COLOR_INK))
-                  .width('100%')
-                  .maxLines(3)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .copyOption(CopyOptions.LocalDevice)
-                  .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-              }
-              .width('100%')
-              .padding(10)
-              .backgroundColor(this.color('#F1F6F5'))
-              .borderRadius(8)
-              Row({ space: 10 }) {
-                Column({ space: 4 }) {
-                  Text('自动重启次数')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_MUTED))
-                  Text('' + this.selectedUnit().restarts)
-                    .fontSize(12)
-                    .fontColor(this.color(COLOR_INK))
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                .padding(10)
-                .backgroundColor(this.color('#F1F6F5'))
-                .borderRadius(8)
-                Column({ space: 4 }) {
-                  Text('退出码')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_MUTED))
-                  Text(this.exitText(this.selectedUnit()))
-                    .fontSize(12)
-                    .fontColor(this.color(COLOR_INK))
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                .padding(10)
-                .backgroundColor(this.color('#F1F6F5'))
-                .borderRadius(8)
-              }
-              .width('100%')
-            }
-            .width('100%')
-            .padding(14)
-            .backgroundColor(this.color(COLOR_SURFACE))
-            .borderRadius(12)
-            .border({ width: 1, color: this.color(COLOR_LINE) })
-
-            Column({ space: 10 }) {
-              Text('文件与路径')
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.color(COLOR_INK))
-                .width('100%')
-              Column({ space: 4 }) {
-                Row() {
-                  Text('Unit 文件')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_MUTED))
-                  Blank()
-                  Text('点击复制')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_ACCENT))
-                }
-                .width('100%')
-                Text(this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—')
-                  .fontSize(11)
-                  .fontColor(this.color(COLOR_INK))
-                  .width('100%')
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .copyOption(CopyOptions.LocalDevice)
-                  .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-              }
-              .width('100%')
-              .padding(10)
-              .backgroundColor(this.color('#F1F6F5'))
-              .borderRadius(8)
-              .onClick(() => {
-                if (this.selectedUnit().source.length > 0) {
-                  this.copyText(this.selectedUnit().source, ' Unit 路径');
-                }
-              })
-              Column({ space: 4 }) {
-                Row() {
-                  Text('日志文件')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_MUTED))
-                  Blank()
-                  Text('点击复制')
-                    .fontSize(10)
-                    .fontColor(this.color(COLOR_ACCENT))
-                }
-                .width('100%')
-                Text(this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—')
-                  .fontSize(11)
-                  .fontColor(this.color(COLOR_INK))
-                  .width('100%')
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .copyOption(CopyOptions.LocalDevice)
-                  .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-              }
-              .width('100%')
-              .padding(10)
-              .backgroundColor(this.color('#F1F6F5'))
-              .borderRadius(8)
-              .onClick(() => {
-                if (this.selectedUnit().log_path.length > 0) {
-                  this.copyText(this.selectedUnit().log_path, '日志路径');
-                }
-              })
-              Row({ space: 8 }) {
-                Button('编辑 Unit 文件')
-                  .fontSize(11)
-                  .height(30)
-                  .fontColor(this.color(COLOR_INK))
-                  .backgroundColor(this.color('#E7F0EF'))
-                  .borderRadius(8)
-                  .onClick(() => {
-                    this.openUnitViewer(this.selectedUnit());
-                  })
-                Button('环境变量')
-                  .fontSize(11)
-                  .height(30)
-                  .fontColor(this.color(COLOR_INK))
-                  .backgroundColor(this.color('#E7F0EF'))
-                  .borderRadius(8)
-                  .onClick(() => {
-                    this.openEnvViewer();
-                  })
-              }
-              .width('100%')
-            }
-            .width('100%')
-            .padding(14)
-            .backgroundColor(this.color(COLOR_SURFACE))
-            .borderRadius(12)
-            .border({ width: 1, color: this.color(COLOR_LINE) })
+      if (this.detailTab === 'overview') {
+        Column() {
+          this.kvRow({ label: '进程 ID', value: this.pidText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '运行状态', value: this.selectedUnit().active_state + ' / ' + this.selectedUnit().sub_state, fg: this.statusColor(this.selectedUnit()) })
+          this.kvRow({ label: '退出码', value: this.exitText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '运行时长', value: this.uptimeText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '内存占用', value: this.memoryText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '重启次数', value: '' + this.selectedUnit().restarts, fg: this.color(COLOR_INK) })
+          if (this.isTimerUnit(this.selectedUnit())) {
+            this.timerTargetRow()
+            this.kvRow({ label: '下次触发', value: this.timerNextText(this.selectedUnit()), fg: this.color(COLOR_ACCENT_TEXT) })
           }
-          .width('100%')
+          this.kvRow({ label: '启动命令', value: this.commandText(this.selectedUnit()), fg: this.color(COLOR_INK) })
+          this.kvRow({ label: 'Unit 文件', value: this.selectedUnit().source.length > 0 ? this.selectedUnit().source : '—', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '日志文件', value: this.selectedUnit().log_path.length > 0 ? this.selectedUnit().log_path : '—', fg: this.color(COLOR_INK) })
         }
         .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Auto)
-        .align(Alignment.TopStart)
+        .padding(12)
+        .borderRadius(9)
+        .backgroundColor(this.color(COLOR_PANEL_ALT))
+      } else {
+        this.detailConfigSections(this.selectedUnit())
+      }
+
+      Row() {
+        Text(this.logCollapsed ? '▸' : '▾')
+          .fontSize(10)
+          .fontColor(this.color(COLOR_ACCENT))
+          .margin({ right: 4 })
+        Text('实时日志')
+          .fontSize(12)
+          .fontWeight(600)
+          .fontColor(this.color(COLOR_INK))
+        Text(this.logMetaText())
+          .fontSize(10)
+          .fontColor(this.color(COLOR_DIM))
+          .margin({ left: 8 })
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Button('复制日志')
+          .height(26)
+          .padding({ left: 8, right: 8 })
+          .fontSize(11)
+          .fontColor(this.color(COLOR_MUTED))
+          .backgroundColor(Color.Transparent)
+          .borderRadius(6)
+          .onClick(() => {
+            this.copyText(this.logDisplayText(), '日志');
+          })
+        Button('放大')
+          .height(26)
+          .padding({ left: 8, right: 8 })
+          .fontSize(11)
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .border({ width: 1, color: this.color(COLOR_BORDER) })
+          .borderRadius(6)
+          .onClick(() => {
+            this.openExpandedLog();
+          })
+        Button('···')
+          .height(26)
+          .padding({ left: 8, right: 8 })
+          .fontSize(12)
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .border({ width: 1, color: this.color(COLOR_BORDER) })
+          .borderRadius(6)
+          .bindMenu(this.logMoreMenu())
+      }
+      .width('100%')
+      .margin({ top: 2 })
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        this.logCollapsed = !this.logCollapsed;
+        this.saveLogPrefs();
+      })
+
+      if (!this.logCollapsed) {
+        this.logToolbarCompact()
+        this.logTerminalCard()
       }
     }
-    .width('100%')
-    .height('100%')
-    .padding(18)
   }
+
+  @Builder
+  inspectorPane() {
+    Column() {
+      if (this.selectedName.length > 0 && this.units.length > 0 && this.findUnit(this.selectedName) !== undefined) {
+        Scroll() {
+          Column() {
+            this.detailPane()
+          }
+          .width('100%')
+          .padding(20)
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .height('100%')
+        .align(Alignment.TopStart)
+        .scrollBar(BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring)
+      } else {
+        Column({ space: 8 }) {
+          Text('选择一个服务')
+            .fontSize(14)
+            .fontWeight(600)
+            .fontColor(this.color(COLOR_INK))
+          Text('查看详情与实时日志')
+            .fontSize(11)
+            .fontColor(this.color(COLOR_MUTED))
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding(24)
+      }
+    }
+    .width(this.inspectorWidth)
+    .height('100%')
+    .backgroundColor(this.color(COLOR_PANEL))
+  }
+
   @Builder
   lineLimitChip(limit: number) {
     Button('' + limit + ' 行')
       .fontSize(11)
       .height(28)
       .fontColor(this.logLineLimit === limit ? '#FFFFFF' : this.color(COLOR_INK))
-      .backgroundColor(this.logLineLimit === limit ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
-      .borderRadius(8)
+      .backgroundColor(this.logLineLimit === limit ? this.color(COLOR_CTA) : this.color(COLOR_PANEL_ALT))
+      .borderRadius(6)
       .margin({ right: 6, bottom: 4 })
       .onClick(() => {
         this.logLineLimit = limit;
@@ -2288,165 +3596,162 @@ struct Index {
       return this.color(COLOR_DANGER);
     }
     if (level === 'warn') {
-      return this.color(COLOR_WARNING);
+      return this.color(COLOR_ACCENT_TEXT);
     }
-    return this.color(COLOR_ACCENT);
+    return this.color(COLOR_CTA);
   }
 
   @Builder
   logLevelChip(level: string, label: string) {
     Button(label)
       .fontSize(11)
-      .height(28)
-      .fontColor(this.logLevelFilter === level ? '#FFFFFF' : this.color(COLOR_INK))
-      .backgroundColor(this.logLevelFilter === level ? this.logLevelColor(level) : this.color('#E7F0EF'))
-      .borderRadius(8)
-      .margin({ right: 6, bottom: 4 })
+      .height(26)
+      .fontColor(this.logLevelFilter === level ? '#FFFFFF' : this.logLevelColor(level))
+      .backgroundColor(this.logLevelFilter === level ? this.logLevelColor(level) : this.color(COLOR_PANEL_ALT))
+      .borderRadius(6)
+      .margin({ right: 4, bottom: 4 })
       .onClick(() => {
         this.logLevelFilter = level;
         this.saveLogPrefs();
         if (this.logFollow) {
           setTimeout(() => {
-            if (this.logExpanded) {
-              this.expandedLogScroller.scrollEdge(Edge.Bottom);
-            } else {
-              this.logScroller.scrollEdge(Edge.Bottom);
-            }
+            this.scrollLogToBottom();
           }, 60);
         }
       })
   }
 
+  private scrollLogToBottom() {
+    if (this.logExpanded) {
+      this.expandedLogScroller.scrollEdge(Edge.Bottom);
+    } else {
+      this.logScroller.scrollEdge(Edge.Bottom);
+    }
+  }
+
   @Builder
   logToolbarCompact() {
-    Row({ space: 6 }) {
-      TextInput({ placeholder: '搜索日志...', text: this.logQuery })
-        .layoutWeight(1)
-        .constraintSize({ minWidth: 120 })
-        .height(30)
-        .fontSize(12)
-        .onChange((value: string) => {
-          this.logQuery = value;
-        })
-      if (this.logQuery.length > 0) {
-        Button('×')
-          .fontSize(12)
-          .height(28)
-          .padding({ left: 8, right: 8 })
-          .fontColor(this.color(COLOR_MUTED))
+    Row({ space: 4 }) {
+      Row() {
+        TextInput({ placeholder: '搜索日志...', text: this.logQuery })
+          .fontSize(11)
+          .fontColor(this.color(COLOR_INK))
+          .placeholderColor(this.color(COLOR_DIM))
+          .height(22)
+          .width('100%')
           .backgroundColor(Color.Transparent)
-          .borderRadius(7)
-          .onClick(() => {
-            this.logQuery = '';
+          .padding(0)
+          .onChange((value: string) => {
+            this.logQuery = value;
           })
       }
-      Row({ space: 2 }) {
-        Button('全部')
-          .fontSize(10)
-          .height(26)
-          .padding({ left: 8, right: 8 })
-          .fontColor(this.logLevelFilter === 'all' ? '#FFFFFF' : this.color(COLOR_MUTED))
-          .backgroundColor(this.logLevelFilter === 'all' ? this.color(COLOR_ACCENT) : Color.Transparent)
-          .borderRadius(6)
-          .onClick(() => {
-            this.logLevelFilter = 'all';
-            this.saveLogPrefs();
-          })
-        Button('警告')
-          .fontSize(10)
-          .height(26)
-          .padding({ left: 8, right: 8 })
-          .fontColor(this.logLevelFilter === 'warn' ? '#FFFFFF' : this.color(COLOR_MUTED))
-          .backgroundColor(this.logLevelFilter === 'warn' ? this.color(COLOR_WARNING) : Color.Transparent)
-          .borderRadius(6)
-          .onClick(() => {
-            this.logLevelFilter = 'warn';
-            this.saveLogPrefs();
-          })
-        Button('错误')
-          .fontSize(10)
-          .height(26)
-          .padding({ left: 8, right: 8 })
-          .fontColor(this.logLevelFilter === 'error' ? '#FFFFFF' : this.color(COLOR_MUTED))
-          .backgroundColor(this.logLevelFilter === 'error' ? this.color(COLOR_DANGER) : Color.Transparent)
-          .borderRadius(6)
-          .onClick(() => {
-            this.logLevelFilter = 'error';
-            this.saveLogPrefs();
-          })
-      }
-      .padding(2)
-      .backgroundColor(this.color('#E7F0EF'))
-      .borderRadius(8)
+      .layoutWeight(1)
+      .height(26)
+      .padding({ left: 8, right: 6 })
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .borderRadius(6)
+      .border({ width: 1, color: this.color(COLOR_LINE) })
 
+      Button('全部')
+        .fontSize(10)
+        .height(26)
+        .padding({ left: 7, right: 7 })
+        .fontColor(this.logLevelFilter === 'all' ? '#FFFFFF' : this.color(COLOR_INK))
+        .backgroundColor(this.logLevelFilter === 'all' ? this.logLevelColor('all') : this.color(COLOR_PANEL_ALT))
+        .borderRadius(6)
+        .onClick(() => {
+          this.logLevelFilter = 'all';
+          this.saveLogPrefs();
+        })
+      Button('警告')
+        .fontSize(10)
+        .height(26)
+        .padding({ left: 7, right: 7 })
+        .fontColor(this.logLevelFilter === 'warn' ? '#FFFFFF' : this.color(COLOR_INK))
+        .backgroundColor(this.logLevelFilter === 'warn' ? this.logLevelColor('warn') : this.color(COLOR_PANEL_ALT))
+        .borderRadius(6)
+        .onClick(() => {
+          this.logLevelFilter = 'warn';
+          this.saveLogPrefs();
+        })
+      Button('错误')
+        .fontSize(10)
+        .height(26)
+        .padding({ left: 7, right: 7 })
+        .fontColor(this.logLevelFilter === 'error' ? '#FFFFFF' : this.color(COLOR_INK))
+        .backgroundColor(this.logLevelFilter === 'error' ? this.logLevelColor('error') : this.color(COLOR_PANEL_ALT))
+        .borderRadius(6)
+        .onClick(() => {
+          this.logLevelFilter = 'error';
+          this.saveLogPrefs();
+        })
       Button(this.logPaused ? '继续' : '暂停')
         .fontSize(10)
-        .height(28)
-        .padding({ left: 10, right: 10 })
+        .height(26)
+        .padding({ left: 7, right: 7 })
         .fontColor(this.logPaused ? '#FFFFFF' : this.color(COLOR_INK))
-        .backgroundColor(this.logPaused ? this.color(COLOR_WARNING) : this.color('#E7F0EF'))
-        .borderRadius(7)
+        .backgroundColor(this.logPaused ? this.color(COLOR_WARNING) : this.color(COLOR_PANEL_ALT))
+        .borderRadius(6)
         .onClick(() => {
           this.logPaused = !this.logPaused;
           this.logFollow = !this.logPaused;
           this.saveLogPrefs();
           if (!this.logPaused) {
             this.loadLog(true);
-            this.logScroller.scrollEdge(Edge.Bottom);
+            this.scrollLogToBottom();
           }
           this.statusMessage = this.logPaused ? '已暂停日志刷新' : '已继续日志刷新';
         })
-      Button('放大')
-        .fontSize(10)
-        .height(28)
-        .padding({ left: 10, right: 10 })
-        .fontColor(this.color(COLOR_INK))
-        .backgroundColor(this.color('#E7F0EF'))
-        .borderRadius(7)
-        .onClick(() => {
-          this.logMoreOpen = false;
-          this.logExpanded = true;
-          if (this.logFollow) {
-            setTimeout(() => {
-              this.expandedLogScroller.scrollEdge(Edge.Bottom);
-            }, 60);
-          }
-        })
-      Button('···')
-        .fontSize(12)
-        .fontWeight(FontWeight.Bold)
-        .height(28)
-        .padding({ left: 8, right: 8 })
-        .fontColor(this.color(COLOR_INK))
-        .backgroundColor(this.color('#E7F0EF'))
-        .borderRadius(7)
-        .bindMenu(this.logMoreMenu())
     }
     .width('100%')
-    .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+    .height(28)
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(this.color('#F1F6F5'))
-    .borderRadius(10)
+  }
+
+  @Builder
+  logTerminalCard() {
+    Scroll(this.logScroller) {
+      this.logLines(false)
+    }
+    .width('100%')
+    .height(170)
+    .backgroundColor(TERMINAL_BG)
+    .borderRadius(9)
+    .border({ width: 1, color: this.color(COLOR_LINE) })
+    .padding(10)
+    .scrollBar(BarState.Auto)
+    .align(Alignment.TopStart)
   }
 
   @Builder
   logToolbar(expanded: boolean) {
     Column({ space: 6 }) {
-      Row({ space: 6 }) {
-        TextInput({ placeholder: '搜索日志...', text: this.logQuery })
-          .height(32)
-          .fontSize(12)
-          .layoutWeight(1)
-          .onChange((value: string) => {
-            this.logQuery = value;
-          })
+      Row({ space: 8 }) {
+        Row() {
+          TextInput({ placeholder: '搜索日志...', text: this.logQuery })
+            .height(24)
+            .fontSize(12)
+            .fontColor(this.color(COLOR_INK))
+            .placeholderColor(this.color(COLOR_DIM))
+            .backgroundColor(Color.Transparent)
+            .padding(0)
+            .onChange((value: string) => {
+              this.logQuery = value;
+            })
+        }
+        .height(30)
+        .padding({ left: 10, right: 10 })
+        .backgroundColor(this.color(COLOR_PANEL))
+        .border({ width: 1, color: this.color(COLOR_LINE) })
+        .borderRadius(6)
+        .layoutWeight(1)
         if (this.logQuery.length > 0) {
           Button('清除')
             .fontSize(11)
             .height(28)
-            .backgroundColor(this.color('#E7F0EF'))
             .fontColor(this.color(COLOR_INK))
-            .borderRadius(8)
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(6)
             .onClick(() => {
               this.logQuery = '';
             })
@@ -2465,8 +3770,8 @@ struct Index {
           .fontSize(11)
           .height(28)
           .fontColor(this.logPaused ? '#FFFFFF' : this.color(COLOR_INK))
-          .backgroundColor(this.logPaused ? this.color(COLOR_WARNING) : this.color('#E7F0EF'))
-          .borderRadius(8)
+          .backgroundColor(this.logPaused ? this.color(COLOR_WARNING) : this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logPaused = !this.logPaused;
@@ -2479,47 +3784,33 @@ struct Index {
           .fontSize(11)
           .height(28)
           .fontColor(this.logFollow ? '#FFFFFF' : this.color(COLOR_INK))
-          .backgroundColor(this.logFollow ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
-          .borderRadius(8)
+          .backgroundColor(this.logFollow ? this.color(COLOR_CTA) : this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFollow = !this.logFollow;
             this.saveLogPrefs();
             if (this.logFollow) {
-              if (this.logExpanded) {
-                this.expandedLogScroller.scrollEdge(Edge.Bottom);
-              } else {
-                this.logScroller.scrollEdge(Edge.Bottom);
-              }
+              this.scrollLogToBottom();
             }
           })
         Button('刷新')
           .fontSize(11)
           .height(28)
           .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.loadLog(true);
             this.statusMessage = '已刷新日志';
           })
-        Button('复制全部')
-          .fontSize(11)
-          .height(28)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .margin({ right: 6, bottom: 4 })
-          .onClick(() => {
-            this.copyText(this.logDisplayText(), '日志');
-          })
         Button('A-')
           .fontSize(11)
           .height(28)
           .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFontSize = Math.max(9, this.logFontSize - 1);
@@ -2529,8 +3820,8 @@ struct Index {
           .fontSize(11)
           .height(28)
           .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.logFontSize = Math.min(18, this.logFontSize + 1);
@@ -2540,8 +3831,8 @@ struct Index {
           .fontSize(11)
           .height(28)
           .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             if (expanded) {
@@ -2554,8 +3845,8 @@ struct Index {
           .fontSize(11)
           .height(28)
           .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             if (expanded) {
@@ -2567,45 +3858,29 @@ struct Index {
         Button('清空日志')
           .fontSize(11)
           .height(28)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.color(COLOR_DANGER))
-          .borderRadius(8)
+          .fontColor(this.color(COLOR_DANGER))
+          .backgroundColor(this.color(COLOR_DANGER_SOFT))
+          .borderRadius(6)
           .margin({ right: 6, bottom: 4 })
           .onClick(() => {
             this.clearCurrentLog();
           })
-        if (!expanded) {
-          Button('放大')
-            .fontSize(11)
-            .height(28)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.color('#245A5F'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.logExpanded = true;
-              if (this.logFollow) {
-                setTimeout(() => {
-                  this.expandedLogScroller.scrollEdge(Edge.Bottom);
-                }, 60);
-              }
-            })
-        }
       }
       .width('100%')
     }
     .width('100%')
     .padding(8)
-    .backgroundColor(expanded ? this.color('#16303D') : this.color('#F1F6F5'))
+    .backgroundColor(this.color(COLOR_PANEL))
     .borderRadius(10)
   }
 
   @Builder
   logLines(expanded: boolean) {
-    Column({ space: 0 }) {
+    Column({ space: 1 }) {
       ForEach(this.logDisplayLines(), (line: string, index: number) => {
         Text(line.length > 0 ? line : ' ')
-          .fontSize(expanded ? this.logFontSize + 2 : this.logFontSize)
+          .fontSize(expanded ? this.logFontSize + 1 : this.logFontSize)
+          .lineHeight((expanded ? this.logFontSize + 1 : this.logFontSize) + 6)
           .fontColor(this.logLineColor(line))
           .fontFamily('monospace')
           .wordBreak(WordBreak.BREAK_ALL)
@@ -2619,219 +3894,550 @@ struct Index {
   }
 
   @Builder
-  logBody(expanded: boolean) {
-    if (expanded) {
-      Scroll(this.expandedLogScroller) {
-        this.logLines(true)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor(this.color('#0E1D2A'))
-      .borderRadius(10)
-      .padding(14)
-      .scrollBar(BarState.Auto)
-      .align(Alignment.TopStart)
-    } else {
-      Scroll(this.logScroller) {
-        this.logLines(false)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor(this.color('#0E1D2A'))
-      .borderRadius(10)
-      .padding(12)
-      .scrollBar(BarState.Auto)
-      .align(Alignment.TopStart)
+  logBody() {
+    Scroll(this.expandedLogScroller) {
+      this.logLines(true)
     }
+    .width('100%')
+    .layoutWeight(1)
+    .backgroundColor(TERMINAL_BG)
+    .borderRadius(9)
+    .padding(12)
+    .scrollBar(BarState.Auto)
+    .align(Alignment.TopStart)
   }
+
+
+  @Builder
+  consoleDrawer() {
+    Row() {
+      Circle()
+        .width(6)
+        .height(6)
+        .fill(this.actionNotice.length > 0 || this.statusMessage.includes('失败')
+          ? this.color(COLOR_DANGER) : this.color(COLOR_RUNNING))
+      Text(this.statusMessage)
+        .fontSize(11)
+        .fontColor(this.color(COLOR_MUTED))
+        .margin({ left: 8 })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .copyOption(CopyOptions.LocalDevice)
+        .layoutWeight(1)
+      Text('更新于 ' + this.lastRefresh)
+        .fontSize(10)
+        .fontColor(this.color(COLOR_DIM))
+    }
+    .width('100%')
+    .height(28)
+    .padding({ left: 14, right: 14 })
+    .backgroundColor(this.color(COLOR_PANEL))
+    .border({ width: { top: 1 }, color: this.color(COLOR_LINE) })
+    .alignItems(VerticalAlign.Center)
+  }
+
+
+  @Builder
+  winCtrlButton(kind: string) {
+    Column() {
+      if (kind === 'minimize') {
+        Row()
+          .width(10)
+          .height(1.5)
+          .backgroundColor(this.winCtrlIconColor(kind))
+      } else if (kind === 'zoom') {
+        Column() {}
+          .width(10)
+          .height(10)
+          .border({ width: 1.2, color: this.winCtrlIconColor(kind) })
+          .borderRadius(1.5)
+      } else {
+        Text('×')
+          .fontSize(16)
+          .fontColor(this.winCtrlIconColor(kind))
+          .width(14)
+          .height(18)
+          .textAlign(TextAlign.Center)
+          .lineHeight(16)
+      }
+    }
+    .width(32)
+    .height(26)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .borderRadius(5)
+    .backgroundColor(this.winCtrlBg(kind))
+    .accessibilityText(kind === 'minimize' ? '最小化窗口' : (kind === 'zoom' ? '最大化或还原窗口' : '关闭窗口到托盘'))
+    .onHover((isHover: boolean) => {
+      this.hoveredMenu = isHover ? '__win_' + kind : '';
+    })
+    .onClick(() => {
+      if (kind === 'minimize') {
+        this.emitWindowAction('minimize');
+      } else if (kind === 'zoom') {
+        this.emitWindowAction('zoom');
+      } else {
+        this.emitWindowAction('close');
+      }
+    })
+  }
+
+
+
+  private winCtrlIconColor(kind: string): ResourceColor {
+    if (kind === 'close' && this.hoveredMenu === '__win_close') {
+      return '#FFFFFF';
+    }
+    return this.color(COLOR_INK);
+  }
+
+
+  private winCtrlBg(kind: string): ResourceColor {
+    if (this.hoveredMenu === '__win_' + kind) {
+      return kind === 'close' ? '#E81123' : this.color(COLOR_HOVER);
+    }
+    return Color.Transparent;
+  }
+
+
+  @Builder
+  searchGlyph() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {}
+        .width(9)
+        .height(9)
+        .borderRadius(5)
+        .border({ width: 1.5, color: this.color(COLOR_MUTED) })
+        .offset({ x: 1, y: 1 })
+      Row() {}
+        .width(6)
+        .height(1.5)
+        .backgroundColor(this.color(COLOR_MUTED))
+        .rotate({ angle: 45 })
+        .offset({ x: 9, y: 10 })
+    }
+    .width(16)
+    .height(16)
+  }
+
+
+  @Builder
+  sidebarResizer() {
+    Column() {
+      Row()
+        .width(1)
+        .height('100%')
+        .backgroundColor(this.color(COLOR_LINE))
+    }
+    .width(6)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Color.Transparent)
+    .gesture(
+      PanGesture({ direction: PanDirection.Horizontal })
+        .onActionStart(() => {
+          this.sidebarDragStartWidth = this.sidebarWidth;
+        })
+        .onActionUpdate((event: GestureEvent) => {
+          this.sidebarWidth = Math.max(180, Math.min(320, Math.round(this.sidebarDragStartWidth + event.offsetX)));
+        })
+    )
+  }
+
+
+  @Builder
+  inspectorResizer() {
+    Column() {
+      Row()
+        .width(1)
+        .height('100%')
+        .backgroundColor(this.color(COLOR_LINE))
+    }
+    .width(6)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Color.Transparent)
+    .gesture(
+      PanGesture({ direction: PanDirection.Horizontal })
+        .onActionStart(() => {
+          this.inspectorDragStartWidth = this.inspectorWidth;
+        })
+        .onActionUpdate((event: GestureEvent) => {
+          this.inspectorWidth = Math.max(300, Math.min(480, Math.round(this.inspectorDragStartWidth - event.offsetX)));
+        })
+    )
+  }
+
+  @Builder
+  modalHeader(o: ModalHeaderOpts) {
+    Row({ space: 12 }) {
+      Column({ space: 3 }) {
+        Text(o.title)
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.color(COLOR_INK))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (o.subtitle.length > 0) {
+          Text(o.subtitle)
+            .fontSize(11)
+            .fontColor(this.color(COLOR_MUTED))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Button('关闭')
+        .fontSize(12)
+        .height(30)
+        .fontColor(this.color(COLOR_INK))
+        .backgroundColor(this.color(COLOR_PANEL_ALT))
+        .borderRadius(8)
+        .onClick(() => {
+          o.onClose();
+        })
+    }
+    .width('100%')
+    .margin({ bottom: 14 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+
+  @Builder
+  modalScrim(onClose: () => void) {
+    Column() {}
+      .width('100%')
+      .height('100%')
+      .backgroundColor('#000000')
+      .opacity(0.38)
+      .onClick(() => {
+        onClose();
+      })
+  }
+
 
   @Builder
   expandedLogPane() {
-    Column({ space: 12 }) {
-      Row({ space: 10 }) {
-        Text('日志 · ' + (this.selectedName.length > 0 ? this.selectedName : '未选择服务'))
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.color('#F2FBF9'))
-        Text(this.logMetaText())
-          .fontSize(12)
-          .fontColor(this.color('#8BA7AE'))
-        Blank()
-        Button('关闭')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.logExpanded = false;
-          })
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.logExpanded = false; })
+      Column() {
+        this.modalHeader({ title: '日志 · ' + (this.selectedName.length > 0 ? this.shortUnitName(this.selectedName) : '未选择服务'), subtitle: this.logMetaText(), onClose: () => { this.logExpanded = false; } })
+        this.logToolbar(true)
+        this.logBody()
       }
-      .width('100%')
-      this.logToolbar(true)
-      this.logBody(true)
+      .width('84%')
+      .height('84%')
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
     }
     .width('100%')
     .height('100%')
-    .padding(24)
-    .backgroundColor(this.color('#0E1D2A'))
   }
+
 
   @Builder
   newUnitPane() {
-    Column({ space: 12 }) {
-      Row({ space: 10 }) {
-        Text('新建服务')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.color('#F2FBF9'))
-        Text('保存到 ~/.config/systemd/user/<name>.service')
-          .fontSize(11)
-          .fontColor(this.color('#8BA7AE'))
-        Blank()
-        Button('创建并启用')
-          .fontSize(12)
-          .height(32)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.color(COLOR_ACCENT))
-          .borderRadius(8)
-          .onClick(() => {
-            this.createNewUnit(true);
-          })
-        Button('仅创建')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.createNewUnit(false);
-          })
-        Button('关闭')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.newUnitOpen = false;
-          })
-      }
-      .width('100%')
-      TextInput({ placeholder: '服务名称（如 my-service.service）', text: this.newUnitName })
-        .height(36)
-        .fontSize(12)
-        .onChange((value: string) => {
-          this.newUnitName = value;
-        })
-      Text('内容需包含 [Service] 与 ExecStart=；创建后自动 daemon-reload，可选同时启用开机自启')
-        .fontSize(10)
-        .fontColor(this.color('#6F8E96'))
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.newUnitOpen = false; })
+      Column() {
+        Row({ space: 10 }) {
+          Column({ space: 3 }) {
+            Text('新建服务')
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.color(COLOR_INK))
+            Text('保存到 ~/.config/systemd/user/<name>.service')
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Button('仅创建')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.createNewUnit(false);
+            })
+          Button('创建并启用')
+            .fontSize(12)
+            .height(32)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.color(COLOR_CTA))
+            .borderRadius(8)
+            .onClick(() => {
+              this.createNewUnit(true);
+            })
+          Button('关闭')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.newUnitOpen = false;
+            })
+        }
         .width('100%')
-      TextArea({ placeholder: 'Unit 文件内容', text: this.newUnitContent })
-        .fontSize(12)
-        .backgroundColor(this.color('#F1F6F5'))
-        .borderRadius(10)
-        .width('100%')
-        .layoutWeight(1)
-        .onChange((value: string) => {
-          this.newUnitContent = value;
-        })
-    }
-    .width('100%')
-    .height('100%')
-    .padding(24)
-    .backgroundColor(this.color('#0E1D2A'))
-  }
+        .margin({ bottom: 14 })
 
-  @Builder
-  unitViewerPane() {
-    Column({ space: 12 }) {
-      Row({ space: 10 }) {
-        Text('Unit 文件 · ' + this.selectedName)
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.color('#F2FBF9'))
-        Text(this.unitEditable ? '可编辑' : '只读')
+        TextInput({ placeholder: '服务名称（如 my-service.service）', text: this.newUnitName })
+          .height(36)
+          .fontSize(12)
+          .fontColor(this.color(COLOR_INK))
+          .placeholderColor(this.color(COLOR_DIM))
+          .backgroundColor(this.color(COLOR_PANEL))
+          .borderRadius(8)
+          .onChange((value: string) => {
+            this.newUnitName = value;
+          })
+        Text('内容需包含 [Service] 与 ExecStart=；创建后自动 daemon-reload，可选同时启用开机自启')
           .fontSize(11)
-          .fontColor(this.unitEditable ? this.color('#4CE0B8') : this.color('#8BA7AE'))
-        Blank()
-        Button('复制全部')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.copyText(this.unitEditable ? this.unitEditorContent : this.unitText, ' Unit 文件');
-          })
-        if (this.unitEditable) {
-          Button('保存并重载')
-            .fontSize(12)
-            .height(32)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.color(COLOR_ACCENT))
-            .borderRadius(8)
-            .onClick(() => {
-              this.saveCurrentUnit(this.selectedUnit());
-            })
-        }
-        if (this.unitEditable) {
-          Button(this.unitDeleteConfirm ? '确认删除' : '删除服务')
-            .fontSize(12)
-            .height(32)
-            .fontColor('#FFFFFF')
-            .backgroundColor(this.color(COLOR_DANGER))
-            .borderRadius(8)
-            .onClick(() => {
-              if (!this.unitDeleteConfirm) {
-                this.unitDeleteConfirm = true;
-                this.statusMessage = '再次点击确认删除 ' + this.selectedUnit().name;
-                return;
-              }
-              this.deleteCurrentUnit(this.selectedUnit());
-            })
-        }
-        Button('关闭')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.unitViewerOpen = false;
-          })
-      }
-      .width('100%')
-      Text('路径：' + this.selectedUnit().source)
-        .fontSize(11)
-        .fontColor(this.color('#8BA7AE'))
-        .width('100%')
-        .copyOption(CopyOptions.LocalDevice)
-        .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-      if (this.unitEditable) {
-        Text('仅支持编辑 ~/.config/systemd/user 下的 .service；保存需包含 ExecStart=，保存后自动 daemon-reload')
-          .fontSize(10)
-          .fontColor(this.color('#6F8E96'))
+          .fontColor(this.color(COLOR_MUTED))
           .width('100%')
-        TextArea({ placeholder: '# Unit 文件内容', text: this.unitEditorContent })
+          .margin({ top: 6, bottom: 8 })
+        TextArea({ placeholder: 'Unit 文件内容', text: this.newUnitContent })
           .fontSize(12)
-          .backgroundColor(this.color('#F1F6F5'))
+          .fontColor(this.color(COLOR_INK))
+          .fontFamily('monospace')
+          .backgroundColor(this.color(COLOR_PANEL))
           .borderRadius(10)
+          .border({ width: 1, color: this.color(COLOR_LINE) })
           .width('100%')
           .layoutWeight(1)
           .onChange((value: string) => {
-            this.unitEditorContent = value;
+            this.newUnitContent = value;
           })
-      } else {
-        Text('该 Unit 来自 Homebrew 或外部路径，只读查看；可在详情页或使用编辑器修改对应文件')
-          .fontSize(10)
-          .fontColor(this.color('#6F8E96'))
-          .width('100%')
-        Scroll() {
-          Text(this.unitText)
+      }
+      .width('76%')
+      .height('80%')
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+
+  @Builder
+  unitViewerPane() {
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.unitViewerOpen = false; })
+      Column() {
+        Row({ space: 8 }) {
+          Column({ space: 3 }) {
+            Text('Unit 文件 · ' + this.shortUnitName(this.selectedName))
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.color(COLOR_INK))
+            Text(this.selectedUnit().source)
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .copyOption(CopyOptions.LocalDevice)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Text(this.unitEditable ? '可编辑' : '只读')
+            .fontSize(11)
+            .fontColor(this.unitEditable ? this.color(COLOR_RUNNING) : this.color(COLOR_MUTED))
+          Button('复制全部')
             .fontSize(12)
-            .fontColor(this.color('#D7E8E6'))
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.copyText(this.unitEditable ? this.unitEditorContent : this.unitText, ' Unit 文件');
+            })
+          if (this.unitEditable) {
+            Button('保存并重载')
+              .fontSize(12)
+              .height(32)
+              .fontColor('#FFFFFF')
+              .backgroundColor(this.color(COLOR_CTA))
+              .borderRadius(8)
+              .onClick(() => {
+                this.saveCurrentUnit(this.selectedUnit());
+              })
+            Button(this.unitDeleteConfirm ? '确认删除' : '删除服务')
+              .fontSize(12)
+              .height(32)
+              .fontColor(this.color(COLOR_DANGER))
+              .backgroundColor(this.color(COLOR_DANGER_SOFT))
+              .borderRadius(8)
+              .onClick(() => {
+                if (!this.unitDeleteConfirm) {
+                  this.unitDeleteConfirm = true;
+                  this.statusMessage = '再次点击确认删除 ' + this.selectedUnit().name;
+                  return;
+                }
+                this.deleteCurrentUnit(this.selectedUnit());
+              })
+          }
+          Button('关闭')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.unitViewerOpen = false;
+            })
+        }
+        .width('100%')
+        .margin({ bottom: 12 })
+
+        Text(this.unitEditable
+          ? '仅支持编辑 ~/.config/systemd/user 下的 .service；保存需包含 ExecStart=，保存后自动 daemon-reload'
+          : '该 Unit 来自 Homebrew 或外部路径，只读查看；可在详情页或使用编辑器修改对应文件')
+          .fontSize(11)
+          .fontColor(this.color(COLOR_MUTED))
+          .width('100%')
+          .margin({ bottom: 8 })
+
+        if (this.unitEditable) {
+          TextArea({ placeholder: '# Unit 文件内容', text: this.unitEditorContent })
+            .fontSize(12)
+            .fontFamily('monospace')
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL))
+            .borderRadius(10)
+            .border({ width: 1, color: this.color(COLOR_LINE) })
+            .width('100%')
+            .layoutWeight(1)
+            .onChange((value: string) => {
+              this.unitEditorContent = value;
+            })
+        } else {
+          Scroll() {
+            Text(this.unitText)
+              .fontSize(12)
+              .fontColor('#D4D4D4')
+              .fontFamily('monospace')
+              .wordBreak(WordBreak.BREAK_ALL)
+              .width('100%')
+              .copyOption(CopyOptions.LocalDevice)
+              .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .backgroundColor(TERMINAL_BG)
+          .borderRadius(10)
+          .padding(14)
+          .scrollBar(BarState.Auto)
+          .align(Alignment.TopStart)
+        }
+      }
+      .width('78%')
+      .height('82%')
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+
+  @Builder
+  envViewerPane() {
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.envViewerOpen = false; })
+      Column({ space: 10 }) {
+        this.modalHeader({ title: '环境变量', subtitle: 'environment.d 编辑 + 当前 manager 环境', onClose: () => { this.envViewerOpen = false; } })
+
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.envFiles, (name: string) => {
+            Button(name)
+              .fontSize(11)
+              .height(28)
+              .fontColor(this.envEditorName === name ? '#FFFFFF' : this.color(COLOR_INK))
+              .backgroundColor(this.envEditorName === name ? this.color(COLOR_CTA) : this.color(COLOR_PANEL_ALT))
+              .borderRadius(7)
+              .margin({ right: 6, bottom: 6 })
+              .onClick(() => {
+                this.selectEnvFile(name);
+              })
+          }, (name: string) => name)
+          Button('+ 新建')
+            .fontSize(11)
+            .height(28)
+            .fontColor(this.color(COLOR_CTA))
+            .backgroundColor(this.color(COLOR_INFO_SOFT))
+            .borderRadius(7)
+            .margin({ right: 6, bottom: 6 })
+            .onClick(() => {
+              this.newEnvFile();
+            })
+        }
+        .width('100%')
+
+        Row({ space: 8 }) {
+          TextInput({ placeholder: '文件名（如 99-custom.conf）', text: this.envEditorName })
+            .height(34)
+            .fontSize(12)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL))
+            .borderRadius(8)
+            .layoutWeight(1)
+            .onChange((value: string) => {
+              this.envEditorName = value;
+            })
+          Button('保存并应用')
+            .fontSize(12)
+            .height(34)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.color(COLOR_CTA))
+            .borderRadius(8)
+            .onClick(() => {
+              this.saveEnvFile();
+            })
+          Button('复制预览')
+            .fontSize(12)
+            .height(34)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.copyText(this.envText, '环境变量');
+            })
+        }
+        .width('100%')
+
+        TextArea({ placeholder: '# KEY=VALUE', text: this.envEditorContent })
+          .height(150)
+          .fontSize(12)
+          .fontFamily('monospace')
+          .fontColor(this.color(COLOR_INK))
+          .backgroundColor(this.color(COLOR_PANEL))
+          .borderRadius(10)
+          .border({ width: 1, color: this.color(COLOR_LINE) })
+          .onChange((value: string) => {
+            this.envEditorContent = value;
+          })
+
+        Text('保存后写入 ~/.config/environment.d 并自动执行 daemon-reload；下方为当前配置与生效环境预览')
+          .fontSize(10)
+          .fontColor(this.color(COLOR_MUTED))
+          .width('100%')
+
+        Scroll() {
+          Text(this.envText)
+            .fontSize(12)
+            .fontColor('#D4D4D4')
             .fontFamily('monospace')
             .wordBreak(WordBreak.BREAK_ALL)
             .width('100%')
@@ -2840,330 +4446,411 @@ struct Index {
         }
         .width('100%')
         .layoutWeight(1)
-        .backgroundColor(this.color('#0E1D2A'))
+        .backgroundColor(TERMINAL_BG)
         .borderRadius(10)
         .padding(14)
         .scrollBar(BarState.Auto)
         .align(Alignment.TopStart)
       }
+      .width('78%')
+      .height('84%')
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
     }
     .width('100%')
     .height('100%')
-    .padding(24)
-    .backgroundColor(this.color('#0E1D2A'))
   }
 
-  @Builder
-  envViewerPane() {
-    Column({ space: 10 }) {
-      Row({ space: 10 }) {
-        Text('环境变量')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.color('#F2FBF9'))
-        Text('environment.d 编辑 + 当前 manager 环境')
-          .fontSize(11)
-          .fontColor(this.color('#8BA7AE'))
-        Blank()
-        Button('复制全部')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.copyText(this.envText, '环境变量');
-          })
-        Button('关闭')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.envViewerOpen = false;
-          })
-      }
-      .width('100%')
-
-      Row({ space: 6 }) {
-        Text('配置文件')
-          .fontSize(11)
-          .fontColor(this.color('#8BA7AE'))
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(this.envFiles, (name: string) => {
-            Button(name)
-              .fontSize(10)
-              .height(26)
-              .fontColor(this.envEditorName === name ? '#FFFFFF' : this.color(COLOR_INK))
-              .backgroundColor(this.envEditorName === name ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
-              .borderRadius(8)
-              .margin({ right: 6, bottom: 4 })
-              .onClick(() => {
-                this.selectEnvFile(name);
-              })
-          }, (name: string) => name)
-          Button('新建')
-            .fontSize(10)
-            .height(26)
-            .fontColor(this.color(COLOR_INK))
-            .backgroundColor(this.color('#E7F0EF'))
-            .borderRadius(8)
-            .margin({ right: 6, bottom: 4 })
-            .onClick(() => {
-              this.newEnvFile();
-            })
-        }
-        .layoutWeight(1)
-      }
-      .width('100%')
-
-      Row({ space: 8 }) {
-        TextInput({ placeholder: '文件名（如 99-custom.conf）', text: this.envEditorName })
-          .height(32)
-          .fontSize(12)
-          .layoutWeight(1)
-          .onChange((value: string) => {
-            this.envEditorName = value;
-          })
-        Button('保存并应用')
-          .fontSize(11)
-          .height(32)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.color(COLOR_ACCENT))
-          .borderRadius(8)
-          .onClick(() => {
-            this.saveEnvFile();
-          })
-      }
-      .width('100%')
-
-      TextArea({ placeholder: '# KEY=VALUE', text: this.envEditorContent })
-        .height(150)
-        .fontSize(12)
-        .backgroundColor(this.color('#F1F6F5'))
-        .borderRadius(10)
-        .onChange((value: string) => {
-          this.envEditorContent = value;
-        })
-
-      Text('保存后写入 ~/.config/environment.d 并自动执行 daemon-reload；下方为当前配置与生效环境预览')
-        .fontSize(10)
-        .fontColor(this.color('#6F8E96'))
-        .width('100%')
-
-      Scroll() {
-        Text(this.envText)
-          .fontSize(12)
-          .fontColor(this.color('#D7E8E6'))
-          .fontFamily('monospace')
-          .wordBreak(WordBreak.BREAK_ALL)
-          .width('100%')
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor(this.color('#0E1D2A'))
-      .borderRadius(10)
-      .padding(14)
-      .scrollBar(BarState.Auto)
-      .align(Alignment.TopStart)
-    }
-    .width('100%')
-    .height('100%')
-    .padding(24)
-    .backgroundColor(this.color('#0E1D2A'))
-  }
 
   @Builder
   dependencyGraphPane() {
-    Column({ space: 12 }) {
-      Row({ space: 10 }) {
-        Text('依赖图 · ' + this.selectedName)
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.color('#F2FBF9'))
-        Text('Requires / After 关系')
-          .fontSize(11)
-          .fontColor(this.color('#8BA7AE'))
-        Blank()
-        Button('复制全部')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.copyText(this.dependencyGraphText(), '依赖图');
-          })
-        Button('关闭')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.depGraphOpen = false;
-          })
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.depGraphOpen = false; })
+      Column() {
+        Row({ space: 8 }) {
+          Column({ space: 3 }) {
+            Text('依赖图 · ' + this.shortUnitName(this.selectedName))
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.color(COLOR_INK))
+            Text('Requires / After 关系')
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Button('复制全部')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.copyText(this.dependencyGraphText(), '依赖图');
+            })
+          Button('关闭')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.depGraphOpen = false;
+            })
+        }
+        .width('100%')
+        .margin({ bottom: 14 })
+
+        Scroll() {
+          Text(this.dependencyGraphText())
+            .fontSize(13)
+            .fontColor('#D4D4D4')
+            .fontFamily('monospace')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .width('100%')
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .backgroundColor(TERMINAL_BG)
+        .borderRadius(10)
+        .padding(14)
+        .scrollBar(BarState.Auto)
+        .align(Alignment.TopStart)
       }
-      .width('100%')
-      Scroll() {
-        Text(this.dependencyGraphText())
-          .fontSize(13)
-          .fontColor(this.color('#D7E8E6'))
-          .fontFamily('monospace')
-          .wordBreak(WordBreak.BREAK_ALL)
-          .width('100%')
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor(this.color('#0E1D2A'))
-      .borderRadius(10)
-      .padding(14)
-      .scrollBar(BarState.Auto)
-      .align(Alignment.TopStart)
+      .width('70%')
+      .height('78%')
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
     }
     .width('100%')
     .height('100%')
-    .padding(24)
-    .backgroundColor(this.color('#0E1D2A'))
   }
+
 
   @Builder
   historyPane() {
-    Column({ space: 12 }) {
-      Row({ space: 10 }) {
-        Text('操作历史')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.color('#F2FBF9'))
-        Text('最近 ' + this.historyEntries.length + ' 条')
-          .fontSize(11)
-          .fontColor(this.color('#8BA7AE'))
-        Blank()
-        Button('复制全部')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.copyText(this.historyText, '操作历史');
-          })
-        Button('清空历史')
-          .fontSize(12)
-          .height(32)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.color(COLOR_DANGER))
-          .borderRadius(8)
-          .onClick(() => {
-            this.clearHistory();
-          })
-        Button('关闭')
-          .fontSize(12)
-          .height(32)
-          .fontColor(this.color(COLOR_INK))
-          .backgroundColor(this.color('#E7F0EF'))
-          .borderRadius(8)
-          .onClick(() => {
-            this.historyOpen = false;
-          })
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.historyOpen = false; })
+      Column() {
+        Row({ space: 8 }) {
+          Column({ space: 3 }) {
+            Text('操作历史')
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.color(COLOR_INK))
+            Text('最近 ' + this.historyEntries.length + ' 条')
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Button('复制全部')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.copyText(this.historyText, '操作历史');
+            })
+          Button('清空历史')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_DANGER))
+            .backgroundColor(this.color(COLOR_DANGER_SOFT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.clearHistory();
+            })
+          Button('关闭')
+            .fontSize(12)
+            .height(32)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .borderRadius(8)
+            .onClick(() => {
+              this.historyOpen = false;
+            })
+        }
+        .width('100%')
+        .margin({ bottom: 14 })
+
+        Scroll() {
+          Text(this.historyText)
+            .fontSize(12)
+            .fontColor('#D4D4D4')
+            .fontFamily('monospace')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .width('100%')
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .backgroundColor(TERMINAL_BG)
+        .borderRadius(10)
+        .padding(14)
+        .scrollBar(BarState.Auto)
+        .align(Alignment.TopStart)
       }
-      .width('100%')
-      Scroll() {
-        Text(this.historyText)
-          .fontSize(12)
-          .fontColor(this.color('#D7E8E6'))
-          .fontFamily('monospace')
-          .wordBreak(WordBreak.BREAK_ALL)
-          .width('100%')
-          .copyOption(CopyOptions.LocalDevice)
-          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
-      }
-      .width('100%')
-      .layoutWeight(1)
-      .backgroundColor(this.color('#0E1D2A'))
-      .borderRadius(10)
-      .padding(14)
-      .scrollBar(BarState.Auto)
-      .align(Alignment.TopStart)
+      .width('72%')
+      .height('80%')
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
     }
     .width('100%')
     .height('100%')
-    .padding(24)
-    .backgroundColor(this.color('#0E1D2A'))
   }
+
+
+  @Builder
+  paletteRow(cmd: PaletteCommand, index: number) {
+    Row() {
+      Column({ space: 2 }) {
+        Text(cmd.title)
+          .fontSize(13)
+          .fontWeight(index === this.paletteIndex ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(this.color(COLOR_INK))
+        if (cmd.hint.length > 0) {
+          Text(cmd.hint)
+            .fontSize(11)
+            .fontColor(this.color(COLOR_MUTED))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      if (cmd.hint.indexOf('Ctrl') >= 0) {
+        Text(cmd.hint)
+          .fontSize(11)
+          .fontColor(this.color(COLOR_DIM))
+          .backgroundColor(this.color(COLOR_PANEL_ALT))
+          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+          .borderRadius(4)
+      }
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+    .borderRadius(8)
+    .backgroundColor(index === this.paletteIndex ? this.color(COLOR_SELECTED) : Color.Transparent)
+    .onHover((isHover: boolean) => {
+      if (isHover) {
+        this.paletteIndex = index;
+      }
+    })
+    .onClick(() => {
+      this.runPaletteCommand(cmd);
+    })
+  }
+
+
+  @Builder
+  commandPalettePane() {
+    Stack({ alignContent: Alignment.Top }) {
+      this.modalScrim(() => { this.commandPaletteOpen = false; })
+      Column({ space: 10 }) {
+        Row({ space: 10 }) {
+          Text('›')
+            .fontSize(16)
+            .fontColor(this.color(COLOR_ACCENT))
+          TextInput({ placeholder: '输入命令或服务名称…', text: this.commandPaletteQuery })
+            .id('harborCommandPaletteInput')
+            .defaultFocus(true)
+            .height(40)
+            .fontSize(14)
+            .fontColor(this.color(COLOR_INK))
+            .placeholderColor(this.color(COLOR_DIM))
+            .backgroundColor(Color.Transparent)
+            .layoutWeight(1)
+            .onChange((value: string) => {
+              this.commandPaletteQuery = value;
+              this.paletteIndex = 0;
+            })
+            .onKeyEvent((event: KeyEvent): boolean => {
+              return this.handlePaletteInputKey(event);
+            })
+            .onSubmit(() => {
+              this.runSelectedPaletteCommand();
+            })
+          Text('Esc')
+            .fontSize(10)
+            .fontColor(this.color(COLOR_MUTED))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .borderRadius(4)
+            .onClick(() => {
+              this.commandPaletteOpen = false;
+            })
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12 })
+        .borderRadius(10)
+        .backgroundColor(this.color(COLOR_PANEL))
+        .border({ width: 1, color: this.color(COLOR_BORDER) })
+        .alignItems(VerticalAlign.Center)
+
+        if (this.filteredPaletteCommands().length === 0) {
+          Text('没有匹配的命令')
+            .fontSize(12)
+            .fontColor(this.color(COLOR_MUTED))
+            .padding(16)
+        } else {
+          Scroll() {
+            Column({ space: 2 }) {
+              ForEach(this.filteredPaletteCommands(), (cmd: PaletteCommand, index: number) => {
+                this.paletteRow(cmd, index)
+              }, (cmd: PaletteCommand) => cmd.id)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .constraintSize({ maxHeight: 380 })
+          .align(Alignment.Top)
+          .scrollBar(BarState.Auto)
+        }
+      }
+      .width(560)
+      .margin({ top: 96 })
+      .padding(14)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 32, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 8 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+
+  @Builder
+  shortcutHelpPane() {
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.shortcutHelpOpen = false; })
+      Column() {
+        this.modalHeader({ title: '键盘快捷键与关于', subtitle: '服务坞 Harbor · ArkUI 服务管理器', onClose: () => { this.shortcutHelpOpen = false; } })
+        Column({ space: 0 }) {
+          this.kvRow({ label: '命令面板', value: 'Ctrl K', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '搜索服务', value: 'Ctrl F', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '刷新服务列表', value: 'Ctrl R', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '显示 / 隐藏侧边栏', value: 'Ctrl B', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '切换服务分组（全部 / 运行中 / 已停止 / 开机自启）', value: 'Ctrl 1 – Ctrl 4', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '打开完整实时日志窗口', value: 'Ctrl `', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '增大 / 缩小日志字号', value: 'Ctrl = / Ctrl -', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '重置日志字号', value: 'Ctrl 0', fg: this.color(COLOR_INK) })
+          this.kvRow({ label: '关闭弹窗 / 清空搜索', value: 'Esc', fg: this.color(COLOR_INK) })
+        }
+        .width('100%')
+        Text('Harbor 托管 systemd-userd 用户服务并驻留系统托盘；左键点击托盘图标可随时唤出主窗口。')
+          .fontSize(11)
+          .fontColor(this.color(COLOR_MUTED))
+          .width('100%')
+          .margin({ top: 14 })
+      }
+      .width(540)
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
 
   @Builder
   permissionGuide() {
-    Column({ space: 14 }) {
-      Image($r('app.media.startIcon'))
-        .width(64)
-        .height(64)
-        .borderRadius(14)
-      Text('授予文件访问权限')
-        .fontSize(24)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.color(COLOR_INK))
-      Text('服务坞需要访问本机用户目录以托管服务与定时器。请在系统设置中开启“允许访问全盘文件”后返回。')
-        .fontSize(14)
-        .fontColor(this.color(COLOR_MUTED))
-        .textAlign(TextAlign.Center)
-      if (this.needsRestart) {
-        Text('权限已开启，需要重新加载应用沙箱以立即生效。')
-          .fontSize(13)
-          .fontColor(this.color(COLOR_WARNING))
+    Column() {
+      Column({ space: 16 }) {
+        Image($r('app.media.startIcon'))
+          .width(56)
+          .height(56)
+          .borderRadius(14)
+        Text(this.needsRestart
+          ? '权限已开启'
+          : (this.waitingForGrant ? '等待开启全盘文件访问' : '允许服务坞访问本机文件'))
+          .fontSize(22)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.color(COLOR_INK))
           .textAlign(TextAlign.Center)
-        Button('立即启动服务坞')
-          .fontSize(15)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.color(COLOR_ACCENT))
-          .height(40)
-          .borderRadius(10)
-          .onClick(() => {
-            this.requestRestart();
-          })
-      } else if (this.waitingForGrant) {
-        Text('请在系统设置中开启“允许访问全盘文件”，开启后会自动进入服务坞。')
+        Text(this.needsRestart
+          ? '已获得文件访问权限，重新加载应用沙箱后即可进入服务坞。'
+          : (this.waitingForGrant
+            ? '请在系统设置中开启“允许访问全盘文件”。开启后会自动进入服务坞，无需手动重开。'
+            : '服务坞需要访问用户目录以托管本机服务与定时器。请在系统设置中开启“允许访问全盘文件”。'))
           .fontSize(13)
+          .lineHeight(20)
           .fontColor(this.color(COLOR_MUTED))
           .textAlign(TextAlign.Center)
-        Button('我已开启，立即继续')
-          .fontSize(15)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.color(COLOR_ACCENT))
-          .height(40)
-          .borderRadius(10)
-          .onClick(() => {
-            this.checkAndNotify(true);
-          })
-        Text(this.permissionBusy ? '正在打开设置…' : '重新打开系统设置')
-          .fontSize(13)
-          .fontColor(this.color(COLOR_ACCENT))
-          .onClick(() => {
-            this.requestFullDiskPermission();
-          })
-      } else {
-        Button(this.permissionBusy ? '正在打开设置…' : '前往系统设置开启')
-          .fontSize(15)
-          .fontColor('#FFFFFF')
-          .backgroundColor(this.color(COLOR_ACCENT))
-          .height(40)
-          .borderRadius(10)
-          .enabled(!this.permissionBusy)
-          .onClick(() => {
-            this.requestFullDiskPermission();
-          })
+
+        if (this.needsRestart) {
+          Button('立即启动服务坞')
+            .width('100%')
+            .height(40)
+            .fontSize(14)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.color(COLOR_CTA))
+            .borderRadius(10)
+            .onClick(() => {
+              this.requestRestart();
+            })
+        } else if (this.waitingForGrant) {
+          Button('我已开启，立即继续')
+            .width('100%')
+            .height(40)
+            .fontSize(14)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.color(COLOR_CTA))
+            .borderRadius(10)
+            .onClick(() => {
+              this.checkAndNotify(true);
+            })
+          Text(this.permissionBusy ? '正在打开设置…' : '重新打开系统设置')
+            .fontSize(13)
+            .fontColor(this.color(COLOR_CTA))
+            .onClick(() => {
+              this.requestFullDiskPermission();
+            })
+        } else {
+          Button(this.permissionBusy ? '正在打开设置…' : '前往系统设置开启')
+            .width('100%')
+            .height(40)
+            .fontSize(14)
+            .fontColor('#FFFFFF')
+            .backgroundColor(this.color(COLOR_CTA))
+            .borderRadius(10)
+            .enabled(!this.permissionBusy)
+            .onClick(() => {
+              this.requestFullDiskPermission();
+            })
+        }
+
+        if (this.permissionError.length > 0) {
+          Text(this.permissionError)
+            .fontSize(12)
+            .fontColor(this.color(COLOR_DANGER))
+            .textAlign(TextAlign.Center)
+        }
       }
-      if (this.permissionError.length > 0) {
-        Text(this.permissionError)
-          .fontSize(12)
-          .fontColor(this.color(COLOR_DANGER))
-          .textAlign(TextAlign.Center)
-      }
+      .width(440)
+      .padding(28)
+      .borderRadius(16)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
+      .alignItems(HorizontalAlign.Center)
     }
     .width('100%')
     .height('100%')
@@ -3173,303 +4860,162 @@ struct Index {
     .backgroundColor(this.color(COLOR_CANVAS))
   }
 
+  @Builder
+  statusDetailPane() {
+    Stack({ alignContent: Alignment.Center }) {
+      this.modalScrim(() => { this.statusDetailOpen = false; })
+      Column() {
+        Row({ space: 10 }) {
+          Column({ space: 3 }) {
+            Text(this.statusDetailTitle)
+              .fontSize(16)
+              .fontWeight(600)
+              .fontColor(this.color(COLOR_INK))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('systemctl --user status 实时输出')
+              .fontSize(11)
+              .fontColor(this.color(COLOR_MUTED))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Button('复制输出')
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .fontSize(12)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .border({ width: 1, color: this.color(COLOR_BORDER) })
+            .borderRadius(6)
+            .onClick(() => {
+              this.copyText(this.statusDetailText, '状态输出');
+            })
+          Button('刷新')
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .fontSize(12)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .border({ width: 1, color: this.color(COLOR_BORDER) })
+            .borderRadius(6)
+            .onClick(() => {
+              const u = this.actionNoticeUnit.length > 0 ? this.actionNoticeUnit : this.selectedName;
+              if (u.length > 0) {
+                const res = this.daemon.unitStatus(u);
+                this.statusDetailText = res.output.length > 0 ? res.output : ('status 退出码 ' + res.code);
+              }
+            })
+          Button('关闭')
+            .height(28)
+            .padding({ left: 10, right: 10 })
+            .fontSize(12)
+            .fontColor(this.color(COLOR_INK))
+            .backgroundColor(this.color(COLOR_PANEL_ALT))
+            .border({ width: 1, color: this.color(COLOR_BORDER) })
+            .borderRadius(6)
+            .onClick(() => {
+              this.statusDetailOpen = false;
+            })
+        }
+        .width('100%')
+        .margin({ bottom: 12 })
+        .alignItems(VerticalAlign.Center)
+
+        Scroll() {
+          Text(this.statusDetailText)
+            .fontSize(12)
+            .lineHeight(18)
+            .fontColor('#D4D4D4')
+            .fontFamily('monospace')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .width('100%')
+            .copyOption(CopyOptions.LocalDevice)
+            .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .backgroundColor(TERMINAL_BG)
+        .borderRadius(9)
+        .padding(14)
+        .scrollBar(BarState.Auto)
+        .align(Alignment.TopStart)
+      }
+      .width('72%')
+      .height('74%')
+      .padding(20)
+      .borderRadius(14)
+      .backgroundColor(this.color(COLOR_SURFACE))
+      .border({ width: 1, color: this.color(COLOR_BORDER) })
+      .shadow({ radius: 24, color: this.color(COLOR_BORDER), offsetX: 0, offsetY: 6 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
   build() {
     Stack() {
       if (!this.permissionGranted || this.needsRestart) {
         this.permissionGuide()
       } else {
-      Row() {
-      // Sidebar
-      Column({ space: 12 }) {
-        Row({ space: 10 }) {
-          Image($r('app.media.startIcon'))
-            .width(40)
-            .height(40)
-            .borderRadius(10)
-          Column({ space: 2 }) {
-            Text('服务坞')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.color('#F2FBF9'))
-            Text('Harbor Service Manager')
-              .fontSize(10)
-              .fontColor(this.color('#8BA7AE'))
-          }
-          .alignItems(HorizontalAlign.Start)
-        }
-        .width('100%')
-        .padding({ left: 4, right: 4, top: 6, bottom: 10 })
+        Column() {
+          this.topMenuStrip()
 
-        Text('服务')
-          .fontSize(11)
-          .fontColor(this.color('#6F8E96'))
-          .width('100%')
-          .padding({ left: 6 })
-        this.filterItem('all', '所有服务')
-        this.filterItem('active', '运行中')
-        this.filterItem('stopped', '已停止')
-        this.filterItem('enabled', '开机自启')
-        if (this.countFailed() > 0 || this.filter === 'failed') {
-          this.filterItem('failed', '异常服务')
-        }
-        if (this.filter === 'readonly') {
-          this.filterItem('readonly', '只读 Unit')
-        }
+          Row() {
+            if (this.sidebarVisible) {
+              this.sidebarPane()
+              this.sidebarResizer()
+            }
 
-        Blank()
-
-        Column({ space: 6 }) {
-          Row({ space: 8 }) {
-            Text(this.daemonPid > 0 ? '●' : '○')
-              .fontSize(11)
-              .fontColor(this.daemonPid > 0 ? this.color('#4CE0B8') : this.color('#8BA7AE'))
-            Text(this.daemonStatusLabel())
-              .fontSize(11)
-              .fontColor(this.color('#D7E8E6'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-          }
-          .width('100%')
-          if (this.autoStartupState === 'disabled') {
-            Text('开机自启未开启 · 点击去设置')
-              .fontSize(10)
-              .fontColor(this.color('#F5C77E'))
-              .width('100%')
-          } else {
-            Text(this.daemonDetailText() + ' · 托盘驻留')
-              .fontSize(9)
-              .fontColor(this.color('#6F8E96'))
-              .width('100%')
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .copyOption(CopyOptions.LocalDevice)
-          }
-        }
-        .padding(10)
-        .backgroundColor(this.color('#162F3D'))
-        .borderRadius(10)
-        .width('100%')
-        .onClick(() => {
-          if (this.autoStartupState === 'disabled') {
-            this.openAutoStartSettings();
-          }
-        })
-
-        Row({ space: 6 }) {
-          Button('主题 · ' + this.themeModeLabel())
-            .fontSize(10)
-            .height(28)
-            .fontColor(this.color('#B8C9CE'))
-            .backgroundColor(this.color('#162F3D'))
-            .borderRadius(8)
+            Row() {
+              this.centerPane()
+              this.inspectorResizer()
+              this.inspectorPane()
+            }
             .layoutWeight(1)
-            .onClick(() => {
-              this.cycleThemeMode();
-            })
-          Button('历史')
-            .fontSize(10)
-            .height(28)
-            .fontColor(this.color('#B8C9CE'))
-            .backgroundColor(this.color('#162F3D'))
-            .borderRadius(8)
-            .onClick(() => {
-              this.openHistory();
-            })
-        }
-        .width('100%')
-      }
-      .width(196)
-      .height('100%')
-      .padding(14)
-      .backgroundColor(this.color(COLOR_SIDEBAR))
-
-      // Main content
-      Column({ space: 12 }) {
-        Row({ space: 10 }) {
-          Text(this.filterTitle())
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.color(COLOR_INK))
-          Text(this.units.length + ' 个服务 · ' + this.countActive() + ' 运行中')
-            .fontSize(12)
-            .fontColor(this.color(COLOR_MUTED))
-          Blank()
-          if (this.countFailed() > 0 && this.filter !== 'failed') {
-            Button('查看异常 (' + this.countFailed() + ')')
-              .fontSize(12)
-              .fontColor('#FFFFFF')
-              .backgroundColor(this.color(COLOR_DANGER))
-              .height(32)
-              .padding({ left: 12, right: 12 })
-              .borderRadius(8)
-              .onClick(() => {
-                this.filter = 'failed';
-              })
+            .height('100%')
           }
-          if (this.pendingEnabledCount() > 0 || this.startingEnabled) {
-            Button(this.startEnabledButtonLabel())
-              .fontSize(12)
-              .fontColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? '#FFFFFF' : this.color(COLOR_MUTED))
-              .backgroundColor(this.pendingEnabledCount() > 0 && !this.startingEnabled ? this.color(COLOR_ACCENT) : this.color('#E7F0EF'))
-              .height(32)
-              .padding({ left: 12, right: 12 })
-              .borderRadius(8)
-              .enabled(!this.startingEnabled && this.pendingEnabledCount() > 0)
-              .onClick(() => {
-                this.startAllEnabled();
-              })
-          }
-          Button('刷新')
-            .fontSize(12)
-            .fontColor(this.color(COLOR_MUTED))
-            .backgroundColor(this.color(COLOR_SURFACE))
-            .height(32)
-            .padding({ left: 12, right: 12 })
-            .borderRadius(8)
-            .border({ width: 1, color: this.color(COLOR_LINE) })
-            .onClick(() => {
-              this.refresh(true);
-            })
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-
-        Row({ space: 14 }) {
-          // Service list
-          Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              TextInput({ placeholder: '搜索服务名称、描述或命令', text: this.query })
-                .height(36)
-                .fontSize(13)
-                .layoutWeight(1)
-                .backgroundColor(this.color(COLOR_SURFACE))
-                .borderRadius(9)
-                .border({ width: 1, color: this.color(COLOR_LINE) })
-                .onChange((value: string) => {
-                  this.query = value;
-                })
-              Button('+ 新建')
-                .fontSize(12)
-                .height(36)
-                .padding({ left: 12, right: 12 })
-                .fontColor(this.color(COLOR_INK))
-                .backgroundColor(this.color(COLOR_SURFACE))
-                .borderRadius(9)
-                .border({ width: 1, color: this.color(COLOR_LINE) })
-                .onClick(() => {
-                  this.openNewUnit();
-                })
-            }
-            .width('100%')
-            if (this.filteredUnits().length === 0) {
-              Column({ space: 8 }) {
-                Text('○')
-                  .fontSize(32)
-                  .fontColor(this.color('#9EB0B4'))
-                Text(this.units.length === 0 ? '还没有发现服务' : '没有匹配的服务')
-                  .fontSize(14)
-                  .fontColor(this.color(COLOR_MUTED))
-                Text('在 ~/.config/systemd/user 或 Homebrew opt 中添加 .service 单元')
-                  .fontSize(11)
-                  .fontColor(this.color('#8A9A9E'))
-                  .textAlign(TextAlign.Center)
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .justifyContent(FlexAlign.Center)
-              .padding(20)
-            } else {
-              List({ space: 8 }) {
-                ForEach(this.filteredUnits(), (unit: ServiceUnit) => {
-                  ListItem() {
-                    this.serviceRow(unit)
-                  }
-                }, (unit: ServiceUnit) => this.serviceRowKey(unit))
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .scrollBar(BarState.Auto)
-              .edgeEffect(EdgeEffect.Spring)
-            }
-          }
-          .width('37%')
-          .height('100%')
-
-          // Detail
-          Column() {
-            if (this.selectedName.length > 0 && this.units.length > 0) {
-              this.detailPane()
-            } else {
-              Column({ space: 10 }) {
-                Text('服务详情')
-                  .fontSize(18)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.color(COLOR_INK))
-                Text('选择一个服务查看运行状态、启动命令和日志。')
-                  .fontSize(13)
-                  .fontColor(this.color(COLOR_MUTED))
-              }
-              .width('100%')
-              .height('100%')
-              .justifyContent(FlexAlign.Center)
-            }
-          }
+          .width('100%')
           .layoutWeight(1)
-          .height('100%')
-          .backgroundColor(this.color(COLOR_SURFACE))
-          .borderRadius(16)
-          .border({ width: 1, color: this.color(COLOR_LINE) })
-        }
-        .width('100%')
-        .layoutWeight(1)
 
-        Row() {
-          Text(this.statusMessage)
-            .fontSize(11)
-            .fontColor(this.color(COLOR_MUTED))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .copyOption(CopyOptions.LocalDevice)
-            .layoutWeight(1)
-          Text('Harbor · ' + this.daemon.prefixPath())
-            .fontSize(10)
-            .fontColor(this.color('#8A9A9E'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          this.consoleDrawer()
         }
         .width('100%')
-        .padding({ left: 4, right: 4 })
-      }
-        .layoutWeight(1)
         .height('100%')
-        .padding(20)
         .backgroundColor(this.color(COLOR_CANVAS))
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(this.color(COLOR_CANVAS))
-      if (this.logExpanded) {
-        this.expandedLogPane()
-      }
-      if (this.unitViewerOpen) {
-        this.unitViewerPane()
-      }
-      if (this.envViewerOpen) {
-        this.envViewerPane()
-      }
-      if (this.newUnitOpen) {
-        this.newUnitPane()
-      }
-      if (this.historyOpen) {
-        this.historyPane()
-      }
-      if (this.depGraphOpen) {
-        this.dependencyGraphPane()
-      }
+
+        if (this.logExpanded) {
+          this.expandedLogPane()
+        }
+        if (this.unitViewerOpen) {
+          this.unitViewerPane()
+        }
+        if (this.envViewerOpen) {
+          this.envViewerPane()
+        }
+        if (this.newUnitOpen) {
+          this.newUnitPane()
+        }
+        if (this.historyOpen) {
+          this.historyPane()
+        }
+        if (this.depGraphOpen) {
+          this.dependencyGraphPane()
+        }
+        if (this.commandPaletteOpen) {
+          this.commandPalettePane()
+        }
+        if (this.shortcutHelpOpen) {
+          this.shortcutHelpPane()
+        }
+        if (this.statusDetailOpen) {
+          this.statusDetailPane()
+        }
       }
     }
     .width('100%')
     .height('100%')
+    .onKeyEvent((event: KeyEvent) => {
+      this.handleKeyEvent(event);
+    })
   }
 }
