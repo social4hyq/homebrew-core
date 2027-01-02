@@ -145,8 +145,12 @@ class BrewuiDesktop < Formula
     # Write the formula version and a monotonic versionCode before assembling the package.
     app_scope = buildpath/"AppScope/app.json5"
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 14
+    code_revision = revision.to_i
+    in_range = major.between?(0, 8) && minor.between?(0, 249) &&
+               patch.between?(0, 9_999) && code_revision.between?(0, 99)
+    odie "versionCode component out of range" unless in_range
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace app_scope, /"versionCode":\s*\d+/, "\"versionCode\": #{version_code}"
     inreplace app_scope, /"versionName":\s*"[^"]+"/, "\"versionName\": \"#{version}\""
 
