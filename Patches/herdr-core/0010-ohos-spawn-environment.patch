@@ -1,0 +1,121 @@
+diff --git a/crates/herdr-core/src/platform/mod.rs b/crates/herdr-core/src/platform/mod.rs
+--- a/crates/herdr-core/src/platform/mod.rs
++++ b/crates/herdr-core/src/platform/mod.rs
+@@ -479,18 +479,98 @@ pub(crate) fn restored_environment(
+     env
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn ohos_normalize_path(value: &str) -> Option<String> {
++    use std::path::{Component, Path, PathBuf};
++    if !value.starts_with('/') {
++        return None;
++    }
++    let mut out = PathBuf::from("/");
++    for part in Path::new(value).components() {
++        match part {
++            Component::RootDir | Component::CurDir => {}
++            Component::ParentDir => { out.pop(); }
++            Component::Normal(piece) => out.push(piece),
++            Component::Prefix(_) => return None,
++        }
++    }
++    Some(out.to_string_lossy().into_owned())
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_inside(path: &str, root: &str) -> bool {
++    path == root || path.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_sandbox_path(path: &str) -> bool {
++    let alias = path.strip_prefix("/data/storage/el").is_some_and(|rest| {
++        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
++        rest == "/base" || rest == "/bundle" || rest.starts_with("/base/") || rest.starts_with("/bundle/")
++    });
++    let physical = path.strip_prefix("/data/app/el").is_some_and(|rest| {
++        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
++        let rest = rest.strip_prefix('/').unwrap_or("");
++        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
++        rest.starts_with("/base") || rest.starts_with("/bundle")
++    });
++    ohos_inside(path, "/data/storage/el2/base") || ohos_inside(path, "/data/storage/el1/bundle")
++        || alias || physical
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_host_path(name: &str, value: &str, home: Option<&str>) -> Option<String> {
++    let path = ohos_normalize_path(value)?;
++    if ohos_sandbox_path(&path) {
++        return None;
++    }
++    if matches!(name, "TMPDIR" | "XDG_RUNTIME_DIR") {
++        if let Some(home) = home.and_then(ohos_normalize_path) {
++            if home != "/" && ohos_inside(&path, &home) {
++                return None;
++            }
++        }
++    }
++    Some(path)
++}
++
++#[cfg(target_env = "ohos")]
++fn ohos_host_library_path(value: Option<&String>, bundle_dirs: &[&str]) -> Option<String> {
++    let roots: Vec<String> = bundle_dirs.iter().filter_map(|dir| ohos_normalize_path(dir)).collect();
++    let dirs = value?.split(':').filter_map(ohos_normalize_path)
++        .filter(|dir| !ohos_sandbox_path(dir) && !roots.iter().any(|root| ohos_inside(dir, root)))
++        .collect::<Vec<_>>().join(":");
++    (!dirs.is_empty()).then_some(dirs)
++}
++
+ /// The core's environment as programs get it: never an ssh login's marks,
+ /// and on Linux the login session as the user manager has it now.
+ pub async fn program_env() -> std::collections::BTreeMap<String, String> {
+     #[allow(unused_mut)]
+     let mut env: std::collections::BTreeMap<String, String> = utf8_vars().collect();
+     #[cfg(target_os = "linux")]
+-    {
++    if !cfg!(target_env = "ohos") || std::env::var_os("HERDR_CORE_MANAGED").is_some() {
+         env.retain(|k, _| !systemd::SERVICE.contains(&k.as_str()));
+         if let Ok(Some(manager)) = tokio::task::spawn_blocking(systemd::manager_env).await {
+             systemd::apply_session(&mut env, &manager);
+         }
+     }
++    #[cfg(target_env = "ohos")]
++    {
++        let home = env.get("HOME").and_then(|value| ohos_host_path("HOME", value, None));
++        for key in ["HOME", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"] {
++            let cleaned = env.get(key).and_then(|value| ohos_host_path(key, value, home.as_deref()));
++            match cleaned {
++                Some(value) => { env.insert(key.into(), value); }
++                None => { env.remove(key); }
++            }
++        }
++        let bundle_dirs = ["/data/storage/el1/bundle", "/data/storage/el2/base"];
++        match ohos_host_library_path(env.get("LD_LIBRARY_PATH"), &bundle_dirs) {
++            Some(path) => { env.insert("LD_LIBRARY_PATH".into(), path); }
++            None => { env.remove("LD_LIBRARY_PATH"); }
++        }
++    }
+     #[cfg(windows)]
+     {
+         env = tokio::task::spawn_blocking(move || {
+diff --git a/crates/herdr-core/src/platform/unix.rs b/crates/herdr-core/src/platform/unix.rs
+--- a/crates/herdr-core/src/platform/unix.rs
++++ b/crates/herdr-core/src/platform/unix.rs
+@@ -893,6 +893,14 @@
+         .stdin(Stdio::from(slave.try_clone()?))
+         .stdout(Stdio::from(slave.try_clone()?))
+         .stderr(Stdio::from(slave));
++    #[cfg(target_env = "ohos")]
++    {
++        let bundle_dirs = ["/data/storage/el1/bundle", "/data/storage/el2/base"];
++        match super::ohos_host_library_path(env.get("LD_LIBRARY_PATH"), &bundle_dirs) {
++            Some(path) => { cmd.env("LD_LIBRARY_PATH", path); }
++            None => { cmd.env_remove("LD_LIBRARY_PATH"); }
++        }
++    }
+     unsafe {
+         cmd.pre_exec(|| {
+             // OHOS: user storage is shared through the file-manager group, and a
