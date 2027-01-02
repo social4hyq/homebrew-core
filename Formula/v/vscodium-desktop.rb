@@ -358,7 +358,8 @@ class VscodiumDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/vscodium-desktop/app-package.json").read)
     assert_equal "com.social4hyq.vscodium", package_spec["bundle_id"]
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
                  package_spec.fetch("sideload_permissions").sort
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -378,14 +379,17 @@ class VscodiumDesktop < Formula
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal true, manifest.dig("module", "extractNativeLibs")
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
                  manifest.dig("module", "requestPermissions").map { |p| p["name"] }.sort
 
     acl_overlay = JSON.parse((pkgshare/"ohos/module-acl.json").read)
+    acl_names = acl_overlay.dig("module", "requestPermissions").map { |p| p["name"] }
+    assert_includes acl_names, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     acl_permissions = acl_overlay.dig("module", "requestPermissions").map { |p| p["name"] }
-    assert_equal manifest.dig("module", "requestPermissions").size + 3, acl_permissions.size
+    assert_equal manifest.dig("module", "requestPermissions").size + 2, acl_permissions.size
     acl_copy = JSON.parse(JSON.generate(acl_overlay))
     base_copy = JSON.parse(JSON.generate(manifest))
     acl_copy["module"].delete("requestPermissions")

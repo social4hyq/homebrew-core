@@ -5,6 +5,8 @@
   "base_hap": "libexec/vscodium-desktop-unsigned.hap",
   "sideload_permissions": [
     "ohos.permission.INTERNET",
-    "ohos.permission.GET_NETWORK_INFO"
+    "ohos.permission.GET_NETWORK_INFO",
+    "ohos.permission.CUSTOM_SANDBOX",
+    "ohos.permission.ACCESS_USER_FULL_DISK"
   ]
 }
