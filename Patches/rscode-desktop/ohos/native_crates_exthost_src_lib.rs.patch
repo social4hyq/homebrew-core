@@ -15,77 +15,7 @@
          let name = match self {
              Runtime::Bun => "bun",
              Runtime::Node => "node",
-@@ -211,14 +219,33 @@
-     CannotRun(String),
- }
- 
-+/// Captures a runtime version probe without opening `/dev/null` read-write;
-+/// the OpenHarmony weak sandbox rejects that when `Command::output` builds its
-+/// null stdin, which would hide a perfectly runnable bundled Bun.
-+fn version_output(exe: &Path, arg: &str) -> std::io::Result<std::process::Output> {
-+    use std::process::Stdio;
-+    let mut command = Command::new(exe);
-+    command.arg(arg).stdin(Stdio::inherit()).stdout(Stdio::piped()).stderr(Stdio::piped());
-+    hide_console(&mut command);
-+    command.spawn()?.wait_with_output()
-+}
-+
-+#[cfg(all(target_os = "linux", target_env = "ohos"))]
-+fn ohos_debug_log(line: &str) {
-+    if let Some(dir) = std::env::var_os("RSCODE_USER_DATA") {
-+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(Path::new(&dir).join("exthost-process.log")) {
-+            let _ = writeln!(file, "[native] {line}");
-+        }
-+    }
-+}
-+#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
-+fn ohos_debug_log(_line: &str) {}
-+
- fn check_bun(exe: &Path) -> BunCheck {
-     let (major, minor, patch) = MIN_BUN_VERSION;
-     let needs = format!("the extension host needs Bun {major}.{minor}.{patch} or newer");
-     let remedy = format!("the packaged app bundles Bun {major}.{minor}.{patch}, or put a newer Bun first on PATH");
--    let mut version = Command::new(exe);
--    version.arg("--version");
--    hide_console(&mut version);
--    match version.output() {
-+    match version_output(exe, "--version") {
-         Ok(output) if output.status.success() => {
-             let found = String::from_utf8_lossy(&output.stdout);
-             let found = found.trim();
-@@ -244,10 +271,7 @@
- 
- /// Whether `exe` is a Node the extension host runs on.
- fn node_runs(exe: &Path) -> bool {
--    let mut version = Command::new(exe);
--    version.arg("--version");
--    hide_console(&mut version);
--    version.output().is_ok_and(|output| output.status.success() && parse_version(&String::from_utf8_lossy(&output.stdout)).is_some_and(|version| version >= MIN_NODE_VERSION))
-+    version_output(exe, "--version").is_ok_and(|output| output.status.success() && parse_version(&String::from_utf8_lossy(&output.stdout)).is_some_and(|version| version >= MIN_NODE_VERSION))
- }
- 
- /// The runtime the host starts on. A Bun that does not run at all falls back to a Node that does, as `--node` would
-@@ -735,7 +759,18 @@
-         let socket_path = PathBuf::from(pipe::random_ipc_handle());
-         let mut listener = Listener::bind(&socket_path)?;
- 
--        let mut command = background_command(runtime.executable());
-+        let executable = runtime.executable();
-+        ohos_debug_log(&format!("spawn runtime={runtime:?} exe={} socket={}", executable.display(), socket_path.display()));
-+        let mut command = background_command(executable);
-+        #[cfg(all(target_os = "linux", target_env = "ohos"))]
-+        if let Some(dir) = std::env::var_os("RSCODE_USER_DATA") {
-+            if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(Path::new(&dir).join("exthost-process.log")) {
-+                if let Ok(err) = file.try_clone() {
-+                    command.stdout(std::process::Stdio::from(file));
-+                    command.stderr(std::process::Stdio::from(err));
-+                }
-+            }
-+        }
-         match std::env::current_exe() {
-             Ok(path) => command.env("VSCODE_EXEC_PATH", path),
-             Err(_) => command.env_remove("VSCODE_EXEC_PATH"),
-@@ -749,10 +784,24 @@
+@@ -749,8 +757,21 @@
              .env("VSCODE_EXTHOST_IPC_HOOK", &socket_path)
              .env("VSCODE_HANDLES_UNCAUGHT_ERRORS", "true")
              // Bun uploads crash reports to bun.report unless DO_NOT_TRACK is set; the port sends nothing.
@@ -108,7 +38,4 @@
 +        command.envs(options.extra_env);
          hide_console(&mut command);
          let result = Self::handshake(&mut command, &mut listener, options.inbox, init_data, &mut lifetime);
-+        ohos_debug_log(&format!("handshake ok={}", result.is_ok()));
          // The listener accepts exactly one connection. Remove its name even when spawn or the handshake failed.
-         #[cfg(unix)]
-         let _ = std::fs::remove_file(socket_path);
