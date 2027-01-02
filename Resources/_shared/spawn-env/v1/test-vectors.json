@@ -1,0 +1,36 @@
+[
+  {
+    "name": "shell sandbox aliases and session sockets under shared home",
+    "parent": {
+      "HOME": "/storage/Users/currentUser",
+      "TMPDIR": "/storage/Users/currentUser/tmp",
+      "XDG_RUNTIME_DIR": "/data/storage/el2/base/cache",
+      "XDG_CONFIG_HOME": "/data/storage/el2/base/haps/entry/files/config",
+      "LD_LIBRARY_PATH": "/data/storage/el1/bundle/libs:/usr/lib::relative"
+    },
+    "options": {
+      "defaults": {"TMPDIR": "/private/tmp", "XDG_RUNTIME_DIR": "/private/tmp"}
+    },
+    "expected": {
+      "HOME": "/storage/Users/currentUser",
+      "TMPDIR": "/private/tmp",
+      "XDG_RUNTIME_DIR": "/private/tmp",
+      "LD_LIBRARY_PATH": "/usr/lib"
+    }
+  },
+  {
+    "name": "no brew and relative or physical sandbox host paths",
+    "parent": {
+      "HOME": "relative",
+      "XDG_CONFIG_HOME": "/data/app/el2/100/base/com.example.shell/files",
+      "LD_LIBRARY_PATH": "/private/lib/subdir:/private/library:/private/other/../lib"
+    },
+    "options": {"defaults": {"HOME": "/private/home"}, "bundleLibraryDirs": ["/private/lib"]},
+    "expected": {"HOME": "/private/home", "LD_LIBRARY_PATH": "/private/library"}
+  },
+  {
+    "name": "usable host XDG directories",
+    "parent": {"HOME": "/home/user", "TMPDIR": "/tmp/app/", "XDG_RUNTIME_DIR": "/run/user/100", "XDG_CONFIG_HOME": "/home/user/.config"},
+    "expected": {"HOME": "/home/user", "TMPDIR": "/tmp/app", "XDG_RUNTIME_DIR": "/run/user/100", "XDG_CONFIG_HOME": "/home/user/.config"}
+  }
+]

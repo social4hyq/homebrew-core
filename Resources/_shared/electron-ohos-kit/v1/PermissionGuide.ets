@@ -22,13 +22,13 @@ struct PermissionGuide {
 
   aboutToAppear(): void {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    context.eventHub.on('orcaRestartRequired', this.onRestartRequired);
+    context.eventHub.on('__RESTART_REQUIRED__', this.onRestartRequired);
   }
 
   aboutToDisappear(): void {
     this.stopPolling();
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    context.eventHub.off('orcaRestartRequired', this.onRestartRequired);
+    context.eventHub.off('__RESTART_REQUIRED__', this.onRestartRequired);
   }
 
   onPageShow(): void {
@@ -76,7 +76,7 @@ struct PermissionGuide {
 
   private notifyPermissionGranted(): void {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    context.eventHub.emit('orcaPermissionGranted');
+    context.eventHub.emit('__PERMISSION_GRANTED__');
   }
 
   private checkAndNotify(showHintWhenDenied: boolean): void {
@@ -93,7 +93,7 @@ struct PermissionGuide {
 
   private requestRestart(): void {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    context.eventHub.emit('orcaRestartApp');
+    context.eventHub.emit('__RESTART_APP__');
   }
 
   private async requestFullDiskPermission(): Promise<void> {
@@ -131,46 +131,46 @@ struct PermissionGuide {
 
         Text(this.needsRestart
           ? '权限已开启'
-          : (this.waitingForGrant ? '等待开启全盘文件访问' : '允许 Orca 访问本机文件'))
+          : (this.waitingForGrant ? '等待开启全盘文件访问' : '允许 __APP_NAME__ 访问本机文件'))
           .fontSize(22)
           .fontWeight(FontWeight.Medium)
           .fontColor('#eeeeee')
           .textAlign(TextAlign.Center)
 
         Text(this.needsRestart
-          ? '已获得全盘文件访问权限，重新加载应用后即可进入 Orca。'
+          ? '已获得全盘文件访问权限，重新加载应用后即可进入 __APP_NAME__。'
           : (this.waitingForGrant
-            ? '请在系统设置中开启“允许访问全盘文件”。开启后会自动进入 Orca，无需手动重开。'
-            : 'Orca 需要访问本机用户目录以启动运行时并打开项目。仅需在首次启动时开启一次“允许访问全盘文件”。'))
+            ? '请在系统设置中开启“允许访问全盘文件”。开启后会自动进入 __APP_NAME__，无需手动重开。'
+            : '__PERMISSION_REASON__仅需在首次启动时开启一次“允许访问全盘文件”。'))
           .fontSize(14)
           .lineHeight(22)
           .fontColor('#a0a8b0')
           .textAlign(TextAlign.Center)
 
         if (this.needsRestart) {
-          Button('立即启动 Orca')
+          Button('立即启动 __APP_NAME__')
             .width('100%')
             .height(40)
-            .backgroundColor('#2f80ed')
+            .backgroundColor('__BUTTON_COLOR__')
             .fontColor('#ffffff')
             .onClick(() => { this.requestRestart(); })
         } else if (this.waitingForGrant) {
           Button('我已开启，立即继续')
             .width('100%')
             .height(40)
-            .backgroundColor('#2f80ed')
+            .backgroundColor('__BUTTON_COLOR__')
             .fontColor('#ffffff')
             .onClick(() => { this.checkAndNotify(true); })
           Text(this.busy ? '正在打开设置…' : '重新打开系统设置')
             .fontSize(14)
-            .fontColor('#6cb2ff')
+            .fontColor('__LINK_COLOR__')
             .onClick(() => { this.requestFullDiskPermission(); })
         } else {
           Button(this.busy ? '正在打开设置…' : '前往系统设置开启')
             .width('100%')
             .height(40)
             .enabled(!this.busy)
-            .backgroundColor('#2f80ed')
+            .backgroundColor('__BUTTON_COLOR__')
             .fontColor('#ffffff')
             .onClick(() => { this.requestFullDiskPermission(); })
         }
