@@ -539,6 +539,8 @@ def fetch_metadata_docs(repo, token):
         if not releases:
             break
         for release in releases:
+            if release.get("draft") or release.get("prerelease"):
+                continue
             for asset in release.get("assets") or []:
                 asset_name = asset.get("name", "")
                 if not asset_name.endswith(".app.json"):

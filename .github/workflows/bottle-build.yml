@@ -81,12 +81,17 @@ on:
         required: false
         type: string
         default: ''
+      promote_from_sha:
+        required: false
+        type: string
+        default: ''
 
 defaults:
   run:
     shell: bash -euo pipefail {0}
 
 permissions:
+  actions: read
   contents: write
   pull-requests: read
 
@@ -109,6 +114,9 @@ env:
   RUN_NUMBER: ${{ github.run_number }}
   # PR 0b: forwarded to bottle.sh; only consumed on the upload=false branch.
   PRIVATE_ROOT_URL: ${{ inputs.private_root_url }}
+  # When set with upload=true, attempt to promote staged artifacts from the
+  # merged PR's head SHA before falling back to a full source build.
+  PROMOTE_FROM_SHA: ${{ inputs.promote_from_sha }}
 
 jobs:
   build:
@@ -133,10 +141,20 @@ jobs:
       - name: Start OHOS container
         run: .github/scripts/setup-container.sh
 
+      - name: Try promoting staged PR artifacts
+        id: promote
+        if: inputs.upload && inputs.promote_from_sha != ''
+        env:
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/promote-bottle.sh stage
+
       - name: Build from source
+        if: steps.promote.outputs.promoted != 'true'
         run: .github/scripts/build.sh
 
       - name: brew test gate
+        if: steps.promote.outputs.promoted != 'true'
         run: .github/scripts/test-gate.sh
 
       - name: Failure diagnostics
@@ -148,6 +166,7 @@ jobs:
 
       - name: Bottle
         id: bottle
+        if: steps.promote.outputs.promoted != 'true'
         env:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
         run: .github/scripts/bottle.sh
@@ -156,7 +175,7 @@ jobs:
       # Linux container (it needs OHOS system libraries), so pack-app.sh signs
       # on the runner with the upstream Java implementation instead.
       - name: Set up Java for embedded HAP signing
-        if: hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
+        if: steps.promote.outputs.promoted != 'true' && hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: corretto
@@ -169,20 +188,20 @@ jobs:
       # .app (an unsigned HAP cannot be installed).
       - name: Resolve per-formula signing secret
         id: app_signing_secret
-        if: hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
+        if: steps.promote.outputs.promoted != 'true' && hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
         run: |
           name=$(printf '%s' "$FORMULA" | LC_ALL=C tr '[:lower:]' '[:upper:]' | LC_ALL=C sed 's/[^A-Z0-9]/_/g')
           echo "name=APP_SIGN_MATERIAL_${name}" >> "$GITHUB_OUTPUT"
 
       - name: Package embedded .hap/.app
         id: app_package
-        if: success()
+        if: success() && steps.promote.outputs.promoted != 'true'
         env:
           APP_SIGN_MATERIAL_JSON: ${{ secrets[steps.app_signing_secret.outputs.name] || secrets.APP_SIGN_MATERIAL_JSON }}
         run: .github/scripts/pack-app.sh
 
       - name: Require a signed desktop candidate
-        if: env.DESKTOP_CANDIDATE == 'true' && hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
+        if: steps.promote.outputs.promoted != 'true' && env.DESKTOP_CANDIDATE == 'true' && hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
         env:
           SIGNED: ${{ steps.app_package.outputs.signed }}
         run: |
@@ -203,7 +222,7 @@ jobs:
             { echo "::error::PR is draft or closed; publishing has been skipped"; exit 1; }
 
       - name: Upload embedded app artifacts
-        if: success() && steps.app_package.outputs.packaged == 'true'
+        if: success() && steps.promote.outputs.promoted != 'true' && steps.app_package.outputs.packaged == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.DESKTOP_CANDIDATE == 'true' && 'candidate-app' || 'app' }}-${{ inputs.formula }}-run${{ github.run_number }}
@@ -218,7 +237,7 @@ jobs:
       # bottle. Publish-side tooling (NativeAOT apps, Avalonia-on-OHOS)
       # needs them, so keep them as a separate workflow artifact.
       - name: Collect .NET nupkg artifacts
-        if: success() && env.FORMULA == 'dotnet'
+        if: success() && steps.promote.outputs.promoted != 'true' && env.FORMULA == 'dotnet'
         run: |
           mkdir -p nupkg-out
           # The build runs inside brew's Linux sandbox under HOMEBREW_TEMP;
@@ -244,7 +263,7 @@ jobs:
           done < nupkg-list.uniq
 
       - name: Upload .NET nupkg artifacts
-        if: success() && env.FORMULA == 'dotnet'
+        if: success() && steps.promote.outputs.promoted != 'true' && env.FORMULA == 'dotnet'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dotnet-nupkgs-run${{ github.run_number }}
@@ -264,7 +283,7 @@ jobs:
       # warning here, not an error — otherwise every future dotnet version
       # bump would go red and block its bottle publish.
       - name: Collect OHOS ilc artifacts
-        if: success() && env.FORMULA == 'dotnet'
+        if: success() && steps.promote.outputs.promoted != 'true' && env.FORMULA == 'dotnet'
         run: |
           mkdir -p ilc-out
           BTMP=$(docker exec "$CONTAINER" bash -lc "brew ruby -e 'puts HOMEBREW_TEMP'")
@@ -295,7 +314,7 @@ jobs:
           du -sh ilc-out/
 
       - name: Upload OHOS ilc artifacts
-        if: success() && env.FORMULA == 'dotnet'
+        if: success() && steps.promote.outputs.promoted != 'true' && env.FORMULA == 'dotnet'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dotnet-ohos-ilc-run${{ github.run_number }}
@@ -321,7 +340,7 @@ jobs:
           # every push (main or a PR branch) uses this admin PAT instead —
           # one code path, no branching on which ref needs which token.
           BOT_PUSH_TOKEN: ${{ secrets.BOT_PUSH_TOKEN }}
-          TAG: ${{ steps.bottle.outputs.tag }}
+          TAG: ${{ steps.promote.outputs.tag || steps.bottle.outputs.tag }}
           REASON: ${{ inputs.reason }}
         run: .github/scripts/publish.sh
 
@@ -354,7 +373,7 @@ jobs:
         if: failure() && inputs.upload && steps.publish.outcome == 'failure'
         env:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
-          TAG: ${{ steps.bottle.outputs.tag }}
+          TAG: ${{ steps.promote.outputs.tag || steps.bottle.outputs.tag }}
         run: .github/scripts/rollback-release.sh
 
       # verify failed after main was pushed → main references the bad tag;
@@ -362,6 +381,6 @@ jobs:
       - name: Bad release advisory
         if: failure() && inputs.upload && steps.verify.outcome == 'failure'
         env:
-          TAG: ${{ steps.bottle.outputs.tag }}
+          TAG: ${{ steps.promote.outputs.tag || steps.bottle.outputs.tag }}
         run: |
           echo "- ❌ published tag $TAG failed verification: revert the bottle commit on main and delete the release, or fix forward and re-run" >> "$GITHUB_STEP_SUMMARY"

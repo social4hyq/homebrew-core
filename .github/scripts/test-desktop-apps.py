@@ -446,6 +446,55 @@ def test_catalog_changed():
     assert desktop_apps.catalog_changed(local_time, json.dumps(live_other_time)) is True
 
 
+def test_fetch_metadata_docs_skips_draft_and_prerelease():
+    releases = [
+        {
+            "tag_name": "alpha-desktop-v1.0.0",
+            "draft": True,
+            "prerelease": False,
+            "assets": [{"id": 1, "name": "alpha-desktop-1.0.0.app.json"}],
+        },
+        {
+            "tag_name": "alpha-desktop-v1.0.1-rc1",
+            "draft": False,
+            "prerelease": True,
+            "assets": [{"id": 2, "name": "alpha-desktop-1.0.1-rc1.app.json"}],
+        },
+        {
+            "tag_name": "alpha-desktop-v1.0.2",
+            "draft": False,
+            "prerelease": False,
+            "created_at": "2026-12-25T00:00:00Z",
+            "assets": [{"id": 3, "name": "alpha-desktop-1.0.2.app.json"}],
+        },
+    ]
+    requested = []
+    original_api_get = desktop_apps._api_get
+
+    def fake_api_get(url, token, accept="application/vnd.github+json"):
+        requested.append(url)
+        if "/releases?" in url:
+            return json.dumps(releases).encode("utf-8")
+        if url.endswith("/releases/assets/3"):
+            return json.dumps({
+                "formula": "alpha-desktop",
+                "version": "1.0.2",
+                "file": "alpha-desktop-1.0.2.app",
+            }).encode("utf-8")
+        raise AssertionError(f"unexpected URL requested: {url}")
+
+    desktop_apps._api_get = fake_api_get
+    try:
+        docs = desktop_apps.fetch_metadata_docs("social4hyq/homebrew-core", "tok")
+    finally:
+        desktop_apps._api_get = original_api_get
+
+    assert len(docs) == 1
+    assert docs[0]["version"] == "1.0.2"
+    assert docs[0]["github_release_tag"] == "alpha-desktop-v1.0.2"
+    assert all(not u.endswith("/assets/1") and not u.endswith("/assets/2") for u in requested)
+
+
 def main():
     test_canonical_names()
     test_bundle_writes_archive_and_metadata()
@@ -454,6 +503,7 @@ def main():
     test_repo_content_catalog()
     test_version_selection_and_ranking()
     test_catalog_changed()
+    test_fetch_metadata_docs_skips_draft_and_prerelease()
     print("test-desktop-apps: ok")
 
 

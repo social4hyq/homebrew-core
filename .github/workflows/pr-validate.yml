@@ -3,19 +3,15 @@ name: pr-validate
 # PR-driven CI: audit + source build + brew test for any formula added or
 # changed in a pull request (new formula and version bumps both land here).
 #
-# 2026-07-20: build now really publishes (upload=true) with the bottle
-# commit pushed back onto the PR's OWN branch (push_ref = head.ref), not
-# just a build+test dry run — so by the time a human merges the PR, main
-# already receives a formula that has its bottle. That push retriggers this
-# workflow (a new commit landed on the PR branch); detect-changes.sh
-# recognizes its own bottle write-back commit and short-circuits to an empty
-# build/changed/heavy set, so the second run is fast and does nothing.
+# PRs never publish to public AtomGit/GitHub Releases or the desktop download
+# page. Instead, build runs with upload=false and stages bottle-<formula>-runN
+# (plus app-<formula>-runN for desktop apps) as workflow artifacts. After human
+# review and merge to main, publish-on-merge.yml promotes those staged
+# artifacts (falling back to a full build only if no valid artifact exists).
 # Sets/clears the ci-passed label from the real gate state: the label job runs
 # with `if: always()` and both adds and removes the label, so a failing run
 # never leaves a stale green label behind. It also withholds ci-passed when any
-# commit in the PR has a failing gate check — a bottle write-back commit
-# re-triggers this workflow with light-check/build skipped, which otherwise
-# launders a failed PR into ci-passed.
+# commit in the PR has a failing gate check.
 #
 # lint-commits (adapted from Harmonybrew/ci's _check_commit_message):
 # validates every human commit's first line against this tap's convention
@@ -46,6 +42,7 @@ on:
             '.github/scripts/atomgit-upload.sh',
             '.github/scripts/detect-changes.sh', '.github/scripts/test-detect-changes.sh',
             '.github/scripts/test-waiting-page.sh', '.github/scripts/publish.sh',
+            '.github/scripts/promote-bottle.sh', '.github/scripts/test-promote-bottle.py',
             '.github/scripts/set-ci-label.sh']
 
 defaults:
@@ -111,6 +108,10 @@ jobs:
         run: python3 .github/scripts/test-opencode-sideload.py
       - name: Test version-scoped bottle mirror tags
         run: python3 .github/scripts/test-bottle-mirror-tags.py
+      - name: Test staged bottle promotion
+        run: |
+          bash -n .github/scripts/promote-bottle.sh
+          python3 .github/scripts/test-promote-bottle.py
       - name: Check desktop standards
         run: python3 .github/scripts/check-desktop-standards.py --strict
       - name: Test desktop standards
@@ -191,9 +192,11 @@ jobs:
     # workflow may not exceed the caller's permissions, so this must grant
     # it (2026-07-20: an omitted grant here causes a parse-time
     # startup_failure with zero jobs created, not a runtime failure —
-    # verified via a throwaway debug branch). Needed for real now too:
-    # upload=true pushes the bottle commit back to the PR branch.
+    # verified via a throwaway debug branch).
+    # upload=false here keeps PR validation strictly non-publishing: artifacts
+    # are promoted to AtomGit/GitHub Releases only after merge to main.
     permissions:
+      actions: read
       contents: write
       pull-requests: read
     needs: [detect, lint-commits, hap-checks]
@@ -206,8 +209,7 @@ jobs:
     uses: ./.github/workflows/bottle-build.yml
     with:
       formula: ${{ matrix.formula }}
-      upload: ${{ !github.event.pull_request.draft }}
-      push_ref: ${{ github.event.pull_request.head.ref }}
+      upload: false
     secrets: inherit
 
   upstream-diff:
