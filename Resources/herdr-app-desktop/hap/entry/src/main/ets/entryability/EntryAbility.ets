@@ -158,10 +158,18 @@ export default class EntryAbility extends NativeAbility {
     if (content && this.writeSandboxFile(dir, "host-home", content)) {
       this.migrateSandboxConfig(dir);
     }
-    if (content && this.bakedFile("harbor-core")) {
-      this.writeSandboxFile(dir, "harbor-core", "1");
-    } else {
-      this.removeIfPresent(`${dir}/harbor-core`);
+    const harborMarker = `${dir}/harbor-core`;
+    if (this.bakedFile("harbor-core")) {
+      if (!this.writeSandboxFile(dir, "used-harbor", "1") ||
+          !this.writeSandboxFile(dir, "harbor-core", "1")) {
+        throw new Error("Unable to persist Herdr's managed mode");
+      }
+    } else if (fs.accessSync(harborMarker)) {
+      // Preserve the transition before letting native code start a standalone core.
+      if (!this.writeSandboxFile(dir, "used-harbor", "1")) {
+        throw new Error("Unable to isolate standalone Herdr sessions");
+      }
+      fs.unlinkSync(harborMarker);
     }
   }
 
@@ -195,8 +203,9 @@ export default class EntryAbility extends NativeAbility {
       if (initialized) {
         return;
       }
-      const skip = ["bridge.conf", "harbor-core", "host-home", "data", "frame", "telemetry", "window.json",
-        "windows.json", "herdr-app.sock", "gpui-kit.d.ts", "herdr.d.ts", "installed.json", "seen.json"];
+      const skip = ["bridge.conf", "harbor-core", "used-harbor", "standalone-after-harbor", "host-home",
+        "data", "state", "frame", "telemetry", "window.json", "windows.json", "herdr-app.sock",
+        "gpui-kit.d.ts", "herdr.d.ts", "installed.json", "seen.json"];
       for (const name of fs.listFileSync(dir)) {
         if (skip.includes(name)) {
           continue;
@@ -355,9 +364,9 @@ export default class EntryAbility extends NativeAbility {
     if (want === null || launchParam === null) {
       return false;
     }
+    this.publishHostHome();
     this.nativeCreated = true;
     this.unregisterPermissionWatcher();
-    this.publishHostHome();
     this.publishResourceDir();
     super.onCreate(want, launchParam);
     return true;

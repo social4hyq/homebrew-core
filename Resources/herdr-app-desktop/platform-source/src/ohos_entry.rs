@@ -206,13 +206,20 @@ fn openharmony_app(app: OpenHarmonyApp) {
         let dir = format!("{home}/.local/state");
         dir_is_writable(&dir).then_some(dir)
     });
-    let private_state = format!("{sandbox}/state");
+    let isolated = !harbor::enabled() && std::path::Path::new(sandbox).join("used-harbor").is_file();
+    let private_state = if isolated {
+        format!("{sandbox}/standalone-after-harbor/state")
+    } else {
+        format!("{sandbox}/state")
+    };
     let _ = std::fs::create_dir_all(&private_state);
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&private_state, std::fs::Permissions::from_mode(0o700));
     }
-    migrate_core_state(&private_state, host_home.as_deref());
+    if !isolated && !harbor::enabled() {
+        migrate_core_state(&private_state, host_home.as_deref());
+    }
     unsafe {
         let runtime_dir = "/data/storage/el2/base/cache";
         std::env::set_var("TMPDIR", runtime_dir);
@@ -250,7 +257,9 @@ fn openharmony_app(app: OpenHarmonyApp) {
         };
         unsafe { std::env::set_var("PATH", combined) };
     }
-    if std::env::var_os("HERDR_APP_HOME").is_none() {
+    if isolated {
+        unsafe { std::env::set_var("HERDR_APP_HOME", format!("{sandbox}/standalone-after-harbor")) };
+    } else if std::env::var_os("HERDR_APP_HOME").is_none() {
         let mut dir = host_home.map_or_else(|| sandbox.to_string(), |home| format!("{home}/.config/herdr-app"));
         if !dir_is_writable(&dir) {
             dir = sandbox.to_string();
@@ -279,21 +288,15 @@ fn openharmony_app(app: OpenHarmonyApp) {
         if harbor::enabled() {
             return connect();
         }
-        let connect_found = |bin| {
-            crate::core_bin::use_core(bin);
-            connect()
-        };
-        let choices = crate::settings::load_connection_choices().unwrap_or_default();
-        match crate::core_bin::find(choices.core.as_deref()) {
-            Err(error) => Err(crate::setup::Need::Connect(error)),
-            Ok(Some(bin)) => connect_found(bin),
-            Ok(None) => match crate::core_bin::install() {
-                Ok(bin) => connect_found(bin),
-                Err(error) => {
-                    tracing::warn!("herdr-app: auto-install failed: {error}");
-                    Err(crate::setup::Need::Connect(error))
-                }
-            },
+        match crate::core_bin::install() {
+            Ok(bin) => {
+                crate::core_bin::use_core(bin);
+                connect()
+            }
+            Err(error) => {
+                tracing::warn!("herdr-app: packaged core unavailable: {error}");
+                Err(crate::setup::Need::Connect(error))
+            }
         }
     });
     let writing = std::thread::Builder::new().name("mods-workspace".into()).spawn(|| {

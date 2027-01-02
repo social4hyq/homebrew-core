@@ -34,15 +34,17 @@ fs.writeFileSync(requestPath, JSON.stringify(request), { mode: 0o600 });
 const personalizer = process.env.HERDR_PREPARE
   || path.join(prefix, 'opt', 'herdr-app-desktop', 'share', 'herdr-app-desktop', 'ohos', 'personalize', 'prepare.cjs');
 const node = path.join(prefix, 'opt', 'node', 'bin', 'node');
-const runPrepare = (bridge) => spawnSync(node, [personalizer, '--protocol', '1', '--request', requestPath], {
-  encoding: 'utf8',
-  env: {
-    ...process.env,
-    HERDR_APP_HARBOR_BRIDGE: bridge ? '1' : '0',
-    HOME: home,
-    PATH: `${prefix}/bin:${process.env.PATH || ''}`,
-  },
-});
+const runPrepare = (bridge) => {
+  request.variant = bridge ? 'acl-harbor' : 'acl';
+  fs.writeFileSync(requestPath, JSON.stringify(request), { mode: 0o600 });
+  return spawnSync(node, [personalizer, '--protocol', '1', '--request', requestPath], {
+    encoding: 'utf8',
+    env: {
+      HOME: home,
+      PATH: `${prefix}/bin:${process.env.PATH || ''}`,
+    },
+  });
+};
 
 const appOutput = path.join(outputTree, 'resources', 'resfile', 'resources', 'app');
 for (const bridge of [false, true]) {
