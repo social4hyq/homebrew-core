@@ -2,16 +2,13 @@ name: publish-on-merge
 
 # Publish on merge to main.
 #
-# 2026-07-20: pr-validate.yml now publishes for real (upload=true) and
-# pushes the bottle commit back onto the PR's own branch before it's ever
-# merged — so for the common case, main already has a bottled formula by
-# the time this workflow's push event fires, and detect-changes.sh's
-# bottle-block-only skip makes this a fast no-op. This workflow is now
-# mostly a safety net for edge cases where that didn't happen (a heavy
-# formula's PR — pr-validate.yml never builds those — or a merge that
-# somehow landed without pr-validate.yml's build succeeding). Heavy
-# formulae's bottle publish stays a manual dispatch of bottle-build.yml
-# either way (a 6h build isn't for unattended CI, in a PR or after merge).
+# pr-validate.yml now runs with upload=false and stages bottle-<formula>-runN
+# (plus app-<formula>-runN for desktop apps) as workflow artifacts without
+# touching AtomGit/GitHub Releases or the desktop download page. When a PR
+# merges to main, this workflow calls bottle-build.yml with upload=true and
+# promote_from_sha=${{ github.sha }}, which promotes the staged artifacts
+# directly (avoiding a duplicate build) and falls back to a full source build
+# only when no valid staged artifact exists.
 #
 # IMPORTANT — merge strategy: PRs touching Formula/** must merge with a
 # merge commit or rebase merge, never squash. Squash-merge collapses the
@@ -100,6 +97,7 @@ jobs:
     # bottle-build declares contents:write, and a called workflow may not
     # exceed the caller's permissions
     permissions:
+      actions: read
       contents: write
       pull-requests: read
     needs: [detect, light-check]
@@ -113,4 +111,5 @@ jobs:
     with:
       formula: ${{ matrix.formula }}
       upload: true
+      promote_from_sha: ${{ github.sha }}
     secrets: inherit
