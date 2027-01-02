@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "si.winc.editor",
+    "vendor": "DEEIX AI",
+    "versionCode": 40408,
+    "versionName": "0.4.408",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

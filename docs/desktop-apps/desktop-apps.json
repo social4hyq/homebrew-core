@@ -435,6 +435,23 @@
       "icon_source_url": "https://github.com/social4hyq/homebrew-core/blob/main/docs/desktop-apps/assets/openidea-desktop/icon.svg",
       "icon_terms": "社区移植原创绘制矢量图标（非 JetBrains 或 OpenIDEA 官方商标 Logo；名称归各自权利人）",
       "icon_terms_url": "https://github.com/social4hyq/homebrew-core"
+    },
+    {
+      "formula": "winc-desktop",
+      "title": "Winc",
+      "category": "oss",
+      "description": "基于 Winc 开源项目构建的 HarmonyOS PC 原生桌面代码编辑器，使用 cpui-render 直绘 OHNativeWindow 与 HarmonyOS 系统字体，去掉 ArkTS 壳、运行时不依赖 harmonybrew，采用 Windows 风格窗口内菜单栏。",
+      "homepage": "https://winc.si",
+      "homepage_label": "项目主页",
+      "features": [
+        "基于上游 DEEIX-AI/Winc v0.4.408 开源项目的社区构建",
+        "使用 cpui-render 原生渲染至 OHNativeWindow 并调用 HarmonyOS 系统字体，运行时不依赖 harmonybrew",
+        "隐藏 ArkTS 标题栏并提供 Windows 风格窗口内菜单栏（File / Edit / Find / View / Help）与右侧窗口控制按钮"
+      ],
+      "license": "GPL-3.0-or-later（详见上游仓库 LICENSE）",
+      "icon_source_url": "https://github.com/DEEIX-AI/Winc/blob/v0.4.408/crates/winc-app/assets/winc.ico",
+      "icon_terms": "上游应用图标（GPL-3.0-or-later，提取 256px PNG 未修改）",
+      "icon_terms_url": "https://github.com/DEEIX-AI/Winc/blob/v0.4.408/LICENSE"
     }
   ]
 }

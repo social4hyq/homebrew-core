@@ -1,0 +1,854 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -211,3 +211,9 @@
+ 
+ [profile.release.package.encoding_rs]
+ opt-level = 2
++
++[patch.crates-io]
++cpui-render = { path = "vendor/cpui-render" }
++winit = { path = "vendor/winit" }
++winit-ohos = { path = "vendor/winit-ohos" }
++openharmony-ability = { path = "vendor/openharmony-ability" }
+--- a/crates/winc-app/Cargo.toml
++++ b/crates/winc-app/Cargo.toml
+@@ -59,7 +59,7 @@
+ # 其他 Unix 平台：选择文件的面板通过 XDG 桌面门户（D-Bus），见 portal.rs。
+ # Wayland 上凭激活令牌把已有窗口切到前台（xdg-activation，见 wayland.rs），接入 winit 的
+ # Wayland 连接；这三个库和所需特性都已由 winit 引入，不增加依赖。
+-[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
++[target.'cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))'.dependencies]
+ zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+ wayland-backend = { version = "0.3", features = ["client_system"] }
+ wayland-client = "0.31"
+--- a/crates/winc-app/src/app/input/mouse/click.rs
++++ b/crates/winc-app/src/app/input/mouse/click.rs
+@@ -10,6 +10,10 @@
+     ///
+     /// 左键按在按钮上时先不执行，留到松开（见 [`App::release_button`]）。
+     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
++        #[cfg(target_env = "ohos")]
++        if self.ohos_menu_click(button) {
++            return;
++        }
+         self.vim_commit_insert_prefix();
+         // 按住修饰键点击不算单按修饰键。
+         self.input.taps = Default::default();
+--- a/crates/winc-app/src/app/input/mouse/drag.rs
++++ b/crates/winc-app/src/app/input/mouse/drag.rs
+@@ -31,6 +31,11 @@
+ 
+     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
+     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
++        #[cfg(target_env = "ohos")]
++        if self.ohos_menu_hover(x, y) {
++            self.pointer.mouse = (x, y);
++            return;
++        }
+         let moved = self.pointer.mouse != (x, y);
+         if self.drag_color_picker(x, y) {
+             self.pointer.mouse = (x, y);
+--- a/crates/winc-app/src/app/lifecycle/events.rs
++++ b/crates/winc-app/src/app/lifecycle/events.rs
+@@ -106,7 +106,7 @@
+         }
+ 
+         // 窗口按钮在顶栏两端的排布：Linux 上跟随桌面的设置（见 `crate::gnome`），其他平台都在右端。
+-        #[cfg(all(unix, not(target_os = "macos")))]
++        #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+         if let Some(controls) = crate::gnome::current() {
+             self.window.buttons = controls;
+         }
+@@ -133,7 +133,7 @@
+         }
+         // Wayland 的 app_id 和 X11 的 WM_CLASS 取自窗口名称，需与桌面项 `winc.desktop` 一致：
+         // 任务栏、停靠栏据此找到图标并归组，窗口规则据此匹配。未设置时 Wayland 不上报 app_id。
+-        #[cfg(all(unix, not(target_os = "macos")))]
++        #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+         {
+             use winit::platform::startup_notify::WindowAttributesExtStartupNotify;
+             use winit::platform::wayland::WindowAttributesExtWayland;
+@@ -362,7 +362,7 @@
+         window.set_visible(true);
+         startup_trace("window_shown");
+         // X11 上有的窗口管理器忽略窗口显示之前的最大化请求，显示之后再请求一次。
+-        #[cfg(all(unix, not(target_os = "macos")))]
++        #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+         if restore_maximized && !enter_fullscreen {
+             window.set_maximized(true);
+         }
+@@ -546,7 +546,7 @@
+                 if focused {
+                     self.window.file_dialog.raise();
+                 }
+-                #[cfg(all(unix, not(target_os = "macos")))]
++                #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+                 if let Some(window) = &self.window.handle {
+                     crate::x11::xim::focus(window, focused);
+                 }
+@@ -611,7 +611,7 @@
+                 is_synthetic: false,
+                 ..
+             } => {
+-                #[cfg(all(unix, not(target_os = "macos")))]
++                #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+                 if let Some(window) = self.window.handle.clone() {
+                     let forwarded = crate::x11::xim::key(&window, &event, self.pointer.modifiers);
+                     self.poll_xim();
+@@ -671,7 +671,7 @@
+             WindowEvent::HoveredFile(_) => self.hover_file(),
+             WindowEvent::HoveredFileCancelled => self.end_file_hover(),
+             WindowEvent::DroppedFile(path) => self.drop_file(&path),
+-            #[cfg(all(unix, not(target_os = "macos")))]
++            #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+             WindowEvent::ActivationTokenDone { serial, token } => {
+                 self.activation_token_done(serial, token);
+             }
+@@ -1398,7 +1398,7 @@
+         }
+ 
+         earliest(&mut wake, self.tree_drag_tick(now));
+-        #[cfg(all(unix, not(target_os = "macos")))]
++        #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+         earliest(&mut wake, self.xim_tick(now));
+ 
+         earliest(&mut wake, self.file_hover_tick(now));
+--- a/crates/winc-app/src/app/lifecycle/placement.rs
++++ b/crates/winc-app/src/app/lifecycle/placement.rs
+@@ -312,7 +312,7 @@
+ /// 当前连接的显示器。Wayland 上返回空列表：那里只能得到物理像素的大小和向上取整的缩放比例，
+ /// 换算不出逻辑大小，过大的窗口由合成器限制。
+ pub(super) fn screens(event_loop: &ActiveEventLoop) -> Vec<Screen> {
+-    #[cfg(all(unix, not(target_os = "macos")))]
++    #[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+     {
+         use winit::platform::wayland::ActiveEventLoopExtWayland;
+         if event_loop.is_wayland() {
+--- a/crates/winc-app/src/app/lifecycle/title_bar.rs
++++ b/crates/winc-app/src/app/lifecycle/title_bar.rs
+@@ -162,7 +162,12 @@
+     /// 顶栏左端的窗口按钮（红绿灯或应用绘制的窗口按钮）的右端距窗口左边缘的距离（逻辑像素），
+     /// 没有时为 0。只取决于本窗口的状态，`Layout::compute` 据此让出侧栏开关和标签的位置。
+     pub(in crate::app) fn left_end(&self) -> f32 {
+-        self.traffic_lights_end().max(self.left_controls_end())
++        let base = self.traffic_lights_end().max(self.left_controls_end());
++        #[cfg(target_env = "ohos")]
++        if !self.window.fullscreen {
++            return base.max(crate::app::ohos_menu::BAR_WIDTH);
++        }
++        base
+     }
+ 
+     /// 本窗口侧栏的最小宽度：左端有窗口按钮时比 [`MIN_PANEL_WIDTH`] 宽，见
+--- a/crates/winc-app/src/app/lifecycle.rs
++++ b/crates/winc-app/src/app/lifecycle.rs
+@@ -28,8 +28,14 @@
+ pub(super) mod title_bar;
+ pub(super) mod wallpaper;
+ pub(super) mod window;
+-#[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+ mod window_icon;
++#[cfg(target_env = "ohos")]
++mod window_icon {
++    pub(super) fn window_icon() -> Option<winit::window::Icon> {
++        None
++    }
++}
+ 
+ /// 下一帧画好以后执行的操作，见 [`App::paint_then`]。
+ pub(in crate::app) type AfterPaint = Box<dyn FnOnce(&mut App)>;
+--- a/crates/winc-app/src/app/ohos_menu.rs
++++ b/crates/winc-app/src/app/ohos_menu.rs
+@@ -0,0 +1,377 @@
++//! Native CPUI Windows-style in-window menu bar for OpenHarmony.
++//!
++//! Renders `File`, `Edit`, `Find`, `View`, and `Help` directly inside the top bar
++//! (zero ArkTS shell, zero harmonybrew dependency), using Winc's own theme palette,
++//! localized Fluent strings, and `winc_keymap::Action` execution path.
++
++use std::cell::RefCell;
++
++use cpui_render::{Font, Frame, Rect};
++use winc_i18n::t;
++use winc_keymap::Action;
++use winit::event::MouseButton;
++
++use super::*;
++
++/// Width reserved at the left edge of the top bar for the 5 Windows-style menu buttons.
++pub(crate) const BAR_WIDTH: f32 = 248.0;
++
++const MENU_PAD_X: f32 = 8.0;
++const MENU_HEIGHT: f32 = 24.0;
++const MENU_GAP: f32 = 2.0;
++const MENU_START_X: f32 = ISLAND_MARGIN + 6.0;
++
++const DROPDOWN_ROW_H: f32 = 26.0;
++const DROPDOWN_SEP_H: f32 = 9.0;
++const DROPDOWN_PAD_Y: f32 = 5.0;
++const DROPDOWN_PAD_X: f32 = 12.0;
++const DROPDOWN_MIN_W: f32 = 230.0;
++
++#[derive(Clone, Copy)]
++enum MenuAction {
++    Keymap(Action),
++    OpenSettings,
++    Exit,
++}
++
++#[derive(Clone, Copy)]
++struct MenuItemSpec {
++    label: &'static str,
++    shortcut: &'static str,
++    action: MenuAction,
++}
++
++const FILE_ITEMS: &[Option<MenuItemSpec>] = &[
++    Some(MenuItemSpec { label: "New File", shortcut: "Ctrl+N", action: MenuAction::Keymap(Action::NewFile) }),
++    Some(MenuItemSpec { label: "New Window", shortcut: "Ctrl+Shift+N", action: MenuAction::Keymap(Action::NewWindow) }),
++    None,
++    Some(MenuItemSpec { label: "Open File...", shortcut: "Ctrl+O", action: MenuAction::Keymap(Action::OpenFile) }),
++    Some(MenuItemSpec { label: "Open Folder...", shortcut: "", action: MenuAction::Keymap(Action::OpenFolder) }),
++    None,
++    Some(MenuItemSpec { label: "Save", shortcut: "Ctrl+S", action: MenuAction::Keymap(Action::Save) }),
++    Some(MenuItemSpec { label: "Save As...", shortcut: "Ctrl+Shift+S", action: MenuAction::Keymap(Action::SaveAs) }),
++    Some(MenuItemSpec { label: "Save All", shortcut: "", action: MenuAction::Keymap(Action::SaveAll) }),
++    None,
++    Some(MenuItemSpec { label: "Close Tab", shortcut: "Ctrl+W", action: MenuAction::Keymap(Action::CloseTab) }),
++    Some(MenuItemSpec { label: "Close Folder", shortcut: "", action: MenuAction::Keymap(Action::CloseFolder) }),
++    None,
++    Some(MenuItemSpec { label: "Settings...", shortcut: "Ctrl+Alt+S", action: MenuAction::OpenSettings }),
++    None,
++    Some(MenuItemSpec { label: "Exit", shortcut: "Alt+F4", action: MenuAction::Exit }),
++];
++
++const EDIT_ITEMS: &[Option<MenuItemSpec>] = &[
++    Some(MenuItemSpec { label: "Undo", shortcut: "Ctrl+Z", action: MenuAction::Keymap(Action::Undo) }),
++    Some(MenuItemSpec { label: "Redo", shortcut: "Ctrl+Y", action: MenuAction::Keymap(Action::Redo) }),
++    None,
++    Some(MenuItemSpec { label: "Cut", shortcut: "Ctrl+X", action: MenuAction::Keymap(Action::Cut) }),
++    Some(MenuItemSpec { label: "Copy", shortcut: "Ctrl+C", action: MenuAction::Keymap(Action::Copy) }),
++    Some(MenuItemSpec { label: "Paste", shortcut: "Ctrl+V", action: MenuAction::Keymap(Action::Paste) }),
++    Some(MenuItemSpec { label: "Select All", shortcut: "Ctrl+A", action: MenuAction::Keymap(Action::SelectAll) }),
++    None,
++    Some(MenuItemSpec { label: "Toggle Line Comment", shortcut: "Ctrl+/", action: MenuAction::Keymap(Action::ToggleComment) }),
++    Some(MenuItemSpec { label: "Toggle Block Comment", shortcut: "Shift+Alt+A", action: MenuAction::Keymap(Action::ToggleBlockComment) }),
++    Some(MenuItemSpec { label: "Format Document", shortcut: "Shift+Alt+F", action: MenuAction::Keymap(Action::Format) }),
++];
++
++const FIND_ITEMS: &[Option<MenuItemSpec>] = &[
++    Some(MenuItemSpec { label: "Find", shortcut: "Ctrl+F", action: MenuAction::Keymap(Action::Find) }),
++    Some(MenuItemSpec { label: "Replace", shortcut: "Ctrl+H", action: MenuAction::Keymap(Action::Replace) }),
++    Some(MenuItemSpec { label: "Find Next", shortcut: "F3", action: MenuAction::Keymap(Action::FindNext) }),
++    Some(MenuItemSpec { label: "Find Previous", shortcut: "Shift+F3", action: MenuAction::Keymap(Action::FindPrevious) }),
++    None,
++    Some(MenuItemSpec { label: "Find in Files", shortcut: "Ctrl+Shift+F", action: MenuAction::Keymap(Action::FindInFiles) }),
++    Some(MenuItemSpec { label: "Replace in Files", shortcut: "Ctrl+Shift+H", action: MenuAction::Keymap(Action::ReplaceInFiles) }),
++    None,
++    Some(MenuItemSpec { label: "Quick Open", shortcut: "Ctrl+P", action: MenuAction::Keymap(Action::QuickOpen) }),
++    Some(MenuItemSpec { label: "Go to Line...", shortcut: "Ctrl+G", action: MenuAction::Keymap(Action::GoToLine) }),
++    Some(MenuItemSpec { label: "Go to Symbol...", shortcut: "Ctrl+Shift+O", action: MenuAction::Keymap(Action::GoToSymbol) }),
++    Some(MenuItemSpec { label: "Go to Definition", shortcut: "F12", action: MenuAction::Keymap(Action::GoToDefinition) }),
++];
++
++const VIEW_ITEMS: &[Option<MenuItemSpec>] = &[
++    Some(MenuItemSpec { label: "Command Palette...", shortcut: "Ctrl+Shift+P", action: MenuAction::Keymap(Action::ShowCommands) }),
++    None,
++    Some(MenuItemSpec { label: "Toggle Sidebar", shortcut: "Ctrl+B", action: MenuAction::Keymap(Action::ToggleSidebar) }),
++    Some(MenuItemSpec { label: "Explorer", shortcut: "Ctrl+Shift+E", action: MenuAction::Keymap(Action::ShowFiles) }),
++    Some(MenuItemSpec { label: "Open Editors", shortcut: "", action: MenuAction::Keymap(Action::ShowOpenEditors) }),
++    Some(MenuItemSpec { label: "Outline", shortcut: "", action: MenuAction::Keymap(Action::ShowOutline) }),
++    Some(MenuItemSpec { label: "Toggle Terminal", shortcut: "Ctrl+`", action: MenuAction::Keymap(Action::ToggleTerminal) }),
++    Some(MenuItemSpec { label: "Debug Panel", shortcut: "", action: MenuAction::Keymap(Action::ShowDebugPanel) }),
++    Some(MenuItemSpec { label: "Git Log", shortcut: "", action: MenuAction::Keymap(Action::GitShowLog) }),
++    None,
++    Some(MenuItemSpec { label: "Split Right", shortcut: "", action: MenuAction::Keymap(Action::SplitRight) }),
++    Some(MenuItemSpec { label: "Split Down", shortcut: "", action: MenuAction::Keymap(Action::SplitDown) }),
++    None,
++    Some(MenuItemSpec { label: "Toggle Word Wrap", shortcut: "Alt+Z", action: MenuAction::Keymap(Action::ToggleWordWrap) }),
++    Some(MenuItemSpec { label: "Toggle Minimap", shortcut: "", action: MenuAction::Keymap(Action::ToggleMinimap) }),
++    None,
++    Some(MenuItemSpec { label: "Zoom In", shortcut: "Ctrl+=", action: MenuAction::Keymap(Action::ZoomIn) }),
++    Some(MenuItemSpec { label: "Zoom Out", shortcut: "Ctrl+-", action: MenuAction::Keymap(Action::ZoomOut) }),
++    Some(MenuItemSpec { label: "Reset Zoom", shortcut: "Ctrl+0", action: MenuAction::Keymap(Action::ResetZoom) }),
++];
++
++const HELP_ITEMS: &[Option<MenuItemSpec>] = &[
++    Some(MenuItemSpec { label: "Keyboard Shortcuts", shortcut: "", action: MenuAction::Keymap(Action::KeyboardShortcuts) }),
++    Some(MenuItemSpec { label: "Release Notes", shortcut: "", action: MenuAction::Keymap(Action::ReleaseNotes) }),
++    None,
++    Some(MenuItemSpec { label: "Settings...", shortcut: "Ctrl+Alt+S", action: MenuAction::OpenSettings }),
++];
++
++const ALL_MENUS: [&[Option<MenuItemSpec>]; 5] = [
++    FILE_ITEMS,
++    EDIT_ITEMS,
++    FIND_ITEMS,
++    VIEW_ITEMS,
++    HELP_ITEMS,
++];
++
++#[derive(Default)]
++struct MenuState {
++    open: Option<usize>,
++    hover_bar: Option<usize>,
++    hover_item: Option<usize>,
++    bar_rects: [Rect; 5],
++    item_rects: Vec<(usize, Rect)>,
++    dropdown_rect: Rect,
++}
++
++thread_local! {
++    static STATE: RefCell<MenuState> = RefCell::new(MenuState::default());
++}
++
++fn menu_titles() -> [String; 5] {
++    [
++        t!("menu-file").to_owned(),
++        t!("menu-edit").to_owned(),
++        t!("menu-find").to_owned(),
++        t!("menu-view").to_owned(),
++        t!("menu-help").to_owned(),
++    ]
++}
++
++fn item_display_title(spec: &MenuItemSpec) -> String {
++    match spec.action {
++        MenuAction::Keymap(action) => action.title().to_owned(),
++        MenuAction::OpenSettings => t!("settings-title").to_owned(),
++        MenuAction::Exit => spec.label.to_owned(),
++    }
++}
++
++pub(crate) fn is_open() -> bool {
++    STATE.with_borrow(|s| s.open.is_some())
++}
++
++pub(crate) fn close() {
++    STATE.with_borrow_mut(|s| {
++        s.open = None;
++        s.hover_item = None;
++        s.item_rects.clear();
++        s.dropdown_rect = Rect::default();
++    });
++}
++
++impl App {
++    pub(crate) fn draw_ohos_menu_bar(&self, frame: &mut Frame<'_>) {
++        if self.window.fullscreen {
++            return;
++        }
++        let p = &*self.palette;
++        let font = Font::ui(self.fonts.ui_small);
++        let titles = menu_titles();
++        let top = ISLAND_MARGIN + (TOP_BAR - MENU_HEIGHT) / 2.0;
++        let mut x = self.layout.window.x + MENU_START_X;
++        let mut rects = [Rect::default(); 5];
++        let (open, hover_bar) = STATE.with_borrow(|s| (s.open, s.hover_bar));
++
++        for (i, title) in titles.iter().enumerate() {
++            let text_w = frame.measure(font, title);
++            let w = (text_w + MENU_PAD_X * 2.0).ceil();
++            let rect = Rect::new(x, top, w, MENU_HEIGHT);
++            rects[i] = rect;
++            let active = open == Some(i) || hover_bar == Some(i);
++            if active {
++                frame.rect_clipped(rect, 5.0, p.hover, self.layout.window);
++            }
++            let text_color = if active { p.text } else { p.text_muted };
++            let text_x = rect.x + MENU_PAD_X;
++            let text_y = rect.y + (rect.h + self.fonts.ui_small * 0.72) / 2.0;
++            frame.text(font, (text_x, text_y), title, text_color, rect);
++            x += w + MENU_GAP;
++        }
++
++        STATE.with_borrow_mut(|s| {
++            s.bar_rects = rects;
++        });
++    }
++
++    pub(crate) fn draw_ohos_menu_popup(&self, frame: &mut Frame<'_>) {
++        let Some(menu_idx) = STATE.with_borrow(|s| s.open) else {
++            return;
++        };
++        let Some(items) = ALL_MENUS.get(menu_idx) else {
++            return;
++        };
++        let p = &*self.palette;
++        let font = Font::ui(self.fonts.ui_small);
++        let anchor = STATE.with_borrow(|s| s.bar_rects[menu_idx]);
++        let hover_item = STATE.with_borrow(|s| s.hover_item);
++
++        let mut max_w = DROPDOWN_MIN_W;
++        let mut total_h = DROPDOWN_PAD_Y * 2.0;
++        for entry in *items {
++            match entry {
++                Some(spec) => {
++                    let label = item_display_title(spec);
++                    let lw = frame.measure(font, &label);
++                    let sw = if spec.shortcut.is_empty() {
++                        0.0
++                    } else {
++                        frame.measure(font, spec.shortcut) + 28.0
++                    };
++                    max_w = max_w.max((lw + sw + DROPDOWN_PAD_X * 2.0).ceil());
++                    total_h += DROPDOWN_ROW_H;
++                }
++                None => {
++                    total_h += DROPDOWN_SEP_H;
++                }
++            }
++        }
++
++        let x = anchor
++            .x
++            .min((self.layout.window.right() - max_w - 8.0).max(8.0));
++        let y = anchor.bottom() + 4.0;
++        let rect = Rect::new(x, y, max_w, total_h);
++        let clip = self.layout.window;
++
++        // Crisp native rounded dropdown card matching Winc's palette.
++        crate::view::draw_card(frame, p, rect, RADIUS_POPUP, p.popup_bg);
++
++        let mut cy = rect.y + DROPDOWN_PAD_Y;
++        let mut item_rects = Vec::new();
++        for (idx, entry) in items.iter().enumerate() {
++            match entry {
++                Some(spec) => {
++                    let row = Rect::new(rect.x + 4.0, cy, rect.w - 8.0, DROPDOWN_ROW_H);
++                    item_rects.push((idx, row));
++                    let hovered = hover_item == Some(idx);
++                    if hovered {
++                        frame.rect_clipped(row, 5.0, p.hover, clip);
++                    }
++                    let label = item_display_title(spec);
++                    let ty = row.y + (row.h + self.fonts.ui_small * 0.72) / 2.0;
++                    frame.text(font, (row.x + 8.0, ty), &label, p.text, row);
++                    if !spec.shortcut.is_empty() {
++                        let sw = frame.measure(font, spec.shortcut);
++                        frame.text(
++                            font,
++                            (row.right() - sw - 8.0, ty),
++                            spec.shortcut,
++                            p.text_muted,
++                            row,
++                        );
++                    }
++                    cy += DROPDOWN_ROW_H;
++                }
++                None => {
++                    let sy = (cy + DROPDOWN_SEP_H / 2.0).round();
++                    frame.rect_clipped(
++                        Rect::new(rect.x + 10.0, sy, rect.w - 20.0, 1.0),
++                        0.0,
++                        p.border,
++                        clip,
++                    );
++                    cy += DROPDOWN_SEP_H;
++                }
++            }
++        }
++
++        STATE.with_borrow_mut(|s| {
++            s.dropdown_rect = rect;
++            s.item_rects = item_rects;
++        });
++    }
++
++    pub(crate) fn ohos_menu_hover(&mut self, x: f32, y: f32) -> bool {
++        let mut changed = false;
++        let mut consumed = false;
++        STATE.with_borrow_mut(|s| {
++            let new_bar = s.bar_rects.iter().position(|r| r.contains(x, y));
++            if new_bar != s.hover_bar {
++                s.hover_bar = new_bar;
++                changed = true;
++            }
++            if s.open.is_some() {
++                if let Some(i) = new_bar {
++                    if s.open != Some(i) {
++                        s.open = Some(i);
++                        s.hover_item = None;
++                        changed = true;
++                    }
++                    consumed = true;
++                } else if s.dropdown_rect.contains(x, y) {
++                    let new_item = s
++                        .item_rects
++                        .iter()
++                        .find(|(_, r)| r.contains(x, y))
++                        .map(|(idx, _)| *idx);
++                    if new_item != s.hover_item {
++                        s.hover_item = new_item;
++                        changed = true;
++                    }
++                    consumed = true;
++                } else if s.hover_item.is_some() {
++                    s.hover_item = None;
++                    changed = true;
++                }
++            }
++        });
++        if changed {
++            self.request_redraw();
++        }
++        consumed
++    }
++
++    pub(crate) fn ohos_menu_click(&mut self, button: MouseButton) -> bool {
++        if button != MouseButton::Left {
++            return false;
++        }
++        let (x, y) = self.pointer.mouse;
++        let hit_bar = STATE.with_borrow(|s| s.bar_rects.iter().position(|r| r.contains(x, y)));
++        if let Some(i) = hit_bar {
++            STATE.with_borrow_mut(|s| {
++                s.open = if s.open == Some(i) { None } else { Some(i) };
++                s.hover_item = None;
++            });
++            self.request_redraw();
++            return true;
++        }
++
++        let open_menu = STATE.with_borrow(|s| s.open);
++        let Some(menu_idx) = open_menu else {
++            return false;
++        };
++        let hit_item = STATE.with_borrow(|s| {
++            s.item_rects
++                .iter()
++                .find(|(_, r)| r.contains(x, y))
++                .map(|(idx, _)| *idx)
++        });
++        close();
++        if let Some(item_idx) = hit_item
++            && let Some(Some(spec)) = ALL_MENUS.get(menu_idx).and_then(|m| m.get(item_idx))
++        {
++            match spec.action {
++                MenuAction::Keymap(action) => {
++                    let mapped = self.keyboard_action(action);
++                    self.run_action(mapped);
++                }
++                MenuAction::OpenSettings => self.open_settings(),
++                MenuAction::Exit => self.request_close_window(),
++            }
++        }
++        self.request_redraw();
++        true
++    }
++}
+--- a/crates/winc-app/src/app/settings.rs
++++ b/crates/winc-app/src/app/settings.rs
+@@ -328,6 +328,7 @@
+ 
+     /// 打开设置并定位到 `target`；窗口模式下路由到全局单例独立设置窗口，无头测试下在当前窗口打开。
+     pub(crate) fn open_settings_target(&mut self, target: crate::winc::SettingsTarget) {
++        #[cfg(not(target_env = "ohos"))]
+         if !self.is_settings_window() && self.window.has_ui() {
+             self.link
+                 .shared
+--- a/crates/winc-app/src/app/workspace/session.rs
++++ b/crates/winc-app/src/app/workspace/session.rs
+@@ -667,6 +667,7 @@
+             return;
+         }
+         #[cfg(all(unix, not(target_os = "macos")))]
++        #[cfg(not(target_env = "ohos"))]
+         if let Some(window) = self
+             .window
+             .handle
+--- a/crates/winc-app/src/app.rs
++++ b/crates/winc-app/src/app.rs
+@@ -16,6 +16,8 @@
+ mod hover;
+ mod input;
+ mod lifecycle;
++#[cfg(target_env = "ohos")]
++pub(crate) mod ohos_menu;
+ pub(crate) mod lsp;
+ pub(crate) mod plugins;
+ pub(crate) mod preview;
+--- a/crates/winc-app/src/credentials.rs
++++ b/crates/winc-app/src/credentials.rs
+@@ -16,10 +16,10 @@
+ #[cfg(all(windows, not(test)))]
+ #[path = "credentials/windows.rs"]
+ mod imp;
+-#[cfg(all(unix, not(target_os = "macos"), not(test)))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos"), not(test)))]
+ #[path = "credentials/secret_service.rs"]
+ mod imp;
+-#[cfg(any(test, not(any(unix, windows))))]
++#[cfg(any(test, target_env = "ohos", not(any(unix, windows))))]
+ mod imp {
+     use std::collections::BTreeMap;
+     use std::sync::{Mutex, PoisonError};
+--- a/crates/winc-app/src/gnome.rs
++++ b/crates/winc-app/src/gnome.rs
+@@ -45,7 +45,16 @@
+ }
+ 
+ #[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(not(target_env = "ohos"))]
+ mod portal;
++#[cfg(target_env = "ohos")]
++mod portal {
++    use crate::app::WindowControls;
++    pub fn watch(_changed: impl Fn(WindowControls) + Send + 'static) {}
++    pub fn current() -> Option<WindowControls> {
++        Some(WindowControls::default())
++    }
++}
+ 
+ #[cfg(all(unix, not(target_os = "macos")))]
+ pub(crate) use portal::{current, watch};
+--- a/crates/winc-app/src/lib.rs
++++ b/crates/winc-app/src/lib.rs
+@@ -12,8 +12,16 @@
+ mod askpass;
+ mod bench;
+ mod cli;
+-#[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+ mod color_scheme;
++#[cfg(target_env = "ohos")]
++mod color_scheme {
++    use winit::window::Theme;
++    pub fn watch(_changed: impl Fn(Theme) + Send + 'static) {}
++    pub fn current() -> Option<Theme> {
++        None
++    }
++}
+ mod crash;
+ mod credentials;
+ mod digest;
+@@ -29,8 +37,50 @@
+ #[cfg(target_os = "macos")]
+ mod macos;
+ mod plugin_page;
+-#[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+ mod portal;
++#[cfg(target_env = "ohos")]
++mod portal {
++    use std::path::{Path, PathBuf};
++    use winit::window::Window;
++    #[derive(Clone, Copy)]
++    #[allow(dead_code)]
++    pub enum Choose<'a> {
++        Open {
++            directory: bool,
++            dir: Option<&'a Path>,
++            types: Option<(&'a str, &'a [&'a str])>,
++        },
++        Save {
++            name: &'a str,
++            dir: Option<&'a Path>,
++            types: Option<(&'a str, &'a [&'a str])>,
++        },
++    }
++    pub struct ParentWindow;
++    impl ParentWindow {
++        pub fn prepare(_window: Option<&Window>) -> (Option<String>, Self) {
++            (None, Self)
++        }
++    }
++    pub fn choose(
++        _choose: Choose<'_>,
++        _title: &str,
++        _parent: Option<String>,
++        done: impl FnOnce(Result<Option<PathBuf>, Option<String>>) + Send + 'static,
++    ) {
++        done(Ok(None));
++    }
++    pub fn choose_many(
++        _choose: Choose<'_>,
++        _multiple: bool,
++        _title: &str,
++        _parent: Option<String>,
++        done: impl FnOnce(Result<Vec<PathBuf>, Option<String>>) + Send + 'static,
++    ) {
++        done(Ok(Vec::new()));
++    }
++}
+ #[cfg(any(windows, target_os = "macos", test))]
+ mod recents;
+ mod relaunch;
+@@ -44,14 +94,81 @@
+ #[cfg(not(target_os = "macos"))]
+ mod updates;
+ mod view;
+-#[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+ mod wayland;
++#[cfg(target_env = "ohos")]
++mod wayland {
++    use winit::window::{ActivationToken, Window};
++    pub struct ExportedToplevel;
++    pub fn is_wayland(_window: &Window) -> bool {
++        false
++    }
++    pub fn activate(_window: &Window, _token: ActivationToken) -> bool {
++        false
++    }
++    pub fn export_toplevel(_window: &Window) -> Option<ExportedToplevel> {
++        None
++    }
++    pub(crate) fn copy_text(_text: &str, _highlighted: bool) -> bool {
++        false
++    }
++}
+ mod web;
+ mod winc;
+ #[cfg(windows)]
+ mod windows;
+-#[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+ mod x11;
++#[cfg(target_env = "ohos")]
++mod x11 {
++    use winit::window::Window;
++    pub(crate) mod xim {
++        use std::time::Duration;
++        use winit::event::{Ime, KeyEvent};
++        use winit::event_loop::EventLoopProxy;
++        use winit::keyboard::ModifiersState;
++        use winit::window::Window;
++        pub enum XimEvent {
++            #[allow(dead_code)]
++            Ime(Ime),
++            #[allow(dead_code)]
++            Key(KeyEvent, ModifiersState),
++        }
++        pub fn focus(_window: &Window, _focused: bool) {}
++        pub fn close(_window: &Window) {}
++        pub fn key(_window: &Window, _event: &KeyEvent, _modifiers: ModifiersState) -> bool {
++            false
++        }
++        pub fn sync(
++            _window: &Window,
++            _proxy: Option<&crate::winc::WindowProxy>,
++            _allowed: bool,
++            _area: Option<cpui_render::Rect>,
++            _switched: bool,
++        ) -> bool {
++            false
++        }
++        pub fn take_events(_window: &Window) -> Vec<XimEvent> {
++            Vec::new()
++        }
++        pub fn poll() -> bool {
++            false
++        }
++        pub fn poll_interval() -> Option<Duration> {
++            None
++        }
++    }
++    pub(crate) fn activate(_window: &Window, _token: &str) -> bool {
++        false
++    }
++    pub fn mouse_location(_window: &Window) -> Option<(f32, f32)> {
++        None
++    }
++    #[allow(dead_code)]
++    pub(super) fn x11_id(_window: &Window) -> Option<u32> {
++        None
++    }
++}
+ 
+ /// 大块内存释放后立即归还给系统。
+ #[cfg(target_os = "macos")]
+@@ -560,6 +677,15 @@
+     // 运行着的 winc。
+     winc.listen_for_launches(!args.new_instance, app_lock);
+     startup_trace("before_run");
++    #[cfg(target_env = "ohos")]
++    {
++        if let Err(e) = winit::platform::ohos::run_app_owned(event_loop, winc) {
++            eprintln!("winc: {e}");
++        }
++        return;
++    }
++    #[cfg(not(target_env = "ohos"))]
++    {
+     let run_error = event_loop.run_app(&mut winc).err();
+     let failed = run_error.is_some() || winc.fails_on_exit();
+     if let Some(e) = run_error {
+@@ -572,6 +698,7 @@
+     if failed {
+         exit_after_cleanup(1);
+     }
++    }
+     // 更新程序启动新版本时不再重复启动。
+     #[cfg(not(target_os = "macos"))]
+     let relaunched = updates::after_exit();
+@@ -774,14 +901,14 @@
+ }
+ 
+ /// 事件循环是否使用 Wayland。
+-#[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+ fn is_wayland<T>(event_loop: &EventLoop<T>) -> bool {
+     use winit::platform::wayland::EventLoopExtWayland;
+     event_loop.is_wayland()
+ }
+ 
+ /// 事件循环是否使用 Wayland；本平台始终为否。
+-#[cfg(not(all(unix, not(target_os = "macos"))))]
++#[cfg(not(all(unix, not(target_os = "macos"), not(target_env = "ohos"))))]
+ fn is_wayland<T>(_event_loop: &EventLoop<T>) -> bool {
+     false
+ }
+--- a/crates/winc-app/src/system.rs
++++ b/crates/winc-app/src/system.rs
+@@ -483,7 +483,7 @@
+ }
+ 
+ /// 请桌面的文件管理器打开 `path` 所在的目录并选中 `path`（接口方法 `ShowItems`）。
+-#[cfg(all(unix, not(target_os = "macos")))]
++#[cfg(all(unix, not(target_os = "macos"), not(target_env = "ohos")))]
+ fn show_items(path: &Path) -> zbus::Result<()> {
+     let connection = zbus::blocking::Connection::session()?;
+     let uri = format!("file://{}", crate::trash::encode_path(path));
+@@ -497,6 +497,11 @@
+     Ok(())
+ }
+ 
++#[cfg(target_env = "ohos")]
++fn show_items(_path: &Path) -> Result<(), ()> {
++    Err(())
++}
++
+ /// 未指定终端程序时依次尝试的终端程序名。
+ ///
+ /// 顺序即优先级：先是发行版设置的默认终端（Debian 系的替代项），再是各桌面环境自带的和 X
+--- a/crates/winc-app/src/view.rs
++++ b/crates/winc-app/src/view.rs
+@@ -310,6 +310,8 @@
+     if !partial || frame.damaged(layout.top_bar) || frame.damaged(layout.sidebar) {
+         draw_sidebar_button(app, frame);
+         draw_window_controls(app, frame);
++        #[cfg(target_env = "ohos")]
++        app.draw_ohos_menu_bar(frame);
+     }
+     if !partial || frame.damaged(layout.status) {
+         draw_status(app, frame);
+@@ -460,6 +462,8 @@
+ /// 绘制已打开的窗口内菜单和提示框；提示框覆盖在菜单之上。
+ fn draw_modal(app: &mut App, frame: &mut Frame<'_>) {
+     popup_menu::draw(app, frame);
++    #[cfg(target_env = "ohos")]
++    app.draw_ohos_menu_popup(frame);
+     alert::draw(app, frame);
+ }
+ 
+@@ -898,7 +902,7 @@
+ /// # Panics
+ ///
+ /// 调试构建中 `background` 的不透明度小于 1 时触发断言。
+-fn draw_card(frame: &mut Frame<'_>, p: &Palette, rect: Rect, radius: f32, background: Color) {
++pub(crate) fn draw_card(frame: &mut Frame<'_>, p: &Palette, rect: Rect, radius: f32, background: Color) {
+     debug_assert!(background.a >= 1.0, "卡片的底色要不透明");
+     draw_card_frame(frame, p, rect, radius);
+     frame.rounded(rect, radius, background);

@@ -1,0 +1,25 @@
+[package]
+name = "winc_ohos"
+version = "0.4.408"
+edition = "2024"
+publish = false
+
+[lib]
+name = "winc_ohos"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+log = "0.4"
+napi-derive-ohos = "1.2"
+napi-ohos = "1.2"
+ohos-arkui-binding = "=0.6.7"
+ohos-hilog-binding = { version = "0.2.6", features = ["log"] }
+ohos-xcomponent-binding = "=0.6.3"
+openharmony-ability = { version = "=1.0.0-beta.6", features = ["keyboard", "mouse", "drag", "stylus", "api-26"] }
+openharmony-ability-derive = "=1.0.0-beta.5"
+winc-app = { path = "../winc-app" }
+winit = "0.30"
+
+[build-dependencies]
+napi-build-ohos = "1.2"
