@@ -43,4 +43,9 @@ POURED=$(cbrew "info --json=v2 $TAP/$FORMULA" | jq -r '.formulae[0].installed[0]
 echo "poured_from_bottle=$POURED"
 [ "$POURED" = "true" ]
 
+# Promoted runs skip build.sh, so :test dependencies (node, unzip, ...)
+# may not be present in a fresh runner container; install them explicitly
+# before brew test instead of failing with "missing test dependencies".
+cbrew "install --only-dependencies --include-test $TAP/$FORMULA" || true
+
 cbrew "test $FORMULA"
