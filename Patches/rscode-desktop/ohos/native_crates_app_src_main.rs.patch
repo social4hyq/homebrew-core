@@ -139,7 +139,27 @@
          {
              webview::pump_gtk(cx);
              workbench::warm_linux_monospace(cx);
-@@ -405,6 +458,47 @@
+@@ -397,14 +450,63 @@
+     // extensionHostStarter.ts `onWillShutdown`: the windows are closed; the extension hosts get their grace time to run
+     // `deactivate` and exit before the process does. A launch meanwhile starts an instance of its own (main.ts unlinks
+     // the instance lockfile on shutdown too).
+-    #[cfg(unix)]
+-    if listening {
+-        let _ = std::fs::remove_file(&socket);
++    // OpenHarmony runs the application event loop embedded: run_embedded()
++    // returns its handle immediately while windows and extension hosts keep
++    // running on the platform loop. Cleaning up here would delete the live
++    // launch socket and mark extension hosts as shutting down before the first
++    // window opens.
++    #[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++    {
++        #[cfg(unix)]
++        if listening {
++            let _ = std::fs::remove_file(&socket);
++        }
++        exthost::wait_for_exits();
+     }
+-    exthost::wait_for_exits();
      Ok(())
  }
  
@@ -187,7 +207,7 @@
  /// What every window shares: the command line, the folders, the built-in extensions scanned at startup and the
  /// application storage.
  pub(crate) struct AppState {
-@@ -1385,7 +1479,7 @@
+@@ -1385,7 +1487,7 @@
  
  /// main.ts `resolveShellEnv` merged into `process.env`: a Dock launch gets the login shell's PATH for the host,
  /// terminals and tasks. Runs before the host and the UI start.
@@ -196,7 +216,7 @@
  fn apply_shell_env(force_disable: bool, user_data: &Path) -> Option<String> {
      let env: std::collections::HashMap<String, String> = std::env::vars_os().filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))).collect();
      let timeout = shell_env::resolution_timeout(startup_settings(user_data).get_value(Some("application.shellEnvironmentResolutionTimeout")));
-@@ -1405,11 +1499,17 @@
+@@ -1405,11 +1507,17 @@
      }
  }
  
@@ -215,7 +235,7 @@
  fn use_shared_memory_webview_frames() {
      const FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
      if std::env::var_os(FORCE_SHM).is_none() {
-@@ -1451,6 +1551,17 @@
+@@ -1451,6 +1559,17 @@
      std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
  }
  

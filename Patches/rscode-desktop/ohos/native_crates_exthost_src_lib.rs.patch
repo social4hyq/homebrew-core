@@ -1,8 +1,21 @@
-diff --git a/native/crates/exthost/src/lib.rs b/native/crates/exthost/src/lib.rs
-index ef2df35..fe2432c 100644
 --- a/native/crates/exthost/src/lib.rs
 +++ b/native/crates/exthost/src/lib.rs
-@@ -675,8 +675,21 @@ impl ExtensionHost {
+@@ -160,6 +160,14 @@
+     /// Contents/MacOS is registered by LaunchServices as a second GUI app of the bundle, which paints a second,
+     /// bouncing Dock icon for the extension host. Older bundles keep it beside rscode and are still accepted.
+     pub fn executable(self) -> PathBuf {
++        // OpenHarmony: the app exports the verified private rscode-bun HNP
++        // path. Never fall back to a host ~/.harmonybrew/bin/bun first.
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if matches!(self, Runtime::Bun) {
++            if let Some(path) = std::env::var_os("RSCODE_BUN_PATH").map(PathBuf::from).filter(|path| path.is_file()) {
++                return path;
++            }
++        }
+         let name = match self {
+             Runtime::Bun => "bun",
+             Runtime::Node => "node",
+@@ -749,8 +757,21 @@
              .env("VSCODE_EXTHOST_IPC_HOOK", &socket_path)
              .env("VSCODE_HANDLES_UNCAUGHT_ERRORS", "true")
              // Bun uploads crash reports to bun.report unless DO_NOT_TRACK is set; the port sends nothing.

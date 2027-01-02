@@ -119,9 +119,50 @@ fn hnp_org_roots(org: &str) -> Vec<std::path::PathBuf> {
     roots
 }
 
-fn configure_host_path() {
+/// Create a PATH wrapper for the HNP ripgrep that points its dynamic loader at
+/// the HNP-owned PCRE2 library. A global LD_LIBRARY_PATH breaks host tools
+/// (notably git) whose RUNPATH libraries live outside the HNP tree, while the
+/// HNP binary cannot load libraries staged in app data.
+fn create_rg_wrapper(base: &str) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin_dir = std::path::PathBuf::from(base).join("bin");
+    std::fs::create_dir_all(&bin_dir).ok()?;
+    let wrapper = bin_dir.join("rg");
+    let script = r#"#!/bin/sh
+for base in /data/app /data/app/el1/bundle/100/hnp/com.social4hyq.rscode /data/service/hnp; do
+  for rg in "$base"/rscode-rg.org/rscode-rg_*/bin/rg; do
+    [ -x "$rg" ] || continue
+    lib="${rg%/bin/rg}/lib"
+    [ -d "$lib" ] || continue
+    LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH
+    exec "$rg" "$@"
+  done
+done
+echo "rg: private ripgrep HNP not found" >&2
+exit 127
+"#;
+    let same = std::fs::read_to_string(&wrapper).is_ok_and(|existing| existing == script);
+    if !same {
+        let tmp = bin_dir.join(format!(".rg-{}.tmp", std::process::id()));
+        let ok = std::fs::write(&tmp, script).is_ok()
+            && std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).is_ok()
+            && std::fs::rename(&tmp, &wrapper).is_ok();
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return None;
+        }
+    }
+    Some(bin_dir.to_string_lossy().into_owned())
+}
+
+fn configure_host_path(runtime_bin: Option<&str>) {
     let Some(host_home) = host_home() else { return };
-    let mut paths: Vec<std::path::PathBuf> = vec![
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = runtime_bin {
+        paths.push(std::path::PathBuf::from(dir));
+    }
+    paths.extend([
         std::path::PathBuf::from("/data/app/bin"),
         host_home.join(".harmonybrew/bin"),
         host_home.join(".harmonybrew/opt/ohos-sdk/native/llvm/bin"),
@@ -129,7 +170,7 @@ fn configure_host_path() {
         host_home.join(".cargo/bin"),
         host_home.join(".local/bin"),
         host_home.join("usr/local/bin"),
-    ];
+    ]);
     if let Some(current) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&current));
     }
@@ -193,6 +234,7 @@ mod panic_log {
 
 fn prepare_environment(app: &OpenHarmonyApp) {
     // Keep all mutable state inside the application sandbox and expose the bundled app files.
+    let mut runtime_bin: Option<String> = None;
     if let Some(base) = app.base_path() {
         let home = format!("{base}/home");
         let tmp = format!("{base}/tmp");
@@ -211,23 +253,9 @@ fn prepare_environment(app: &OpenHarmonyApp) {
         unsafe { std::env::set_var("XDG_CONFIG_HOME", format!("{home}/.config")) };
         unsafe { std::env::set_var("XDG_CACHE_HOME", format!("{home}/.cache")) };
         unsafe { std::env::set_var("XDG_DATA_HOME", format!("{home}/.local/share")) };
+        runtime_bin = create_rg_wrapper(&base);
     }
-    let mut lib_entries = Vec::new();
-    for hnp_root in hnp_org_roots("rscode-rg.org") {
-        if let Ok(dirs) = std::fs::read_dir(hnp_root) {
-            let mut libs: Vec<String> = dirs.flatten().map(|entry| entry.path().join("lib")).filter(|lib| lib.is_dir()).map(|lib| lib.to_string_lossy().into_owned()).collect();
-            libs.sort();
-            lib_entries.extend(libs);
-        }
-    }
-    if !lib_entries.is_empty() {
-        if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
-            lib_entries.push(existing.to_string_lossy().into_owned());
-        }
-        // SAFETY: called after the permission gate, before any worker thread starts.
-        unsafe { std::env::set_var("LD_LIBRARY_PATH", lib_entries.join(":")) };
-    }
-    configure_host_path();
+    configure_host_path(runtime_bin.as_deref());
     let packaged_shell = ["/data/app/bin/rscode-sh", "/data/service/hnp/bin/rscode-sh"]
         .into_iter()
         .find(|path| std::path::Path::new(path).is_file());
@@ -254,6 +282,25 @@ fn prepare_environment(app: &OpenHarmonyApp) {
     if std::env::var_os("SSL_CERT_DIR").is_none() && std::path::Path::new("/etc/security/certificates").is_dir() {
         // SAFETY: called after the permission gate, before any worker thread starts.
         unsafe { std::env::set_var("SSL_CERT_DIR", "/etc/security/certificates") };
+    }
+
+    // The bundled Bun ships as the private rscode-bun HNP; give the extension
+    // host launcher its verified package path instead of resolving PATH (a
+    // host ~/.harmonybrew/bin/bun must never win).
+    for hnp_root in hnp_org_roots("rscode-bun.org") {
+        let Ok(entries) = std::fs::read_dir(hnp_root) else { continue };
+        let mut bins: Vec<_> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path().join("bin/bun"))
+            .filter(|path| path.is_file())
+            .collect();
+        bins.sort();
+        if let Some(bun) = bins.pop() {
+            log::info!("rscode bun: {}", bun.display());
+            // SAFETY: called after the permission gate, before any worker thread starts.
+            unsafe { std::env::set_var("RSCODE_BUN_PATH", &bun) };
+            break;
+        }
     }
 
     // The app files ship as the private rscode-app HNP, installed under /data/app/rscode-app.org/rscode-app_<version>/resources/app.

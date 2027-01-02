@@ -1,8 +1,6 @@
-diff --git a/native/crates/search/src/ripgrep.rs b/native/crates/search/src/ripgrep.rs
-index d6d7937..62ee95a 100644
 --- a/native/crates/search/src/ripgrep.rs
 +++ b/native/crates/search/src/ripgrep.rs
-@@ -13,17 +13,30 @@ use files::glob;
+@@ -13,17 +13,30 @@
  
  /// `rgDiskPath`: the `@vscode/ripgrep-universal` binary for this machine.
  pub fn rg_path(app_root: &Path) -> PathBuf {
@@ -44,3 +42,51 @@ index d6d7937..62ee95a 100644
  }
  
  /// The cancellation token of one search; cancelling kills the ripgrep it runs.
+@@ -63,6 +76,47 @@
+ /// kills ripgrep. With `count_symlink_loops` (a run with `--follow`), too many reported loops kill it too.
+ pub fn run(rg: &Path, args: &[String], cwd: &Path, cancellation: &Cancellation, count_symlink_loops: bool, on_line: &mut dyn FnMut(&str) -> bool) -> std::io::Result<Finished> {
+     let mut command = Command::new(rg);
++    // The HNP ripgrep must load its bundled PCRE2 from the HNP tree; setting
++    // this only on the child keeps host tools such as git unaffected.
++    #[cfg(all(target_os = "linux", target_env = "ohos"))]
++    {
++        let mut libs: Vec<PathBuf> = Vec::new();
++        if let Ok(resolved) = std::fs::canonicalize(rg) {
++            if let Some(lib) = resolved.parent().and_then(Path::parent).map(|root| root.join("lib")) {
++                if lib.is_dir() {
++                    libs.push(lib);
++                }
++            }
++        }
++        for org in [
++            "/data/app/rscode-rg.org",
++            "/data/app/el1/bundle/100/hnp/com.social4hyq.rscode/rscode-rg.org",
++            "/data/service/hnp/rscode-rg.org",
++        ] {
++            if let Ok(entries) = std::fs::read_dir(org) {
++                let mut found: Vec<PathBuf> = entries
++                    .flatten()
++                    .map(|entry| entry.path().join("lib"))
++                    .filter(|lib| lib.is_dir())
++                    .collect();
++                found.sort();
++                found.reverse();
++                for lib in found {
++                    if !libs.contains(&lib) {
++                        libs.push(lib);
++                    }
++                }
++            }
++        }
++        if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
++            libs.extend(std::env::split_paths(&existing));
++        }
++        if !libs.is_empty() {
++            if let Ok(joined) = std::env::join_paths(libs) {
++                command.env("LD_LIBRARY_PATH", joined);
++            }
++        }
++    }
+     // The search results and queries here are `/`-separated, as on macOS and Linux.
+     #[cfg(windows)]
+     command.args(["--path-separator", "/"]);

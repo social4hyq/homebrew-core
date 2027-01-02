@@ -4,6 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.6.tar.gz"
   sha256 "cd9d9a6c828cc1e5b8993d1100b367a7f4fa562cdf3261f6afb9da99062b4bcf"
   license "Apache-2.0"
+  revision 6
 
   livecheck do
     url :stable
@@ -146,6 +147,7 @@ class RscodeDesktop < Formula
     Resources/rscode-desktop/scripts/build-app.ts
     Resources/rscode-desktop/scripts/build-shell.py
     Resources/rscode-desktop/scripts/package-ohos.py
+    Resources/rscode-desktop/scripts/patch-ohos-app.py
     Resources/rscode-desktop/scripts/rscode-cli.js
   ].freeze
 
@@ -207,18 +209,19 @@ class RscodeDesktop < Formula
     resource("ghostty").stage(buildpath/"vendor/ghostty")
     resource("gpui-ohos").stage(buildpath/"native/vendor/gpui-ohos")
 
-    # pnpm 12.26 has no native binary for openharmony-arm64.
+    # pnpm 12.26 pins an engine version without an openharmony-arm64 binary;
+    # align packageManager pins and lockfile templates with the 12.31.0 formula.
     %w[package.json build/package.json remote/package.json].each do |manifest|
       inreplace "upstream/#{manifest}",
                 '"packageManager": "pnpm@12.26.0"',
-                '"packageManager": "pnpm@12.30.1"'
+                '"packageManager": "pnpm@12.31.0"'
     end
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/tsgo.patch").to_s
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/compile-extensions-esbuild.patch").to_s
     system "patch", "-p1", "-d", "upstream",
-           "-i", (tap_root/"Patches/rscode-desktop/vscode/pnpm-12.30.patch").to_s
+           "-i", (tap_root/"Patches/rscode-desktop/vscode/pnpm-12.31.patch").to_s
     system "patch", "-p1", "-d", "upstream",
            "-i", (tap_root/"Patches/rscode-desktop/vscode/webview-localhost.patch").to_s
     system "patch", "-p1", "-d", "upstream",
@@ -252,6 +255,9 @@ class RscodeDesktop < Formula
     cp res/"scripts/build-app.ts", "build-app.ts"
     ENV["OUT"] = (buildpath/"app").to_s
     system "bun", "build-app.ts"
+    system formula_opt_bin("python@3.15")/"python3",
+           (res/"scripts/patch-ohos-app.py").to_s,
+           (buildpath/"app").to_s
 
     ndk = formula_opt_prefix("ohos-sdk")/"native"
     # aws-lc-sys (via rustls) and napi-build-ohos resolve their NDK paths as
@@ -309,7 +315,7 @@ class RscodeDesktop < Formula
     cp_r res/"hap", hap
     # Reserve +4 for local Developer ID sideload .app installs so they can
     # replace debug ACL HAPs of the same upstream version.
-    version_code = version.to_s.delete(".").to_i + 4
+    version_code = version.to_s.delete(".").to_i + 10
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
     libs = hap/"entry/libs/arm64-v8a"
@@ -476,18 +482,20 @@ class RscodeDesktop < Formula
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_equal version.to_s.delete(".").to_i + 4, descriptor.dig("artifact", "version_code")
+    assert_equal version.to_s.delete(".").to_i + 10, descriptor.dig("artifact", "version_code")
 
     package_spec = JSON.parse((tap_root/"Resources/rscode-desktop/app-package.json").read)
     assert_equal "libexec/rscode-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
     assert_equal %w[
       ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
       ohos.permission.CUSTOM_SANDBOX
       ohos.permission.FILE_ACCESS_PERSIST
       ohos.permission.GET_NETWORK_INFO
       ohos.permission.INTERNET
       ohos.permission.WINDOW_TOPMOST
+      ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
     ], package_spec.fetch("sideload_permissions").sort
 
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
