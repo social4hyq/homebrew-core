@@ -3,6 +3,8 @@ import { Want, wantConstant } from '@kit.AbilityKit';
 import { asset } from '@kit.AssetStoreKit';
 import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import abilityAccessCtrl, { Permissions } from '@ohos.abilityAccessCtrl';
+import bundleManager from '@ohos.bundle.bundleManager';
+import { BusinessError } from '@kit.BasicServicesKit';
 import process from '@ohos.process';
 import window from '@ohos.window';
 import pasteboard from '@ohos.pasteboard';
@@ -980,33 +982,164 @@ struct Index {
   private rootSlot: NodeContent = new NodeContent();
   private webviewController: RustWebviewNodeController = new RustWebviewNodeController(this.getUIContext());
   private embeddedWebviewManager: EmbeddedWebviewManager = new EmbeddedWebviewManager(this.getUIContext());
+  @State private permissionGranted: boolean = false;
+  @State private waitingForGrant: boolean = false;
+  @State private permissionBusy: boolean = false;
+  @State private permissionError: string = '';
+  private permissionTimer: number = -1;
+  private nativeStarted: boolean = false;
 
-  aboutToAppear(): void {
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+  private hasFullDiskAccess(): boolean {
+    try {
+      const bundle = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+      const manager = abilityAccessCtrl.createAtManager();
+      const tokenId = bundle.appInfo.accessTokenId;
+      if (manager.checkAccessTokenSync(tokenId, 'ohos.permission.CUSTOM_SANDBOX') !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        return false;
+      }
+      return manager.checkAccessTokenSync(tokenId, 'ohos.permission.ACCESS_USER_FULL_DISK') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private startPermissionPolling(): void {
+    if (this.permissionTimer >= 0) {
+      return;
+    }
+    this.permissionTimer = setInterval(() => {
+      if (this.hasFullDiskAccess()) {
+        this.stopPermissionPolling();
+        this.waitingForGrant = false;
+        this.permissionGranted = true;
+        this.startNativeApp();
+      }
+    }, 1000);
+  }
+
+  private stopPermissionPolling(): void {
+    if (this.permissionTimer >= 0) {
+      clearInterval(this.permissionTimer);
+      this.permissionTimer = -1;
+    }
+  }
+
+  private async requestFullDiskPermission(): Promise<void> {
+    if (this.permissionBusy) {
+      return;
+    }
+    this.permissionBusy = true;
+    this.permissionError = '';
+    const context = getContext(this) as common.UIAbilityContext;
+    try {
+      const result = await abilityAccessCtrl.createAtManager()
+        .openPermissionOnSetting(context, 'ohos.permission.ACCESS_USER_FULL_DISK');
+      if (result === abilityAccessCtrl.SelectedResult.GRANTED || this.hasFullDiskAccess()) {
+        this.stopPermissionPolling();
+        this.waitingForGrant = false;
+        this.permissionGranted = true;
+        this.startNativeApp();
+      } else if (result === abilityAccessCtrl.SelectedResult.OPENED) {
+        this.waitingForGrant = true;
+        this.startPermissionPolling();
+      }
+    } catch (error) {
+      const failure = error as BusinessError;
+      this.permissionError = '无法打开权限设置：' + (failure.message ? failure.message : JSON.stringify(error));
+    } finally {
+      this.permissionBusy = false;
+    }
+  }
+
+  private startNativeApp(): void {
+    if (this.nativeStarted) {
+      return;
+    }
+    this.nativeStarted = true;
+    const context = getContext(this) as common.UIAbilityContext;
     const helper = buildHelper(context, this.webviewController, this.embeddedWebviewManager);
     nativeModule.render(helper, this.rootSlot);
   }
 
+  aboutToAppear(): void {
+    if (this.hasFullDiskAccess()) {
+      this.permissionGranted = true;
+      this.startNativeApp();
+    } else {
+      this.requestFullDiskPermission();
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.stopPermissionPolling();
+  }
+
+  onPageShow(): void {
+    if (!this.permissionGranted && this.hasFullDiskAccess()) {
+      this.stopPermissionPolling();
+      this.permissionGranted = true;
+      this.startNativeApp();
+    }
+  }
+
   onBackPress(): boolean {
-    if (typeof nativeModule.onBackPressIntercept === 'function') {
+    if (this.permissionGranted && typeof nativeModule.onBackPressIntercept === 'function') {
       return nativeModule.onBackPressIntercept();
     }
     return false;
   }
 
   build() {
-    Stack() {
-      ContentSlot(this.rootSlot)
-      Row() {
-        Column() {
-          NodeContainer(this.webviewController)
-            .height('100%')
-            .width('100%')
+    if (this.permissionGranted) {
+      Stack() {
+        ContentSlot(this.rootSlot)
+        Row() {
+          Column() {
+            NodeContainer(this.webviewController)
+              .height('100%')
+              .width('100%')
+          }
+          .width('100%')
         }
-        .width('100%')
+        .height('100%')
+        .hitTestBehavior(HitTestMode.Transparent)
       }
+    } else {
+      Column({ space: 16 }) {
+        Text('允许 OpenIDEA 访问本机文件')
+          .fontSize(22)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#eeeeee')
+          .textAlign(TextAlign.Center)
+        Text(this.waitingForGrant
+          ? '请在系统设置中开启“允许访问全盘文件”。开启后会自动进入 OpenIDEA。'
+          : 'OpenIDEA 需要访问用户目录以打开项目、保存文件并启动终端工具。仅需在首次启动时开启一次“允许访问全盘文件”。')
+          .fontSize(14)
+          .lineHeight(22)
+          .fontColor('#a0a8b0')
+          .textAlign(TextAlign.Center)
+        Button(this.permissionBusy ? '正在打开设置…' : '前往系统设置开启')
+          .height(40)
+          .backgroundColor('#0a59f7')
+          .fontColor('#ffffff')
+          .enabled(!this.permissionBusy)
+          .onClick(() => { this.requestFullDiskPermission(); })
+        if (this.permissionError.length > 0) {
+          Text(this.permissionError)
+            .fontSize(13)
+            .fontColor('#ff6b6b')
+            .textAlign(TextAlign.Center)
+        }
+      }
+      .width('100%')
       .height('100%')
-      .hitTestBehavior(HitTestMode.Transparent)
+      .padding(24)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor('#121820')
     }
   }
 }

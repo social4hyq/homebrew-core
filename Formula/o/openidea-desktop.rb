@@ -13,8 +13,9 @@ class OpenideaDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r9"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "3ac358476e13431ce0ade1fd025e4254088a529f80126de99d104a603b5f223d"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/openidea-desktop-v0.1.63-r10"
+    rebuild 1
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "94d6e8147418a9222711cb384714240130c781460cedc0a6253e49d4cec87930"
   end
 
   depends_on "cmake" => :build
@@ -457,7 +458,8 @@ class OpenideaDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/openidea-desktop/app-package.json").read)
     assert_equal "com.social4hyq.openidea", package_spec["bundle_id"]
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET ohos.permission.NOTIFICATION],
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET ohos.permission.NOTIFICATION],
                  package_spec.fetch("sideload_permissions").sort
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -475,7 +477,8 @@ class OpenideaDesktop < Formula
 
     manifest = JSON.parse(shell_output("unzip -p #{hap} module.json"))
     assert_equal version.to_s, manifest.dig("app", "versionName")
-    assert_equal %w[ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET ohos.permission.NOTIFICATION],
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
+                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET ohos.permission.NOTIFICATION],
                  manifest.dig("module", "requestPermissions").map { |p| p.fetch("name") }.sort
     envs = manifest.dig("app", "appEnvironments").to_h { |e| [e.fetch("name"), e.fetch("value")] }
     assert_equal "/data/storage/el2/base/haps/entry/files/home", envs["HOME"]
@@ -486,6 +489,7 @@ class OpenideaDesktop < Formula
        ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE].each do |name|
       assert_includes permissions, name
     end
+    assert_includes permissions, "ohos.permission.ACCESS_USER_FULL_DISK"
 
     listing = shell_output("unzip -Z1 #{hap}")
     assert_match "ets/modules.abc", listing
@@ -497,6 +501,8 @@ class OpenideaDesktop < Formula
     index_ets = (tap_root/"Resources/openidea-desktop/hap/entry/src/main/ets/pages/Index.ets").read
     assert_includes index_ets, "case 'startDrag':"
     assert_includes index_ets, "context.terminateSelf()"
+    assert_includes index_ets, "openPermissionOnSetting"
+    assert_includes index_ets, "ohos.permission.ACCESS_USER_FULL_DISK"
     assert (tap_root/"Patches/openidea-desktop/ohos/0011-unified-chrome.patch").file?
 
     native_lib = Utils.safe_popen_read("unzip", "-p", hap.to_s, "libs/arm64-v8a/libopenharmony_ability.so")
