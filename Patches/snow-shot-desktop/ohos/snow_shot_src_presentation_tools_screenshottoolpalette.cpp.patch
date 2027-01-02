@@ -2,7 +2,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
 
 --- a/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
 +++ b/snow_shot/src/presentation/tools/screenshottoolpalette.cpp
-@@ -2398,8 +2398,7 @@
+@@ -2367,8 +2367,7 @@
      m_scrollingScreenshotMode = enabled;
      updateScrollingRecognitionButtons();
      if (m_scrollingAutoScroll) {
@@ -12,7 +12,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          emit scrollingAutoScrollChanged(false);
      }
      if (enabled) {
-@@ -2432,9 +2431,10 @@
+@@ -2401,9 +2400,10 @@
      setCloudUploadBusy(m_cloudUploadBusy);
      updateScrollingRecognitionButtons();
      const bool saveInLayout =
@@ -24,9 +24,9 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
 +                        return items.contains(QStringLiteral("save-as-file"));
 +                    });
      if (layoutChanged && m_saveButton && !saveInLayout)
-         applyMainToolbarLayout(true);
+         applyMainToolbarLayout(LayoutChange::Actions);
      else
-@@ -2886,11 +2886,24 @@
+@@ -2855,11 +2855,24 @@
      m_recordHighlightCheckbox->setChecked(m_recordingMouseHighlightEnabled);
      m_recordClicksCheckbox->setChecked(m_recordingRecordMouseClicks);
      m_recordScrollingCheckbox->setChecked(m_recordingRecordMouseScrolling);
@@ -53,7 +53,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          if (!checkbox)
              return;
          const QSignalBlocker blocker(checkbox);
-@@ -2898,18 +2911,20 @@
+@@ -2867,18 +2880,20 @@
          checkbox->setAccessibleName(label);
          checkbox->setChecked(checked);
          checkbox->setEnabled(enabled);
@@ -79,7 +79,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  }
  
  void ScreenshotToolPalette::refreshRecordingFollowMouseOptions() {
-@@ -2926,6 +2941,8 @@
+@@ -2895,6 +2910,8 @@
          checkbox->setAccessibleDescription(description);
          checkbox->setChecked(checked);
      };
@@ -88,7 +88,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      updateCheckbox(m_recordFollowMouseSmoothMovementCheckbox, tr("Smooth movement"),
                     tr("Animate the recording area as it follows the cursor"),
                     m_recordingFollowMouseSmoothMovement);
-@@ -2938,6 +2955,14 @@
+@@ -2907,6 +2924,14 @@
                     tr("Optimize full-screen recording"),
                     tr("When recording a full monitor, capture the entire monitor under the cursor"),
                     m_recordingFollowMouseOptimizeFullScreen);
@@ -103,7 +103,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  }
  
  void ScreenshotToolPalette::refreshRecordingOptionRadio(adqt::widgets::AdRadio* radio,
-@@ -3066,6 +3091,11 @@
+@@ -3037,6 +3062,11 @@
      }
  }
  
@@ -115,32 +115,46 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
  void ScreenshotToolPalette::setScrollingAutoScrollIntervalMs(int milliseconds) {
      m_scrollingAutoScrollIntervalMs =
          std::clamp(milliseconds, kScreenshotScrollingAutoScrollIntervalMinimum,
-@@ -5778,9 +5808,10 @@
-             entryItemId = save;
+@@ -5226,9 +5256,11 @@
+         if (toggleVisibleButton && m_alwaysShowFirst) {
+             const auto item = actionToolItemId(tool);
+             if (!item.isEmpty() && actionToolState(item).busy &&
+-                std::ranges::any_of(m_actionToolGroups, [&](const auto& group) {
+-                    return group.stack.itemIds.size() > 1 && group.stack.itemIds.contains(item);
+-                }))
++                std::any_of(m_actionToolGroups.cbegin(), m_actionToolGroups.cend(),
++                            [&](const auto& group) {
++                                return group.stack.itemIds.size() > 1 &&
++                                       group.stack.itemIds.contains(item);
++                            }))
+                 return false;
+         }
+         activateDefaultToolbarTool();
+@@ -5682,10 +5714,9 @@
          } else if (snow_shot::presentation::captureActionBlockedByImage(entryItemId,
                                                                          m_imageAvailability)) {
--            const auto enabled = std::ranges::find_if(
--                group.itemIds, [this](const QString& id) { return actionToolState(id).enabled; });
--            if (enabled != group.itemIds.end())
-+            const auto enabled = std::find_if(
-+                group.itemIds.cbegin(), group.itemIds.cend(),
-+                [this](const QString& id) { return actionToolState(id).enabled; });
-+            if (enabled != group.itemIds.cend())
+             const auto enabled =
+-                std::ranges::find_if(group.stack.itemIds, [this](const QString& id) {
+-                    return actionToolState(id).enabled;
+-                });
+-            if (enabled != group.stack.itemIds.end())
++                std::find_if(group.stack.itemIds.cbegin(), group.stack.itemIds.cend(),
++                             [this](const QString& id) { return actionToolState(id).enabled; });
++            if (enabled != group.stack.itemIds.cend())
                  entryItemId = *enabled;
          }
      }
-@@ -6212,8 +6243,8 @@
-     auto actionPositions = m_actionToolsLayout.positions;
-     const QString save = QStringLiteral("save-as-file");
+@@ -5981,7 +6012,8 @@
+     auto actions = m_actionToolsLayout.positions;
+     const auto save = QStringLiteral("save-as-file");
      if (m_imageAvailability == ScreenshotImageAvailability::FileOnly && m_saveButton &&
--        std::ranges::none_of(actionPositions,
--                             [&save](const auto& items) { return items.contains(save); }))
-+        std::none_of(actionPositions.cbegin(), actionPositions.cend(),
+-        std::ranges::none_of(actions, [&save](const auto& items) { return items.contains(save); }))
++        std::none_of(actions.cbegin(), actions.cend(),
 +                     [&save](const auto& items) { return items.contains(save); }))
-         actionPositions.push_back({save});
-     for (const QStringList& position : std::as_const(actionPositions)) {
-         if (std::any_of(position.cbegin(), position.cend(), toolbar_layout::isSeparator)) {
-@@ -8245,31 +8276,75 @@
+         actions.push_back({save});
+     if (change != LayoutChange::Drawing) {
+         clearActionToolGroups();
+@@ -7864,31 +7896,75 @@
      const bool visualEditable =
          editable && snow_shot::presentation::recordingMedia(m_recordingOutputFormat) !=
                          snow_shot::presentation::RecordingMedia::AudioOnly;
@@ -223,7 +237,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          if (!visualEditable) {
              if (m_recordHighlightColorPicker) {
                  m_recordHighlightColorPicker->setPopupVisible(false);
-@@ -8289,12 +8364,18 @@
+@@ -7908,12 +7984,18 @@
          m_recordOutputFormatSelect->setDisabled(!editable);
      }
      if (m_recordMouseTrailColorPicker != nullptr) {
@@ -244,7 +258,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
          static_cast<ColorSwatchButton*>(m_recordMouseClickColorPicker->triggerContent())
              ->setSwatchColor(m_recordingMouseClickColor);
      }
-@@ -8309,9 +8390,13 @@
+@@ -7928,9 +8010,13 @@
          setScreenshotToolPaletteButtonActive(m_recordCursorButton, m_recordingCursorVisible);
      }
      if (m_recordKeyboardButton != nullptr) {
@@ -259,7 +273,7 @@ OHOS: adapt snow_shot/src/presentation/tools/screenshottoolpalette.cpp to suppor
      }
      if (m_recordPostProcessingButton != nullptr) {
          m_recordPostProcessingButton->setEnabled(visualEditable);
-@@ -10185,8 +10270,7 @@
+@@ -9806,8 +9892,7 @@
      m_selectActionLayout->addWidget(m_scrollingRecognitionControls);
      updateActionCheckboxMetrics();
      connect(m_scrollingAutoScrollButton, &adqt::widgets::AdButton::clicked, this, [this]() {
