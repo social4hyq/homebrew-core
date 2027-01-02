@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.6.tar.gz"
   sha256 "cd9d9a6c828cc1e5b8993d1100b367a7f4fa562cdf3261f6afb9da99062b4bcf"
   license "Apache-2.0"
-  revision 4
+  revision 5
 
   livecheck do
     url :stable
@@ -147,6 +147,7 @@ class RscodeDesktop < Formula
     Resources/rscode-desktop/scripts/build-app.ts
     Resources/rscode-desktop/scripts/build-shell.py
     Resources/rscode-desktop/scripts/package-ohos.py
+    Resources/rscode-desktop/scripts/patch-ohos-app.py
     Resources/rscode-desktop/scripts/rscode-cli.js
   ].freeze
 
@@ -254,6 +255,9 @@ class RscodeDesktop < Formula
     cp res/"scripts/build-app.ts", "build-app.ts"
     ENV["OUT"] = (buildpath/"app").to_s
     system "bun", "build-app.ts"
+    system formula_opt_bin("python@3.15")/"python3",
+           (res/"scripts/patch-ohos-app.py").to_s,
+           (buildpath/"app").to_s
 
     ndk = formula_opt_prefix("ohos-sdk")/"native"
     # aws-lc-sys (via rustls) and napi-build-ohos resolve their NDK paths as
@@ -311,7 +315,7 @@ class RscodeDesktop < Formula
     cp_r res/"hap", hap
     # Reserve +4 for local Developer ID sideload .app installs so they can
     # replace debug ACL HAPs of the same upstream version.
-    version_code = version.to_s.delete(".").to_i + 8
+    version_code = version.to_s.delete(".").to_i + 9
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
     libs = hap/"entry/libs/arm64-v8a"
@@ -478,7 +482,7 @@ class RscodeDesktop < Formula
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_equal version.to_s.delete(".").to_i + 8, descriptor.dig("artifact", "version_code")
+    assert_equal version.to_s.delete(".").to_i + 9, descriptor.dig("artifact", "version_code")
 
     package_spec = JSON.parse((tap_root/"Resources/rscode-desktop/app-package.json").read)
     assert_equal "libexec/rscode-desktop-unsigned.hap", package_spec.fetch("base_hap")
