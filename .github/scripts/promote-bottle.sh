@@ -20,6 +20,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+bottle_version() {
+  local json_path="$1"
+  jq -r '.[] | .formula // empty | if ((.versions.stable // "") != "") then .versions.stable else ((.pkg_version // "") | sub("_[0-9]+$"; "")) end' "$json_path" | head -n 1
+}
+
 rewrite_root_url() {
   local json_path="$1" new_root="$2"
   local tmp_json dir count
@@ -187,7 +192,7 @@ stage_main() {
   fi
 
   local ver base max tag http_code root
-  ver="$(jq -r '.[].formula.versions.stable // empty' "$bottle_json" | head -n 1)"
+  ver="$(bottle_version "$bottle_json")"
   if [ -z "$ver" ]; then
     rm -rf bottle-out app-out
     emit_not_promoted "could not read stable version from $bottle_json"
