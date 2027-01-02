@@ -4,7 +4,7 @@ class HerdrAppDesktop < Formula
   url "https://github.com/herdrdev/herdr-app/archive/refs/tags/v0.1.21.tar.gz"
   sha256 "b0fe88db76621014b5a55cb7028c694b8ab090d2f37c63c70fcffac546e591a4"
   license "Apache-2.0"
-  revision 51
+  revision 52
 
   livecheck do
     url "https://github.com/herdrdev/herdr-app.git"
@@ -13,8 +13,8 @@ class HerdrAppDesktop < Formula
   end
 
   bottle do
-    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r59"
-    sha256 cellar: :any_skip_relocation, arm64_ohos: "0f472595e9317df2d36e48a185cd04308557306ae1d8b76da4c91478fd762e23"
+    root_url "https://atomgit.com/social4hyq/homebrew-core/releases/download/herdr-app-desktop-v0.1.21-r60"
+    sha256 cellar: :any_skip_relocation, arm64_ohos: "fe8627186197d32b683ec2c314a662bdb2065ae38a16b5983d29b7d259fbd8d0"
   end
 
   depends_on "node" => [:build, :test]
@@ -98,6 +98,7 @@ class HerdrAppDesktop < Formula
 
   # The unused-resource audit requires literal tap paths.
   RESOURCE_FILES = %w[
+    Resources/_shared/embed-hap-files.py
     Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/main.js
     Resources/herdr-app-desktop/platform-source/defaults/mods/app-menu/mod.json
     Resources/herdr-app-desktop/platform-source/src/badge_ohos.rs
@@ -137,6 +138,7 @@ class HerdrAppDesktop < Formula
     Resources/herdr-app-desktop/hap/oh-package.json5
     Resources/herdr-app-desktop/personalize/prepare.cjs
     Resources/herdr-app-desktop/tests/personalize.test.cjs
+    Resources/herdr-app-desktop/tests/recovery.test.cjs
     Resources/herdr-app-desktop/scripts/herdr-app
     Resources/herdr-app-desktop/scripts/herdr-app-control.py
     Resources/herdr-app-desktop/scripts/harbor-bridge.py
@@ -209,14 +211,22 @@ class HerdrAppDesktop < Formula
            "-shared", "-fPIC", "-o", stubs/"libgcc_s.so", stubs/"empty.c"
     ENV.append "RUSTFLAGS", "-L native=#{stubs}", " "
 
-    # libgit2's bottle asks for libllhttp.so.9.4 while Homebrew ships llhttp 9.5,
-    # and cargo needs libgit2 before it can build anything. Give the loader the
-    # missing soname from the installed llhttp, for this build only.
-    if (llhttp = (HOMEBREW_PREFIX/"opt/llhttp/lib").glob("libllhttp.so.*.0").max)
-      shim = buildpath/"target/ohos-libshim"
-      shim.mkpath
-      (shim/"libllhttp.so.9.4").make_symlink(llhttp) unless (shim/"libllhttp.so.9.4").exist?
-      ENV.prepend_path "LD_LIBRARY_PATH", shim.to_s
+    # Cargo uses the host libgit2. Verify its llhttp dependency against the
+    # installed library and expose that library's directory only to the build.
+    readelf = ndk/"llvm/bin/llvm-readelf"
+    libgit2 = HOMEBREW_PREFIX/"opt/libgit2/lib/libgit2.so"
+    if libgit2.exist?
+      entries = Utils.safe_popen_read(readelf, "-d", libgit2)
+      llhttp_needed = entries[/\(NEEDED\).*\[(libllhttp\.so[^\]]*)\]/, 1]
+      if llhttp_needed
+        llhttp_libs = HOMEBREW_PREFIX/"opt/llhttp/lib"
+        library = llhttp_libs/llhttp_needed
+        odie "libgit2 requires #{llhttp_needed}; rebuild the host libgit2 dependency" unless library.file?
+        dynamic = Utils.safe_popen_read(readelf, "-d", library)
+        soname = dynamic[/\(SONAME\).*\[([^\]]+)\]/, 1]
+        odie "#{library} does not declare #{llhttp_needed}" if soname != llhttp_needed
+        ENV.prepend_path "LD_LIBRARY_PATH", llhttp_libs.to_s
+      end
     end
 
     retrying do
@@ -226,10 +236,12 @@ class HerdrAppDesktop < Formula
     hap = buildpath/"hap"
     cp_r res/"hap", hap
     major, minor, patch = version.to_s.split(".").map(&:to_i)
-    # Reserve +3 for local Developer ID sideload .app installs so they can
-    # replace debug ACL HAPs of the same upstream version.
-    version_code = (format("%<major>02d%<minor>04d%<patch>05d",
-                           major: major, minor: minor, patch: patch).to_i / 100) + 3
+    code_revision = revision.to_i
+    valid_version = major.between?(0, 8) && minor.between?(0, 249) &&
+                    patch.between?(0, 9_999) && code_revision.between?(0, 99)
+    odie "versionCode component out of range" unless valid_version
+
+    version_code = 10_000_000 + (major * 250_000_000) + (minor * 1_000_000) + (patch * 100) + code_revision
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"',
                                          "\"versionName\": \"#{version}\""
@@ -301,6 +313,8 @@ class HerdrAppDesktop < Formula
     if app_manifest.fetch("versionName") != version.to_s
       odie "herdr-app-desktop: HAP versionName does not match formula"
     end
+    acl_variant = { "module_overlay" => "module-acl.json",
+                    "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest }
     descriptor = {
       "schema_version"  => 1,
       "id"              => "social4hyq/core/herdr-app-desktop",
@@ -319,9 +333,9 @@ class HerdrAppDesktop < Formula
       "variants"        => {
         "default"     => "acl",
         "definitions" => {
-          "basic" => {},
-          "acl"   => { "module_overlay" => "module-acl.json",
-                       "sha256"         => Digest::SHA256.file(pkgshare/"module-acl.json").hexdigest },
+          "basic"      => {},
+          "acl"        => acl_variant,
+          "acl-harbor" => acl_variant,
         },
       },
     }
@@ -338,7 +352,9 @@ class HerdrAppDesktop < Formula
         ohos-app start herdr-app-desktop
 
       To connect to a host Harbor-supervised herdr-core instead, deploy with:
-        HERDR_APP_HARBOR_BRIDGE=1 ohos-app install herdr-app-desktop
+        ohos-app install herdr-app-desktop --variant acl-harbor
+
+      Follow docs/ohos-service-migration.md before switching modes.
 
       On first launch of a sideloaded .app, allow full-disk file access in
       System Settings, then return to Herdr.
@@ -395,6 +411,9 @@ class HerdrAppDesktop < Formula
              Pathname(__FILE__).expand_path.dirname.parent.parent/
              "Resources/herdr-app-desktop/tests/personalize.test.cjs"
     end
+    system formula_opt_bin("node")/"node",
+           Pathname(__FILE__).expand_path.dirname.parent.parent/
+           "Resources/herdr-app-desktop/tests/recovery.test.cjs"
     assert_path_exists libexec/"harbor-bridge.py"
     assert_match "#{opt_libexec}/harbor-bridge.py", service.to_systemd_unit
 
