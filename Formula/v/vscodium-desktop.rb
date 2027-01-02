@@ -6,7 +6,7 @@ class VscodiumDesktop < Formula
   # VSCodium (MIT) application payload running on the CPF-Electron runtime
   # (mixed MIT/BSD/LGPL) with prebuilt OHOS ARM64 Node-API addons.
   license :cannot_represent
-  revision 13
+  revision 14
 
   livecheck do
     url :stable
@@ -359,8 +359,9 @@ class VscodiumDesktop < Formula
     tap_root = Pathname(__FILE__).expand_path.dirname.parent.parent
     package_spec = JSON.parse((tap_root/"Resources/vscodium-desktop/app-package.json").read)
     assert_equal "com.social4hyq.vscodium", package_spec["bundle_id"]
-    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
-                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
+                    ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY],
                  package_spec.fetch("sideload_permissions").sort
 
     descriptor = JSON.parse((pkgshare/"ohos/app.json").read)
@@ -380,8 +381,9 @@ class VscodiumDesktop < Formula
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
     assert_equal true, manifest.dig("module", "extractNativeLibs")
-    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.CUSTOM_SANDBOX
-                    ohos.permission.GET_NETWORK_INFO ohos.permission.INTERNET],
+    assert_equal %w[ohos.permission.ACCESS_USER_FULL_DISK ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
+                    ohos.permission.CUSTOM_SANDBOX ohos.permission.GET_NETWORK_INFO
+                    ohos.permission.INTERNET ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY],
                  manifest.dig("module", "requestPermissions").map { |p| p["name"] }.sort
 
     acl_overlay = JSON.parse((pkgshare/"ohos/module-acl.json").read)
@@ -390,7 +392,10 @@ class VscodiumDesktop < Formula
     assert_equal Digest::SHA256.file(pkgshare/"ohos/module-acl.json").hexdigest,
                  descriptor.dig("variants", "definitions", "acl", "sha256")
     acl_permissions = acl_overlay.dig("module", "requestPermissions").map { |p| p["name"] }
-    assert_equal manifest.dig("module", "requestPermissions").size + 2, acl_permissions.size
+    node_handle_ets = (tap_root/"Resources/vscodium-desktop/package_app.py").read
+    assert_includes node_handle_ets, "PERMISSION_NODE_HANDLE_ETS"
+    assert_includes node_handle_ets, "WebNodeHandleWindow()"
+    assert_equal manifest.dig("module", "requestPermissions").size + 1, acl_permissions.size
     acl_copy = JSON.parse(JSON.generate(acl_overlay))
     base_copy = JSON.parse(JSON.generate(manifest))
     acl_copy["module"].delete("requestPermissions")

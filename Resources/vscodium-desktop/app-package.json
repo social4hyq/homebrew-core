@@ -7,6 +7,8 @@
     "ohos.permission.INTERNET",
     "ohos.permission.GET_NETWORK_INFO",
     "ohos.permission.CUSTOM_SANDBOX",
-    "ohos.permission.ACCESS_USER_FULL_DISK"
+    "ohos.permission.ACCESS_USER_FULL_DISK",
+    "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
+    "ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE"
   ]
 }

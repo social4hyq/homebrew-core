@@ -26,6 +26,12 @@ BASE_PERMISSIONS = [
         "reason": "$string:reason_full_disk",
         "usedScene": {"abilities": ["EntryAbility"], "when": "inuse"},
     },
+    {
+        "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY",
+        "reason": "$string:reason_writable_code",
+        "usedScene": {"abilities": ["EntryAbility"], "when": "inuse"},
+    },
+    {"name": "ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE"},
 ]
 SKIP_DIR_NAMES = {"linux-x64", "darwin-arm64", "darwin-x64", "win32-x64", ".git", ".DS_Store"}
 SKIP_SUFFIXES = (".map", ".bak", ".orig", ".node", ".so", ".tsbuildinfo")
@@ -451,6 +457,219 @@ struct Index {
 }
 """
 
+PERMISSION_NODE_HANDLE_ETS = """// Copyright (c) 2024 Huawei Device Co., Ltd. All rights reserved.
+// Permission-gated VSCodium entry page for OpenHarmony sideload builds.
+
+import { WebNodeHandleWindow } from 'web_engine';
+import CustomChildProcess from '../process/CustomChildProcess';
+import { KeyCode } from '@kit.InputKit';
+import LogUtil from 'web_engine/src/main/ets/utils/LogUtil';
+import { uiObserver } from '@kit.ArkUI';
+import { NativeContext } from 'web_engine/src/main/ets/interface/CommonInterface';
+import JsBindingUtils from 'web_engine/src/main/ets/utils/JsBindingUtils';
+import { ContextType } from 'web_engine/src/main/ets/common/Constants';
+import { common } from '@kit.AbilityKit';
+import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
+import bundleManager from '@ohos.bundle.bundleManager';
+import { BusinessError } from '@kit.BasicServicesKit';
+
+const TAG: string = 'NodeHandleWindow';
+
+interface IStyleData {
+  backgroundColor: string,
+  opacity: number
+};
+
+interface IUpdateStyle {
+  registerUpdateStyleFunction: Function,
+  removeUpdateStyleFunction: Function
+};
+
+CustomChildProcess.toString();
+let storage = LocalStorage.getShared();
+@Entry(storage)
+@Component
+struct NodeHandleWindow {
+  @LocalStorageLink('updateStyle') updateStyle: IUpdateStyle = {
+    registerUpdateStyleFunction: (id: string, initStyle: IStyleData,
+      func: (style: IStyleData) => void) => {},
+    removeUpdateStyleFunction: (id: string) => {}
+  };
+  @LocalStorageLink('xcomponentId') xComponentId: string = '';
+  @LocalStorageProp('statusBarHeight') statusBarHeight: number = 0;
+  @State density: number = 0;
+  private initStyle: IStyleData = { backgroundColor: 'ffffffff', opacity: 1 };
+  @State private backgroundColor_: string = `#${this.initStyle.backgroundColor}`;
+  @State private opacity_: number = this.initStyle.opacity;
+  @State permissionGranted: boolean = false;
+  @State waitingForGrant: boolean = false;
+  @State permissionBusy: boolean = false;
+  @State permissionError: string = '';
+  private permissionTimer: number = -1;
+  private nativeContext: NativeContext =
+    JsBindingUtils.getNativeContext(ContextType.kMainProcess);
+
+  private hasFullDiskAccess(): boolean {
+    try {
+      const bundle = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+      const manager = abilityAccessCtrl.createAtManager();
+      const tokenId = bundle.appInfo.accessTokenId;
+      if (manager.checkAccessTokenSync(tokenId, 'ohos.permission.CUSTOM_SANDBOX') !==
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+        return false;
+      }
+      return manager.checkAccessTokenSync(tokenId, 'ohos.permission.ACCESS_USER_FULL_DISK') ===
+        abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private stopPermissionPolling(): void {
+    if (this.permissionTimer >= 0) {
+      clearInterval(this.permissionTimer);
+      this.permissionTimer = -1;
+    }
+  }
+
+  private startPermissionPolling(): void {
+    if (this.permissionTimer >= 0) {
+      return;
+    }
+    this.permissionTimer = setInterval(() => {
+      if (this.hasFullDiskAccess()) {
+        this.stopPermissionPolling();
+        this.waitingForGrant = false;
+        this.permissionGranted = true;
+      }
+    }, 1000);
+  }
+
+  private async requestFullDiskPermission(): Promise<void> {
+    if (this.permissionBusy) {
+      return;
+    }
+    this.permissionBusy = true;
+    this.permissionError = '';
+    const context = getContext(this) as common.UIAbilityContext;
+    try {
+      const result = await abilityAccessCtrl.createAtManager()
+        .openPermissionOnSetting(context, 'ohos.permission.ACCESS_USER_FULL_DISK');
+      if (result === abilityAccessCtrl.SelectedResult.GRANTED || this.hasFullDiskAccess()) {
+        this.stopPermissionPolling();
+        this.waitingForGrant = false;
+        this.permissionGranted = true;
+      } else if (result === abilityAccessCtrl.SelectedResult.OPENED) {
+        this.waitingForGrant = true;
+        this.startPermissionPolling();
+      }
+    } catch (error) {
+      const failure = error as BusinessError;
+      this.permissionError = '无法打开权限设置：' + (failure.message ? failure.message : JSON.stringify(error));
+    } finally {
+      this.permissionBusy = false;
+    }
+  }
+
+  aboutToAppear(): void {
+    this.updateStyle.registerUpdateStyleFunction(
+      this.xComponentId, this.initStyle, (style: IStyleData) => {
+        this.backgroundColor_ = `#${style.backgroundColor}`;
+        this.opacity_ = style.opacity;
+      });
+    uiObserver.on('densityUpdate', this.getUIContext(), (info: uiObserver.DensityInfo) => {
+      this.density = info.density;
+    });
+    if (this.hasFullDiskAccess()) {
+      this.permissionGranted = true;
+    } else {
+      this.requestFullDiskPermission();
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.stopPermissionPolling();
+    this.updateStyle.removeUpdateStyleFunction(this.xComponentId);
+    uiObserver.off('densityUpdate', this.getUIContext());
+  }
+
+  onPageShow(): void {
+    if (!this.permissionGranted && this.hasFullDiskAccess()) {
+      this.stopPermissionPolling();
+      this.permissionGranted = true;
+    }
+  }
+
+  onBackPress(): boolean {
+    if (this.permissionGranted) {
+      this.nativeContext.OnBackToLastPage(this.xComponentId);
+      return true;
+    }
+    return false;
+  }
+
+  build() {
+    if (this.permissionGranted) {
+      Row() {
+        WebNodeHandleWindow()
+      }.onKeyEvent((event?: KeyEvent) => {
+        if (event) {
+          if (event.type == KeyType.Down && event.keyCode == KeyCode.KEYCODE_ESCAPE) {
+            event.stopPropagation();
+          }
+        }
+      })
+      .backgroundColor(this.backgroundColor_)
+      .opacity(this.opacity_)
+      .width('100%')
+      .height('100%')
+      .padding({
+        top: this.getStatusBarHeight(),
+      })
+    } else {
+      Column({ space: 16 }) {
+        Text('允许 VSCodium 访问本机文件')
+          .fontSize(22)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#eeeeee')
+          .textAlign(TextAlign.Center)
+        Text(this.waitingForGrant
+          ? '请在系统设置中开启“允许访问全盘文件”。开启后会自动进入 VSCodium。'
+          : 'VSCodium 需要访问用户目录以打开项目、保存文件并启动终端工具。仅需在首次启动时开启一次“允许访问全盘文件”。')
+          .fontSize(14)
+          .lineHeight(22)
+          .fontColor('#a0a8b0')
+          .textAlign(TextAlign.Center)
+        Button(this.permissionBusy ? '正在打开设置…' : '前往系统设置开启')
+          .height(40)
+          .backgroundColor('#0a59f7')
+          .fontColor('#ffffff')
+          .enabled(!this.permissionBusy)
+          .onClick(() => { this.requestFullDiskPermission(); })
+        if (this.permissionError.length > 0) {
+          Text(this.permissionError)
+            .fontSize(13)
+            .fontColor('#ff6b6b')
+            .textAlign(TextAlign.Center)
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .padding(24)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor('#121820')
+    }
+  }
+
+  getStatusBarHeight(): number {
+    LogUtil.info(TAG, 'Avoidance function, statusBarHeight:' + this.statusBarHeight + ',density:' + this.density);
+    return this.getUIContext().px2vp(this.statusBarHeight);
+  }
+}
+"""
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--shell", type=Path, required=True)
@@ -608,6 +827,11 @@ def main():
                 "name": "reason_full_disk",
                 "value": "Read and write project files and settings in user directories",
             })
+        if not any(entry.get("name") == "reason_writable_code" for entry in entries):
+            entries.append({
+                "name": "reason_writable_code",
+                "value": "Run VSCodium extensions and language services",
+            })
         write_json(string_file, data)
 
     profile_path = shell / "build-profile.json5"
@@ -734,6 +958,8 @@ def main():
 
     index_path = shell / "electron/src/main/ets/pages/Index.ets"
     index_path.write_text(PERMISSION_INDEX_ETS, encoding="utf-8")
+    node_handle_path = shell / "electron/src/main/ets/pages/NodeHandleWindow.ets"
+    node_handle_path.write_text(PERMISSION_NODE_HANDLE_ETS, encoding="utf-8")
 
     web_mod_path = shell / "web_engine/src/main/module.json5"
     web_mod = loads_json5(web_mod_path.read_text())
