@@ -1,5 +1,7 @@
 //! OpenHarmony Ability entry point for the Warp OSS desktop client.
 
+mod spawn_env;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -136,31 +138,11 @@ fn warp_ohos_ability(app: OpenHarmonyApp) {
             std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
             std::env::set_var("XDG_STATE_HOME", home.join(".local/state"));
             std::env::set_var("XDG_CACHE_HOME", home.join(".cache"));
-            let shell_dir = "/storage/Users/currentUser/.harmonybrew/bin";
-            let path = std::env::var("PATH").unwrap_or_default();
-            if !path.split(':').any(|p| p == shell_dir) {
-                std::env::set_var("PATH", format!("{shell_dir}:{path}:/system/bin:/bin"));
-            }
-            let zsh = format!("{shell_dir}/zsh");
-            if std::path::Path::new(&zsh).exists() {
-                std::env::set_var("SHELL", &zsh);
-                std::env::set_var("WARP_SHELL_PATH", &zsh);
-                let libs = [
-                    "/storage/Users/currentUser/.harmonybrew/opt/pcre2/lib",
-                    "/storage/Users/currentUser/.harmonybrew/opt/ncurses/lib",
-                ]
-                .into_iter()
-                .filter(|p| std::path::Path::new(p).exists())
-                .collect::<Vec<_>>()
-                .join(":");
-                if !libs.is_empty() {
-                    let old = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
-                    std::env::set_var(
-                        "LD_LIBRARY_PATH",
-                        if old.is_empty() { libs } else { format!("{libs}:{old}") },
-                    );
-                }
-            } else if std::path::Path::new("/system/bin/sh").exists() {
+            // Interactive shell paths and library search are set at PTY spawn.
+            if !std::env::var_os("SHELL").is_some_and(|shell| {
+                let shell = Path::new(&shell);
+                shell.is_absolute() && shell.is_file()
+            }) {
                 std::env::set_var("SHELL", "/system/bin/sh");
             }
             std::env::set_var("TERM", "xterm-256color");
