@@ -4,7 +4,7 @@ class RscodeDesktop < Formula
   url "https://github.com/rokartur/rscode/archive/refs/tags/v1.151.0.6.tar.gz"
   sha256 "cd9d9a6c828cc1e5b8993d1100b367a7f4fa562cdf3261f6afb9da99062b4bcf"
   license "Apache-2.0"
-  revision 2
+  revision 3
 
   livecheck do
     url :stable
@@ -311,7 +311,7 @@ class RscodeDesktop < Formula
     cp_r res/"hap", hap
     # Reserve +4 for local Developer ID sideload .app installs so they can
     # replace debug ACL HAPs of the same upstream version.
-    version_code = version.to_s.delete(".").to_i + 6
+    version_code = version.to_s.delete(".").to_i + 7
     inreplace hap/"AppScope/app.json5", '"versionCode": 1', "\"versionCode\": #{version_code}"
     inreplace hap/"AppScope/app.json5", '"versionName": "0.1.0"', "\"versionName\": \"#{version}\""
     libs = hap/"entry/libs/arm64-v8a"
@@ -478,18 +478,20 @@ class RscodeDesktop < Formula
     assert_equal version.to_s, manifest.dig("app", "versionName")
     assert_equal manifest.dig("app", "versionName"), descriptor.dig("artifact", "version_name")
     assert_equal manifest.dig("app", "versionCode"), descriptor.dig("artifact", "version_code")
-    assert_equal version.to_s.delete(".").to_i + 6, descriptor.dig("artifact", "version_code")
+    assert_equal version.to_s.delete(".").to_i + 7, descriptor.dig("artifact", "version_code")
 
     package_spec = JSON.parse((tap_root/"Resources/rscode-desktop/app-package.json").read)
     assert_equal "libexec/rscode-desktop-unsigned.hap", package_spec.fetch("base_hap")
     assert_nil package_spec["module_overlay"]
     assert_equal %w[
       ohos.permission.ACCESS_USER_FULL_DISK
+      ohos.permission.ALLOW_EXTERNAL_NATIVE_CODE
       ohos.permission.CUSTOM_SANDBOX
       ohos.permission.FILE_ACCESS_PERSIST
       ohos.permission.GET_NETWORK_INFO
       ohos.permission.INTERNET
       ohos.permission.WINDOW_TOPMOST
+      ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
     ], package_spec.fetch("sideload_permissions").sort
 
     bytecode = Utils.safe_popen_read("unzip", "-p", hap, "ets/modules.abc").force_encoding(Encoding::BINARY)
