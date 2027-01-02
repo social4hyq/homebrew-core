@@ -60,6 +60,11 @@ on:
         required: false
         type: string
         default: ''
+      promote_from_sha:
+        description: 'Optional merged commit SHA: promote staged PR artifacts instead of rebuilding from source.'
+        required: false
+        type: string
+        default: ''
   workflow_call:
     inputs:
       formula:
