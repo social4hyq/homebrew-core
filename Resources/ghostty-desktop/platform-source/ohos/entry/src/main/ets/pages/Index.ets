@@ -938,13 +938,22 @@ struct Index {
 
   private installBundledShell(): void {
     try {
-      const zsh = '/storage/Users/currentUser/.harmonybrew/bin/zsh';
-      const libs = '/storage/Users/currentUser/.harmonybrew/opt/pcre2/lib:' +
-        '/storage/Users/currentUser/.harmonybrew/opt/ncurses/lib:' +
-        '/storage/Users/currentUser/.harmonybrew/opt/readline/lib';
-      terminal.setShell(zsh, libs);
+      const prefix = ['/storage/Users/currentUser/.harmonybrew', '/opt/harmonybrew']
+        .find((candidate: string): boolean => fs.accessSync(candidate + '/bin/zsh'));
+      if (prefix === undefined) {
+        terminal.setShell('/system/bin/sh', '');
+        return;
+      }
+      const libs: string[] = [];
+      for (const dependency of ['pcre2', 'ncurses', 'readline']) {
+        const lib = prefix + '/opt/' + dependency + '/lib';
+        if (fs.accessSync(lib)) {
+          libs.push(lib);
+        }
+      }
+      terminal.setShell(prefix + '/bin/zsh', libs.join(':'));
     } catch (error) {
-      this.showToast('Unable to configure the host zsh');
+      terminal.setShell('/system/bin/sh', '');
     }
   }
 
