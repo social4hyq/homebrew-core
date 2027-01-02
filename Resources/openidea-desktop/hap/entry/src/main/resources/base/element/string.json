@@ -19,6 +19,10 @@
     {
       "name": "writable_code_reason",
       "value": "Compile and run sandboxed WebAssembly plugins"
+    },
+    {
+      "name": "reason_full_disk",
+      "value": "Read and write project files and settings in user directories"
     }
   ]
 }
