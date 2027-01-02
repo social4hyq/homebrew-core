@@ -88,6 +88,26 @@ class PromoteBottleTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("missing", res.stderr)
 
+    def test_bottle_version_supports_current_homebrew_json(self):
+        cases = [
+            ({"name": "foo", "pkg_version": "1.2.3_4"}, "1.2.3"),
+            ({"name": "foo", "pkg_version": "1.2.3"}, "1.2.3"),
+            ({"name": "foo", "versions": {"stable": "1.2.3"}}, "1.2.3"),
+            ({"name": "foo", "pkg_version": "0.2026.12.13.dev-8bf2b55"}, "0.2026.12.13.dev-8bf2b55"),
+        ]
+        for metadata, expected in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "foo.bottle.json"
+                path.write_text(json.dumps({"foo": {"formula": metadata}}), encoding="utf-8")
+                res = subprocess.run(
+                    ["bash", "-c", f'source "{SCRIPT}" && bottle_version "{path}"'],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.strip(), expected)
+
     def test_stage_without_sha_emits_promoted_false(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "gh_output.txt"
