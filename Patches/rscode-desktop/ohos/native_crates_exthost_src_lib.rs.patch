@@ -15,7 +15,7 @@
          let name = match self {
              Runtime::Bun => "bun",
              Runtime::Node => "node",
-@@ -211,14 +219,22 @@
+@@ -211,14 +219,33 @@
      CannotRun(String),
  }
  
@@ -30,6 +30,17 @@
 +    command.spawn()?.wait_with_output()
 +}
 +
++#[cfg(all(target_os = "linux", target_env = "ohos"))]
++fn ohos_debug_log(line: &str) {
++    if let Some(dir) = std::env::var_os("RSCODE_USER_DATA") {
++        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(Path::new(&dir).join("exthost-process.log")) {
++            let _ = writeln!(file, "[native] {line}");
++        }
++    }
++}
++#[cfg(not(all(target_os = "linux", target_env = "ohos")))]
++fn ohos_debug_log(_line: &str) {}
++
  fn check_bun(exe: &Path) -> BunCheck {
      let (major, minor, patch) = MIN_BUN_VERSION;
      let needs = format!("the extension host needs Bun {major}.{minor}.{patch} or newer");
@@ -42,7 +53,7 @@
          Ok(output) if output.status.success() => {
              let found = String::from_utf8_lossy(&output.stdout);
              let found = found.trim();
-@@ -244,10 +260,7 @@
+@@ -244,10 +271,7 @@
  
  /// Whether `exe` is a Node the extension host runs on.
  fn node_runs(exe: &Path) -> bool {
@@ -54,7 +65,27 @@
  }
  
  /// The runtime the host starts on. A Bun that does not run at all falls back to a Node that does, as `--node` would
-@@ -749,8 +762,21 @@
+@@ -735,7 +759,18 @@
+         let socket_path = PathBuf::from(pipe::random_ipc_handle());
+         let mut listener = Listener::bind(&socket_path)?;
+ 
+-        let mut command = background_command(runtime.executable());
++        let executable = runtime.executable();
++        ohos_debug_log(&format!("spawn runtime={runtime:?} exe={} socket={}", executable.display(), socket_path.display()));
++        let mut command = background_command(executable);
++        #[cfg(all(target_os = "linux", target_env = "ohos"))]
++        if let Some(dir) = std::env::var_os("RSCODE_USER_DATA") {
++            if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(Path::new(&dir).join("exthost-process.log")) {
++                if let Ok(err) = file.try_clone() {
++                    command.stdout(std::process::Stdio::from(file));
++                    command.stderr(std::process::Stdio::from(err));
++                }
++            }
++        }
+         match std::env::current_exe() {
+             Ok(path) => command.env("VSCODE_EXEC_PATH", path),
+             Err(_) => command.env_remove("VSCODE_EXEC_PATH"),
+@@ -749,10 +784,24 @@
              .env("VSCODE_EXTHOST_IPC_HOOK", &socket_path)
              .env("VSCODE_HANDLES_UNCAUGHT_ERRORS", "true")
              // Bun uploads crash reports to bun.report unless DO_NOT_TRACK is set; the port sends nothing.
@@ -77,4 +108,7 @@
 +        command.envs(options.extra_env);
          hide_console(&mut command);
          let result = Self::handshake(&mut command, &mut listener, options.inbox, init_data, &mut lifetime);
++        ohos_debug_log(&format!("handshake ok={}", result.is_ok()));
          // The listener accepts exactly one connection. Remove its name even when spawn or the handshake failed.
+         #[cfg(unix)]
+         let _ = std::fs::remove_file(socket_path);
