@@ -88,6 +88,7 @@ defaults:
 
 permissions:
   contents: write
+  pull-requests: read
 
 concurrency:
   # event_name in the group keeps auto (push) runs from evicting a queued
@@ -103,6 +104,7 @@ env:
   # Inputs pass through env (never interpolated into shell) and a whitelist check
   FORMULA: ${{ inputs.formula }}
   UPLOAD: ${{ inputs.upload }}
+  DESKTOP_CANDIDATE: ${{ !inputs.upload || contains(fromJSON('["orca-desktop","rscode-desktop"]'), inputs.formula) }}
   PUSH_REF: ${{ inputs.push_ref }}
   RUN_NUMBER: ${{ github.run_number }}
   # PR 0b: forwarded to bottle.sh; only consumed on the upload=false branch.
@@ -179,13 +181,35 @@ jobs:
           APP_SIGN_MATERIAL_JSON: ${{ secrets[steps.app_signing_secret.outputs.name] || secrets.APP_SIGN_MATERIAL_JSON }}
         run: .github/scripts/pack-app.sh
 
+      - name: Require a signed desktop candidate
+        if: env.DESKTOP_CANDIDATE == 'true' && hashFiles(format('Resources/{0}/app-package.json', inputs.formula)) != ''
+        env:
+          SIGNED: ${{ steps.app_package.outputs.signed }}
+        run: |
+          if [ "$SIGNED" != true ]; then
+            echo "::error::A desktop candidate must have a verified outer signature"
+            exit 1
+          fi
+          git rev-parse HEAD > app-out/source-commit
+
+      - name: Check that the PR can publish
+        if: inputs.upload && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq -e '.state == "open" and .draft == false' >/dev/null ||
+            { echo "::error::PR is draft or closed; publishing has been skipped"; exit 1; }
+
       - name: Upload embedded app artifacts
         if: success() && steps.app_package.outputs.packaged == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: app-${{ inputs.formula }}-run${{ github.run_number }}
+          name: ${{ env.DESKTOP_CANDIDATE == 'true' && 'candidate-app' || 'app' }}-${{ inputs.formula }}-run${{ github.run_number }}
           path: app-out/
           retention-days: 14
+          overwrite: true
           if-no-files-found: error
 
       # dotnet source-build also emits the NativeAOT toolchain nupkgs

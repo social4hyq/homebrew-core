@@ -257,3 +257,13 @@ formula 自身的版本号。CI 的分步用法是 `--out-dir ...`（只暂存�
     如需在侧载下开放全盘访问需同步更新对应 Developer ID `.p7b` 与 `PermissionGuide`。
 - 其余依赖 CLI/后端的桌面 formula 需要各自的 `app-package.json` 与内嵌入口；
   商业 CLI（如 claude-code）不能随包分发，仍走首次运行导入策略。
+
+## 签名候选、设备验收和晋升
+
+草稿 PR 的 bottle 构建仅保留 Actions 制品。桌面候选叫做 `candidate-app-<formula>-run<N>`，其中必须包含通过签名校验的外层 `.app`。Orca 和 RSCode 在常规 bottle 发布后也继续走候选晋升流程。定时补发不会读取候选制品。
+
+1. 记录候选的 Actions artifact ID、源码提交、系统构建号、签名渠道、应用 `versionCode` 和外层 `.app` 的 SHA-256。在无 Harmonybrew 和 Harbor 的设备上验收，另行登记宿主工具链功能。
+2. Orca 验证首次复制 Node、第二次冷启动、覆盖升级和实际运行路径。运行 WebAssembly、真实 Agent、PTY、文件观察、搜索和 Git。RSCode 验证私有 HNP 的 Bun、扩展宿主、语法 WASM、剪贴板和搜索，并记录权限请求结果。
+3. 命中适用用例后，等候选源码和对应 bottle 入主分支。运行主分支的 `desktop-app-promote`，传入 formula、artifact ID 和实测 SHA-256。晋升复用原外层字节并核对 AtomGit 摘要。GitHub 镜像中的归档解出后，应得到同一个摘要。发布后核对下载目录的 URL、版本、摘要和实际下载的文件。
+4. 如需撤回，保存出问题的发布标签、资产 ID 和摘要，移除两个发布端的目标安装包，以及 GitHub 上匹配的 `.app.json`。重新运行 `desktop-downloads`，检查公共索引和详情页已下线或恢复至前一份仍有效的制品。两个发布端操作分别记录，任何部分失败都继续核对再重试。
+5. 重新发行旧代码时先分配更高的 HAP `versionCode` 与正确的 formula revision，重新验收签名候选。核对基础 HAP、ACL overlay、部署描述和最终侧载 HAP，并验证数据库及会话可以恢复。同渠道覆盖需维持签名身份。换渠道前先导出并验证备份，`ohos-device` 默认卸载保留数据，`--purge` 会清除数据；不可导出的凭据需重新登录。

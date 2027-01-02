@@ -1,0 +1,50 @@
+name: desktop-app-promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      formula:
+        description: Desktop formula on main with a published bottle
+        required: true
+        type: string
+      candidate_id:
+        description: Actions artifact ID of the device-tested candidate
+        required: true
+        type: string
+      accepted_sha256:
+        description: SHA-256 of the outer .app installed during device acceptance
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: desktop-app-promote-${{ inputs.formula }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Promote the tested app bytes
+        env:
+          FORMULA: ${{ inputs.formula }}
+          CANDIDATE_ID: ${{ inputs.candidate_id }}
+          ACCEPTED_SHA256: ${{ inputs.accepted_sha256 }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+        run: |
+          python3 -I .github/scripts/backfill_desktop_apps.py --formula="$FORMULA" \
+            --candidate-id="$CANDIDATE_ID" --accepted-sha256="$ACCEPTED_SHA256" \
+            --repo="$GITHUB_REPOSITORY"
+      - name: Refresh the download index
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=desktop-app-published

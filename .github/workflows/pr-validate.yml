@@ -32,6 +32,7 @@ name: pr-validate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
     paths: ['Formula/**', 'Patches/**', 'Resources/**',
             '.github/scripts/check-hap-formulae.py',
@@ -41,7 +42,8 @@ on:
             '.github/scripts/desktop_apps.py', '.github/scripts/test-desktop-apps.py',
             '.github/scripts/download_counter_worker.mjs', '.github/scripts/test-download-counter-worker.mjs',
             '.github/scripts/download_counter_schema.sql', '.github/scripts/deploy-download-counter.py',
-            '.github/scripts/backfill_desktop_apps.py', '.github/scripts/atomgit-upload.sh',
+            '.github/scripts/backfill_desktop_apps.py', '.github/scripts/test-desktop-app-promotion.py',
+            '.github/scripts/atomgit-upload.sh',
             '.github/scripts/detect-changes.sh', '.github/scripts/test-detect-changes.sh',
             '.github/scripts/test-waiting-page.sh', '.github/scripts/publish.sh',
             '.github/scripts/set-ci-label.sh']
@@ -116,6 +118,7 @@ jobs:
       - name: Test desktop download tooling
         run: |
           python3 .github/scripts/test-desktop-apps.py
+          python3 .github/scripts/test-desktop-app-promotion.py
           node .github/scripts/test-download-counter-worker.mjs
           bash -n .github/scripts/publish.sh
           bash -n .github/scripts/atomgit-upload.sh
@@ -192,6 +195,7 @@ jobs:
     # upload=true pushes the bottle commit back to the PR branch.
     permissions:
       contents: write
+      pull-requests: read
     needs: [detect, lint-commits, hap-checks]
     if: needs.detect.outputs.build != '[]' && needs.lint-commits.result == 'success' && needs.hap-checks.result == 'success'
     strategy:
@@ -202,7 +206,7 @@ jobs:
     uses: ./.github/workflows/bottle-build.yml
     with:
       formula: ${{ matrix.formula }}
-      upload: true
+      upload: ${{ !github.event.pull_request.draft }}
       push_ref: ${{ github.event.pull_request.head.ref }}
     secrets: inherit
 

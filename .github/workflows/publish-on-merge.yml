@@ -101,6 +101,7 @@ jobs:
     # exceed the caller's permissions
     permissions:
       contents: write
+      pull-requests: read
     needs: [detect, light-check]
     if: needs.detect.outputs.build != '[]'
     strategy:

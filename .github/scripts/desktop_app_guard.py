@@ -214,6 +214,9 @@ def main():
         ensure_label(gh)
 
     for name, (mtag, status, age, assets) in sorted(results.items()):
+        if name in {"orca-desktop", "rscode-desktop"} and status != "healthy":
+            summary.append(f"- {name} ({mtag}): {status}; awaiting device-approved candidate promotion")
+            continue
         has_issue = name in issues
         has_art = any(n.startswith(f"app-{name}-run") for n in all_artifact_names) if status == PURE_MISSING else False
         action = plan_action(status, has_issue, has_art, backfill_busy)
