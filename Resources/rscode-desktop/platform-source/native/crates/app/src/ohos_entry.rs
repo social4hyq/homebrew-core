@@ -119,46 +119,50 @@ fn hnp_org_roots(org: &str) -> Vec<std::path::PathBuf> {
     roots
 }
 
-/// Stage the package's PCRE2 shared library into app data. Bundle/HNP library
-/// paths are not readable by child processes (git/extension host), which makes
-/// host tools fail with relocation errors; an app-data copy is readable by all
-/// children and keeps the app independent of host Homebrew libraries.
-fn stage_runtime_library(base: &str) -> Option<String> {
+/// Create a PATH wrapper for the HNP ripgrep that points its dynamic loader at
+/// the HNP-owned PCRE2 library. A global LD_LIBRARY_PATH breaks host tools
+/// (notably git) whose RUNPATH libraries live outside the HNP tree, while the
+/// HNP binary cannot load libraries staged in app data.
+fn create_rg_wrapper(base: &str) -> Option<String> {
     use std::os::unix::fs::PermissionsExt as _;
-    let lib_dir = std::path::PathBuf::from(base).join("lib");
-    std::fs::create_dir_all(&lib_dir).ok()?;
-    for hnp_root in hnp_org_roots("rscode-rg.org") {
-        let Ok(entries) = std::fs::read_dir(hnp_root) else { continue };
-        let mut sources: Vec<_> = entries
-            .filter_map(|entry| entry.ok())
-            .map(|entry| entry.path().join("lib/libpcre2-8.so.0"))
-            .filter(|path| path.is_file())
-            .collect();
-        sources.sort();
-        let Some(source) = sources.pop() else { continue };
-        let Ok(bytes) = std::fs::read(&source) else { continue };
-        let dest = lib_dir.join("libpcre2-8.so.0");
-        let same = std::fs::read(&dest).is_ok_and(|existing| existing == bytes);
-        if !same {
-            let tmp = lib_dir.join(format!("libpcre2-8.so.0-{}.tmp", std::process::id()));
-            let ok = std::fs::write(&tmp, &bytes).is_ok()
-                && std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).is_ok()
-                && std::fs::rename(&tmp, &dest).is_ok();
-            if !ok {
-                let _ = std::fs::remove_file(&tmp);
-            }
-        }
-        if std::fs::read(&dest).is_ok_and(|existing| existing == bytes) {
-            log::info!("rscode runtime library: {}", dest.display());
-            return Some(lib_dir.to_string_lossy().into_owned());
+    let bin_dir = std::path::PathBuf::from(base).join("bin");
+    std::fs::create_dir_all(&bin_dir).ok()?;
+    let wrapper = bin_dir.join("rg");
+    let script = r#"#!/bin/sh
+for base in /data/app /data/app/el1/bundle/100/hnp/com.social4hyq.rscode /data/service/hnp; do
+  for rg in "$base"/rscode-rg.org/rscode-rg_*/bin/rg; do
+    [ -x "$rg" ] || continue
+    lib="${rg%/bin/rg}/lib"
+    [ -d "$lib" ] || continue
+    LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH
+    exec "$rg" "$@"
+  done
+done
+echo "rg: private ripgrep HNP not found" >&2
+exit 127
+"#;
+    let same = std::fs::read_to_string(&wrapper).is_ok_and(|existing| existing == script);
+    if !same {
+        let tmp = bin_dir.join(format!(".rg-{}.tmp", std::process::id()));
+        let ok = std::fs::write(&tmp, script).is_ok()
+            && std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).is_ok()
+            && std::fs::rename(&tmp, &wrapper).is_ok();
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return None;
         }
     }
-    None
+    Some(bin_dir.to_string_lossy().into_owned())
 }
 
-fn configure_host_path() {
+fn configure_host_path(runtime_bin: Option<&str>) {
     let Some(host_home) = host_home() else { return };
-    let mut paths: Vec<std::path::PathBuf> = vec![
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = runtime_bin {
+        paths.push(std::path::PathBuf::from(dir));
+    }
+    paths.extend([
         std::path::PathBuf::from("/data/app/bin"),
         host_home.join(".harmonybrew/bin"),
         host_home.join(".harmonybrew/opt/ohos-sdk/native/llvm/bin"),
@@ -166,7 +170,7 @@ fn configure_host_path() {
         host_home.join(".cargo/bin"),
         host_home.join(".local/bin"),
         host_home.join("usr/local/bin"),
-    ];
+    ]);
     if let Some(current) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&current));
     }
@@ -230,7 +234,7 @@ mod panic_log {
 
 fn prepare_environment(app: &OpenHarmonyApp) {
     // Keep all mutable state inside the application sandbox and expose the bundled app files.
-    let mut runtime_lib_dir: Option<String> = None;
+    let mut runtime_bin: Option<String> = None;
     if let Some(base) = app.base_path() {
         let home = format!("{base}/home");
         let tmp = format!("{base}/tmp");
@@ -249,28 +253,9 @@ fn prepare_environment(app: &OpenHarmonyApp) {
         unsafe { std::env::set_var("XDG_CONFIG_HOME", format!("{home}/.config")) };
         unsafe { std::env::set_var("XDG_CACHE_HOME", format!("{home}/.cache")) };
         unsafe { std::env::set_var("XDG_DATA_HOME", format!("{home}/.local/share")) };
-        runtime_lib_dir = stage_runtime_library(&base);
+        runtime_bin = create_rg_wrapper(&base);
     }
-    let mut lib_entries = Vec::new();
-    if let Some(dir) = runtime_lib_dir {
-        lib_entries.push(dir);
-    } else {
-        for hnp_root in hnp_org_roots("rscode-rg.org") {
-            if let Ok(dirs) = std::fs::read_dir(hnp_root) {
-                let mut libs: Vec<String> = dirs.flatten().map(|entry| entry.path().join("lib")).filter(|lib| lib.is_dir()).map(|lib| lib.to_string_lossy().into_owned()).collect();
-                libs.sort();
-                lib_entries.extend(libs);
-            }
-        }
-    }
-    if !lib_entries.is_empty() {
-        if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
-            lib_entries.push(existing.to_string_lossy().into_owned());
-        }
-        // SAFETY: called after the permission gate, before any worker thread starts.
-        unsafe { std::env::set_var("LD_LIBRARY_PATH", lib_entries.join(":")) };
-    }
-    configure_host_path();
+    configure_host_path(runtime_bin.as_deref());
     let packaged_shell = ["/data/app/bin/rscode-sh", "/data/service/hnp/bin/rscode-sh"]
         .into_iter()
         .find(|path| std::path::Path::new(path).is_file());
