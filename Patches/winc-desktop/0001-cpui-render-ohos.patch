@@ -1,0 +1,560 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -78,10 +78,10 @@
+ [dependencies.zeno]
+ version = "0.3.3"
+ 
+-[target.'cfg(any(windows, target_vendor = "apple", target_os = "android"))'.dependencies.sys-locale]
++[target.'cfg(any(windows, target_vendor = "apple", target_os = "android", target_env = "ohos"))'.dependencies.sys-locale]
+ version = "0.3"
+ 
+-[target.'cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))'.dependencies.softbuffer]
++[target.'cfg(not(any(target_vendor = "apple", target_os = "android", target_env = "ohos", target_arch = "wasm32")))'.dependencies.softbuffer]
+ version = "0.4"
+ features = [
+     "x11",
+@@ -111,23 +111,23 @@
+ version = "0.9"
+ default-features = false
+ 
+-[target.'cfg(target_os = "linux")'.dependencies.fontconfig]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies.fontconfig]
+ version = "0.11"
+ features = ["dlopen"]
+ 
+-[target.'cfg(target_os = "linux")'.dependencies.wayland-backend]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies.wayland-backend]
+ version = "0.3"
+ features = ["client_system"]
+ 
+-[target.'cfg(target_os = "linux")'.dependencies.wayland-client]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies.wayland-client]
+ version = "0.31"
+ 
+-[target.'cfg(target_os = "linux")'.dependencies.x11rb]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies.x11rb]
+ version = "0.13"
+ features = ["shm"]
+ default-features = false
+ 
+-[target.'cfg(target_os = "linux")'.dependencies.yeslogic-fontconfig-sys]
++[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies.yeslogic-fontconfig-sys]
+ version = "6.0"
+ features = ["dlopen"]
+ 
+--- a/src/present/ohos.rs
++++ b/src/present/ohos.rs
+@@ -0,0 +1,353 @@
++//! Presentation through OpenHarmony's `OHNativeWindow`, using a retained CPU pixel buffer
++//! and `libnative_window.so` directly (zero external runtime dependencies).
++
++use std::ffi::{c_int, c_void};
++use std::ptr;
++use std::sync::Arc;
++use std::time::Duration;
++
++use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
++use winit::window::Window;
++
++use crate::Instant;
++use crate::draw::canvas::{Canvas, IRect};
++use crate::region::Region;
++
++/// Idle time before releasing the CPU shadow buffer; longer than the caret blink.
++const RELEASE_IDLE: Duration = Duration::from_secs(2);
++
++const SET_BUFFER_GEOMETRY: c_int = 0;
++const SET_FORMAT: c_int = 3;
++const SET_USAGE: c_int = 5;
++
++const NATIVEBUFFER_PIXEL_FMT_RGBX_8888: i32 = 11;
++const NATIVEBUFFER_PIXEL_FMT_RGBA_8888: i32 = 12;
++const NATIVEBUFFER_PIXEL_FMT_BGRX_8888: i32 = 19;
++const NATIVEBUFFER_PIXEL_FMT_BGRA_8888: i32 = 20;
++
++const NATIVEBUFFER_USAGE_CPU_READ: u64 = 1 << 0;
++const NATIVEBUFFER_USAGE_CPU_WRITE: u64 = 1 << 1;
++
++#[repr(C)]
++struct OHNativeWindow {
++    _private: [u8; 0],
++}
++
++#[repr(C)]
++struct OHNativeWindowBuffer {
++    _private: [u8; 0],
++}
++
++#[repr(C)]
++struct BufferHandle {
++    fd: i32,
++    width: i32,
++    stride: i32,
++    height: i32,
++    size: i32,
++    format: i32,
++    usage: u64,
++    vir_addr: *mut c_void,
++    key: i32,
++    phy_addr: u64,
++    reserve_fds: u32,
++    reserve_ints: u32,
++}
++
++#[repr(C)]
++struct OhosRect {
++    x: i32,
++    y: i32,
++    w: u32,
++    h: u32,
++}
++
++#[repr(C)]
++struct OhosRegion {
++    rects: *mut OhosRect,
++    rect_number: i32,
++}
++
++#[allow(unsafe_code)]
++#[link(name = "native_window")]
++unsafe extern "C" {
++    fn OH_NativeWindow_NativeObjectReference(obj: *mut c_void) -> i32;
++    fn OH_NativeWindow_NativeObjectUnreference(obj: *mut c_void) -> i32;
++    fn OH_NativeWindow_NativeWindowHandleOpt(window: *mut OHNativeWindow, code: c_int, ...) -> i32;
++    fn OH_NativeWindow_NativeWindowRequestBuffer(
++        window: *mut OHNativeWindow,
++        buffer: *mut *mut OHNativeWindowBuffer,
++        fence_fd: *mut c_int,
++    ) -> i32;
++    fn OH_NativeWindow_NativeWindowFlushBuffer(
++        window: *mut OHNativeWindow,
++        buffer: *mut OHNativeWindowBuffer,
++        fence_fd: c_int,
++        region: OhosRegion,
++    ) -> i32;
++    fn OH_NativeWindow_NativeWindowAbortBuffer(
++        window: *mut OHNativeWindow,
++        buffer: *mut OHNativeWindowBuffer,
++    ) -> i32;
++    fn OH_NativeWindow_GetBufferHandleFromNative(buffer: *mut OHNativeWindowBuffer) -> *mut BufferHandle;
++}
++
++pub(crate) struct Presenter {
++    window: *mut OHNativeWindow,
++    /// `0xAARRGGBB` pixels of the last frame; empty once released.
++    pixels: Vec<u32>,
++    /// `pixels` holds a complete frame matching the current window size.
++    current: bool,
++    /// At least 1, in physical pixels.
++    width: u32,
++    /// At least 1, in physical pixels.
++    height: u32,
++    /// `None` when released or never presented.
++    presented: Option<Instant>,
++}
++
++impl Drop for Presenter {
++    #[allow(unsafe_code)]
++    fn drop(&mut self) {
++        if !self.window.is_null() {
++            // SAFETY: balanced with `OH_NativeWindow_NativeObjectReference` in `new`.
++            unsafe {
++                OH_NativeWindow_NativeObjectUnreference(self.window.cast());
++            }
++        }
++    }
++}
++
++impl Presenter {
++    /// # Errors
++    ///
++    /// Fails if the window does not expose an OpenHarmony native window handle.
++    #[allow(unsafe_code)]
++    pub(crate) fn new(window: &Arc<Window>) -> Result<Self, String> {
++        let raw = window.window_handle().map_err(|e| e.to_string())?.as_raw();
++        let RawWindowHandle::OhosNdk(handle) = raw else {
++            return Err("not an OpenHarmony window".to_owned());
++        };
++        let ptr = handle.native_window.as_ptr().cast::<OHNativeWindow>();
++        // SAFETY: winit-ohos guarantees the handle points to a live `OHNativeWindow`.
++        unsafe {
++            OH_NativeWindow_NativeObjectReference(ptr.cast());
++        }
++        let mut presenter = Self {
++            window: ptr,
++            pixels: Vec::new(),
++            current: false,
++            width: 1,
++            height: 1,
++            presented: None,
++        };
++        let size = super::surface_size(window);
++        presenter.resize(size.width, size.height, window.scale_factor());
++        Ok(presenter)
++    }
++
++    /// Sizes below 1 become 1.
++    pub(crate) fn resize(&mut self, width: u32, height: u32, _scale: f64) {
++        (self.width, self.height) = (width.max(1), height.max(1));
++        self.current = false;
++        self.configure();
++    }
++
++    #[allow(unsafe_code)]
++    fn configure(&self) {
++        let (width, height) = (self.width as i32, self.height as i32);
++        let usage = NATIVEBUFFER_USAGE_CPU_READ | NATIVEBUFFER_USAGE_CPU_WRITE;
++        // SAFETY: `self.window` is a valid referenced `OHNativeWindow`.
++        unsafe {
++            OH_NativeWindow_NativeWindowHandleOpt(self.window, SET_BUFFER_GEOMETRY, width, height);
++            OH_NativeWindow_NativeWindowHandleOpt(self.window, SET_USAGE, usage);
++            let res = OH_NativeWindow_NativeWindowHandleOpt(
++                self.window,
++                SET_FORMAT,
++                NATIVEBUFFER_PIXEL_FMT_RGBA_8888,
++            );
++            if res != 0 {
++                OH_NativeWindow_NativeWindowHandleOpt(
++                    self.window,
++                    SET_FORMAT,
++                    NATIVEBUFFER_PIXEL_FMT_RGBX_8888,
++                );
++            }
++        }
++    }
++
++    pub(crate) fn size(&self) -> (u32, u32) {
++        (self.width, self.height)
++    }
++
++    #[allow(unsafe_code)]
++    pub(crate) fn frame(
++        &mut self,
++        paint: impl FnOnce(Canvas<'_>, Option<u32>) -> Option<Region>,
++    ) -> bool {
++        let (width, height) = (self.width as usize, self.height as usize);
++        if self.pixels.len() != width * height {
++            self.pixels = vec![0; width * height];
++            self.current = false;
++        }
++        let canvas = Canvas::new(&mut self.pixels, width, height, width);
++        let painted = paint(canvas, self.current.then_some(1));
++        let all = IRect::new(0, 0, width as i32, height as i32);
++        let bounds = painted.filter(|_| self.current).and_then(|region| {
++            let mut rects = region.iter().map(|r| r.intersect(all)).filter(|r| !r.is_empty());
++            let first = rects.next()?;
++            Some(rects.fold(first, IRect::union))
++        });
++        let _bounds = bounds.unwrap_or(all);
++        self.current = true;
++
++        let mut buffer: *mut OHNativeWindowBuffer = ptr::null_mut();
++        let mut fence_fd: c_int = -1;
++        // SAFETY: `self.window` is valid and referenced.
++        let ret = unsafe {
++            OH_NativeWindow_NativeWindowRequestBuffer(self.window, &mut buffer, &mut fence_fd)
++        };
++        if ret != 0 || buffer.is_null() {
++            return true;
++        }
++        if fence_fd >= 0 {
++            // Best-effort wait: avoid overwriting a buffer still in use by the compositor.
++            // SAFETY: valid file descriptor from `RequestBuffer`.
++            unsafe {
++                let mut pfd = libc::pollfd {
++                    fd: fence_fd,
++                    events: libc::POLLIN,
++                    revents: 0,
++                };
++                libc::poll(&mut pfd, 1, 50);
++                libc::close(fence_fd);
++            }
++        }
++
++        // SAFETY: `buffer` came from `RequestBuffer`.
++        let handle = unsafe { OH_NativeWindow_GetBufferHandleFromNative(buffer) };
++        if handle.is_null() {
++            unsafe {
++                OH_NativeWindow_NativeWindowAbortBuffer(self.window, buffer);
++            }
++            return true;
++        }
++        let (buf_w, buf_h, stride, format, size, fd, vir_addr) = unsafe {
++            let h = &*handle;
++            (h.width, h.height, h.stride, h.format, h.size, h.fd, h.vir_addr)
++        };
++
++        let mut mapped_ptr: *mut c_void = ptr::null_mut();
++        let mapped_len = size.max(0) as usize;
++        let base_ptr = if !vir_addr.is_null() {
++            vir_addr
++        } else if fd >= 0 && mapped_len > 0 {
++            // SAFETY: mmap the buffer fd provided by OHOS NativeWindow.
++            let p = unsafe {
++                libc::mmap(
++                    ptr::null_mut(),
++                    mapped_len,
++                    libc::PROT_READ | libc::PROT_WRITE,
++                    libc::MAP_SHARED,
++                    fd,
++                    0,
++                )
++            };
++            if p == libc::MAP_FAILED {
++                unsafe {
++                    OH_NativeWindow_NativeWindowAbortBuffer(self.window, buffer);
++                }
++                return true;
++            }
++            mapped_ptr = p;
++            p
++        } else {
++            unsafe {
++                OH_NativeWindow_NativeWindowAbortBuffer(self.window, buffer);
++            }
++            return true;
++        };
++
++        let is_bgra = format == NATIVEBUFFER_PIXEL_FMT_BGRA_8888
++            || format == NATIVEBUFFER_PIXEL_FMT_BGRX_8888;
++        let copy_w = width.min(buf_w.max(0) as usize);
++        let copy_h = height.min(buf_h.max(0) as usize);
++        let row_bytes = stride.max(0) as usize;
++        if copy_w > 0 && copy_h > 0 && row_bytes >= copy_w * 4 {
++            // Always copy the full retained shadow buffer into the swapped native buffer so
++            // multi-buffered queues never show stale content from an older frame.
++            for y in 0..copy_h {
++                let src = &self.pixels[y * width..y * width + copy_w];
++                // SAFETY: bounded by `copy_h * row_bytes <= size` and `copy_w * 4 <= row_bytes`.
++                let dst = unsafe {
++                    std::slice::from_raw_parts_mut(
++                        (base_ptr as *mut u8).add(y * row_bytes),
++                        copy_w * 4,
++                    )
++                };
++                if is_bgra {
++                    for (out, &px) in dst.chunks_exact_mut(4).zip(src) {
++                        let [b, g, r, _] = px.to_le_bytes();
++                        out.copy_from_slice(&[b, g, r, 0xff]);
++                    }
++                } else {
++                    for (out, &px) in dst.chunks_exact_mut(4).zip(src) {
++                        let [b, g, r, _] = px.to_le_bytes();
++                        out.copy_from_slice(&[r, g, b, 0xff]);
++                    }
++                }
++            }
++        }
++        if buf_w.max(0) as usize != width || buf_h.max(0) as usize != height {
++            self.current = false;
++        }
++        if !mapped_ptr.is_null() {
++            // SAFETY: unmap what we mapped above.
++            unsafe {
++                libc::munmap(mapped_ptr, mapped_len);
++            }
++        }
++
++        let region = OhosRegion {
++            rects: ptr::null_mut(),
++            rect_number: 0,
++        };
++        // SAFETY: `buffer` came from `RequestBuffer`; flushing releases ownership back to OHOS.
++        unsafe {
++            OH_NativeWindow_NativeWindowFlushBuffer(self.window, buffer, -1, region);
++        }
++        self.presented = Some(Instant::now());
++        true
++    }
++
++    pub(crate) fn purgeable_at(&self) -> Option<Instant> {
++        let held = !self.pixels.is_empty();
++        self.presented.filter(|_| held).map(|at| at + RELEASE_IDLE)
++    }
++
++    pub(crate) fn make_idle_purgeable(&mut self) {
++        if self.purgeable_at().is_some_and(|at| Instant::now() >= at) {
++            (self.pixels, self.current, self.presented) = (Vec::new(), false, None);
++        }
++    }
++
++    pub(crate) fn set_foreground(&mut self, _foreground: bool) {}
++
++    pub(crate) fn take_reclaimed(&mut self) -> u32 {
++        0
++    }
++
++    pub(crate) fn retains(&self) -> bool {
++        false
++    }
++
++    pub(crate) fn set_transparent(&mut self, _transparent: bool) -> bool {
++        false
++    }
++
++    pub(crate) fn restore(&mut self) {}
++
++    pub(crate) fn set_occluded(&mut self, _occluded: bool, _window: &Window) -> bool {
++        false
++    }
++}
+--- a/src/present.rs
++++ b/src/present.rs
+@@ -6,19 +6,23 @@
+ mod apple;
+ #[cfg(windows)]
+ mod layered;
+-#[cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))]
++#[cfg(target_env = "ohos")]
++mod ohos;
++#[cfg(not(any(target_vendor = "apple", target_os = "android", target_env = "ohos", target_arch = "wasm32")))]
+ mod soft;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod wayland;
+ #[cfg(target_arch = "wasm32")]
+ mod web;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ mod x11;
+ 
+ #[cfg(target_os = "android")]
+ pub(crate) use android::Presenter;
+ #[cfg(target_vendor = "apple")]
+ pub(crate) use apple::Presenter;
++#[cfg(target_env = "ohos")]
++pub(crate) use ohos::Presenter;
+ 
+ /// Size of the presentation buffer in physical pixels.
+ ///
+@@ -34,7 +38,7 @@
+         window.inner_size()
+     }
+ }
+-#[cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))]
++#[cfg(not(any(target_vendor = "apple", target_os = "android", target_env = "ohos", target_arch = "wasm32")))]
+ pub(crate) use soft::Presenter;
+ #[cfg(target_arch = "wasm32")]
+ pub(crate) use web::Presenter;
+--- a/src/text/font/candidates/android.rs
++++ b/src/text/font/candidates/android.rs
+@@ -9,12 +9,15 @@
+     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
+     let paths =
+         |list: &[&str]| -> Vec<FontFile> { list.iter().copied().map(FontFile::first).collect() };
+-    // Android has no fontconfig.
++    // Android and OpenHarmony have no fontconfig.
+     mono.extend(paths(&[
++        "/system/fonts/NotoSansMono[wdth,wght].ttf",
+         "/system/fonts/DroidSansMono.ttf",
+         "/system/fonts/CutiveMono.ttf",
+     ]));
+     ui_paths.extend(paths(&[
++        "/system/fonts/HarmonyOS_Sans.ttf",
++        "/system/fonts/HarmonyOS_Sans_SC.ttf",
+         "/system/fonts/Roboto-Regular.ttf",
+         "/system/fonts/RobotoStatic-Regular.ttf",
+         "/system/fonts/DroidSans.ttf",
+@@ -30,22 +33,40 @@
+         han: None,
+         fallbacks: vec![
+             files(&[
++                "/system/fonts/HarmonyOS_Sans_SC.ttf",
++                "/system/fonts/HarmonyOS_Sans_TC.ttf",
++                "/system/fonts/NotoSansCJK-Regular.ttc",
++            ]),
++            files(&[
++                "/system/fonts/HarmonyOS_Sans_Naskh_Arabic_UI.ttf",
+                 "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
+                 "/system/fonts/NotoNaskhArabic-Regular.ttf",
+                 "/system/fonts/NotoSansArabic-Regular.ttf",
+             ]),
+             files(&["/system/fonts/NotoSansHebrew-Regular.ttf"]),
+             files(&["/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf"]),
+-            files(&["/system/fonts/NotoColorEmoji.ttf"]),
++            files(&[
++                "/system/fonts/HMOSColorEmojiCompat.ttf",
++                "/system/fonts/NotoColorEmoji.ttf",
++            ]),
+         ],
+-        emoji: 3,
++        emoji: 4,
+     };
+     found.prefer(han, |han| {
+-        vec![
+-            noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han),
+-            FontFile::first("/system/fonts/NotoSansSC-Regular.otf"),
+-            FontFile::first("/system/fonts/DroidSansFallback.ttf"),
+-        ]
++        let mut list = match han {
++            Han::Traditional | Han::HongKong => vec![
++                FontFile::first("/system/fonts/HarmonyOS_Sans_TC.ttf"),
++                FontFile::first("/system/fonts/HarmonyOS_Sans_SC.ttf"),
++            ],
++            _ => vec![
++                FontFile::first("/system/fonts/HarmonyOS_Sans_SC.ttf"),
++                FontFile::first("/system/fonts/HarmonyOS_Sans_TC.ttf"),
++            ],
++        };
++        list.push(noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han));
++        list.push(FontFile::first("/system/fonts/NotoSansSC-Regular.otf"));
++        list.push(FontFile::first("/system/fonts/DroidSansFallback.ttf"));
++        list
+     });
+     found
+ }
+--- a/src/text/font/candidates.rs
++++ b/src/text/font/candidates.rs
+@@ -115,7 +115,7 @@
+ }
+ 
+ /// The user's languages, best first.
+-#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
++#[cfg(any(windows, target_vendor = "apple", target_os = "android", target_env = "ohos"))]
+ fn user_languages() -> impl Iterator<Item = String> {
+     #[cfg(all(test, target_os = "macos"))]
+     tests::LANGUAGE_LOOKUPS.set(tests::LANGUAGE_LOOKUPS.get() + 1);
+@@ -123,7 +123,7 @@
+ }
+ 
+ /// Not asked for where fontconfig knows them, or there are no system fonts.
+-#[cfg(not(any(windows, target_vendor = "apple", target_os = "android")))]
++#[cfg(not(any(windows, target_vendor = "apple", target_os = "android", target_env = "ohos")))]
+ fn user_languages() -> impl Iterator<Item = String> {
+     std::iter::empty()
+ }
+@@ -163,7 +163,7 @@
+         Platform::Apple
+     } else if cfg!(target_os = "windows") {
+         Platform::Windows
+-    } else if cfg!(target_os = "android") {
++    } else if cfg!(target_os = "android") || cfg!(target_env = "ohos") {
+         Platform::Android
+     } else {
+         Platform::Unix
+--- a/src/text/font_path.rs
++++ b/src/text/font_path.rs
+@@ -358,7 +358,7 @@
+         }
+         return dirs;
+     }
+-    if cfg!(target_os = "android") {
++    if cfg!(target_os = "android") || cfg!(target_env = "ohos") {
+         return vec![PathBuf::from("/system/fonts")];
+     }
+     // `/usr/share/fonts` covers `truetype` and other subdirectories.
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -8,10 +8,10 @@
+ pub(crate) mod font;
+ pub(crate) mod font_list;
+ pub(crate) mod font_path;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ pub(crate) mod fontconfig;
+ /// Stub for platforms without fontconfig: every query is empty, so callers use platform sources.
+-#[cfg(not(target_os = "linux"))]
++#[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
+ pub(crate) mod fontconfig {
+     use super::font_path::FontFile;
+ 

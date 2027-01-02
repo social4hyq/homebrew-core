@@ -280,7 +280,7 @@ def test_download_counter_display():
 def test_repo_content_catalog():
     root = HERE.parents[1]
     formulas = desktop_apps.discover_formulas(root)
-    assert len(formulas) == 25, len(formulas)
+    assert len(formulas) == 26, len(formulas)
     for formula, info in formulas.items():
         assert info["has_content"], f"{formula} missing content entry"
         assert info["description"], f"{formula} missing description"

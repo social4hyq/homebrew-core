@@ -1,0 +1,1195 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -519,6 +519,16 @@
+ [target.'cfg(target_os = "redox")'.dependencies.redox_syscall]
+ version = "0.4.1"
+ 
++[target.'cfg(target_env = "ohos")'.dependencies.openharmony-ability]
++version = "=1.0.0-beta.6"
++features = ["keyboard", "mouse", "drag", "stylus", "api-26"]
++
++[target.'cfg(target_env = "ohos")'.dependencies.winit-core]
++version = "=0.31.0-beta.5"
++
++[target.'cfg(target_env = "ohos")'.dependencies.winit-ohos]
++version = "=0.31.0-beta.5"
++
+ [target.'cfg(target_os = "windows")'.dependencies.unicode-segmentation]
+ version = "1.7.1"
+ 
+--- a/build.rs
++++ b/build.rs
+@@ -8,12 +8,13 @@
+     cfg_aliases! {
+         // Systems.
+         android_platform: { target_os = "android" },
++        ohos_platform: { target_env = "ohos" },
+         web_platform: { all(target_family = "wasm", target_os = "unknown") },
+         macos_platform: { target_os = "macos" },
+         ios_platform: { target_os = "ios" },
+         windows_platform: { target_os = "windows" },
+         apple: { any(target_os = "ios", target_os = "macos") },
+-        free_unix: { all(unix, not(apple), not(android_platform), not(target_os = "emscripten")) },
++        free_unix: { all(unix, not(apple), not(android_platform), not(ohos_platform), not(target_os = "emscripten")) },
+         redox: { target_os = "redox" },
+ 
+         // Native displays.
+--- a/src/platform/mod.rs
++++ b/src/platform/mod.rs
+@@ -8,6 +8,8 @@
+ pub mod ios;
+ #[cfg(any(macos_platform, docsrs))]
+ pub mod macos;
++#[cfg(any(ohos_platform, docsrs))]
++pub mod ohos;
+ #[cfg(any(orbital_platform, docsrs))]
+ pub mod orbital;
+ #[cfg(any(x11_platform, wayland_platform, docsrs))]
+@@ -44,6 +46,7 @@
+ #[cfg(any(
+     windows_platform,
+     macos_platform,
++    ohos_platform,
+     x11_platform,
+     wayland_platform,
+     orbital_platform,
+--- a/src/platform/ohos.rs
++++ b/src/platform/ohos.rs
+@@ -0,0 +1,30 @@
++//! OpenHarmony platform extensions for winit 0.30 bridged onto `winit-ohos`.
++
++pub use openharmony_ability::OpenHarmonyApp;
++
++use crate::application::ApplicationHandler;
++use crate::error::EventLoopError;
++use crate::event_loop::{dispatch_event_for_app, EventLoop};
++
++/// Register the [`OpenHarmonyApp`] passed into `#[ability]` before calling `EventLoop::new()`.
++pub fn set_openharmony_app(app: OpenHarmonyApp) {
++    crate::platform_impl::set_openharmony_app(app);
++}
++
++/// Retrieve the registered [`OpenHarmonyApp`], if any.
++pub fn openharmony_app() -> Option<OpenHarmonyApp> {
++    crate::platform_impl::openharmony_app()
++}
++
++/// Register an owned `'static` [`ApplicationHandler`] with the OpenHarmony event loop.
++///
++/// On OpenHarmony, `register_app` returns immediately and invokes callbacks on the UI thread,
++/// so the handler must be owned (`'static`) rather than borrowed on the caller's stack.
++pub fn run_app_owned<T: 'static, A: ApplicationHandler<T> + 'static>(
++    event_loop: EventLoop<T>,
++    mut app: A,
++) -> Result<(), EventLoopError> {
++    event_loop
++        .event_loop
++        .run_owned(move |event, active| dispatch_event_for_app(&mut app, active, event))
++}
+--- a/src/platform_impl/mod.rs
++++ b/src/platform_impl/mod.rs
+@@ -9,6 +9,8 @@
+ mod linux;
+ #[cfg(macos_platform)]
+ mod macos;
++#[cfg(ohos_platform)]
++mod ohos;
+ #[cfg(orbital_platform)]
+ mod orbital;
+ #[cfg(web_platform)]
+@@ -24,6 +26,8 @@
+ use linux as platform;
+ #[cfg(macos_platform)]
+ use macos as platform;
++#[cfg(ohos_platform)]
++use ohos as platform;
+ #[cfg(orbital_platform)]
+ use orbital as platform;
+ #[cfg(web_platform)]
+@@ -70,6 +74,7 @@
+     not(windows_platform),
+     not(macos_platform),
+     not(android_platform),
++    not(ohos_platform),
+     not(x11_platform),
+     not(wayland_platform),
+     not(web_platform),
+--- a/src/platform_impl/ohos/mod.rs
++++ b/src/platform_impl/ohos/mod.rs
+@@ -0,0 +1,1076 @@
++//! OpenHarmony backend for `winit 0.30`, bridging onto `winit-ohos 0.31` and `openharmony-ability`.
++
++use std::collections::VecDeque;
++use std::fmt;
++use std::hash::{Hash, Hasher};
++use std::marker::PhantomData;
++use std::sync::{Arc, Mutex, OnceLock};
++
++use dpi::{PhysicalPosition, PhysicalSize, Position, Size};
++use openharmony_ability::OpenHarmonyApp;
++use rwh_06::{HasDisplayHandle, HasWindowHandle};
++use winit_core::application::ApplicationHandler as CoreApplicationHandler;
++use winit_core::event_loop::{
++    ActiveEventLoop as CoreActiveEventLoop, EventLoopProvider as CoreEventLoopProvider,
++    EventLoopProxy as CoreEventLoopProxy,
++};
++use winit_core::monitor::MonitorHandle as CoreMonitorHandle;
++use winit_core::window::{
++    Window as CoreWindow, WindowAttributes as CoreWindowAttributes, WindowId as CoreWindowId,
++};
++
++pub(crate) use crate::cursor::{
++    NoCustomCursor as PlatformCustomCursor, NoCustomCursor as PlatformCustomCursorSource,
++};
++pub(crate) use crate::icon::NoIcon as PlatformIcon;
++use crate::cursor::Cursor;
++use crate::error::{EventLoopError, ExternalError, NotSupportedError, OsError as RootOsError};
++use crate::event::{
++    ElementState, Event, Ime, InnerSizeWriter, KeyEvent, Modifiers, MouseButton, MouseScrollDelta,
++    StartCause, TouchPhase, WindowEvent,
++};
++use crate::event_loop::{ActiveEventLoop as RootActiveEventLoop, ControlFlow, DeviceEvents};
++use crate::keyboard::{Key, KeyLocation, NamedKey, NativeKey, NativeKeyCode, PhysicalKey};
++use crate::window::{
++    CursorGrabMode, ImePurpose, ResizeDirection, Theme, WindowAttributes, WindowButtons,
++    WindowId as RootWindowId, WindowLevel,
++};
++
++static OHOS_APP: OnceLock<Mutex<Option<OpenHarmonyApp>>> = OnceLock::new();
++
++pub(crate) fn set_openharmony_app(app: OpenHarmonyApp) {
++    let slot = OHOS_APP.get_or_init(|| Mutex::new(None));
++    *slot.lock().unwrap() = Some(app);
++}
++
++pub(crate) fn openharmony_app() -> Option<OpenHarmonyApp> {
++    OHOS_APP.get()?.lock().ok()?.clone()
++}
++
++fn require_openharmony_app() -> Result<OpenHarmonyApp, EventLoopError> {
++    openharmony_app().ok_or_else(|| {
++        EventLoopError::Os(os_error!(OsError(
++            "OpenHarmonyApp not registered via winit::platform::ohos::set_openharmony_app".into(),
++        )))
++    })
++}
++
++fn core_window_id_to_u64(id: CoreWindowId) -> u64 {
++    id.into_raw() as u64
++}
++
++#[derive(Debug, Clone)]
++pub struct OsError(pub String);
++
++impl fmt::Display for OsError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str(&self.0)
++    }
++}
++
++#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
++pub struct WindowId(pub u64);
++
++impl WindowId {
++    pub const fn dummy() -> Self {
++        Self(0)
++    }
++}
++
++impl From<WindowId> for u64 {
++    fn from(id: WindowId) -> Self {
++        id.0
++    }
++}
++
++impl From<u64> for WindowId {
++    fn from(raw: u64) -> Self {
++        Self(raw)
++    }
++}
++
++#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
++pub struct DeviceId(pub i64);
++
++impl DeviceId {
++    pub const fn dummy() -> Self {
++        Self(0)
++    }
++}
++
++#[derive(Debug, Clone, Default)]
++pub(crate) struct PlatformSpecificEventLoopAttributes {
++    pub(crate) any_thread: bool,
++}
++
++#[derive(Debug, Clone, Default)]
++pub struct PlatformSpecificWindowAttributes;
++
++#[derive(Debug, Clone, PartialEq, Eq, Hash)]
++pub struct KeyEventExtra {
++    pub(crate) text_with_all_modifiers: Option<smol_str::SmolStr>,
++    pub(crate) key_without_modifiers: Key,
++}
++
++#[derive(Clone, Debug)]
++pub struct OwnedDisplayHandle;
++
++impl OwnedDisplayHandle {
++    pub fn raw_display_handle_rwh_06(
++        &self,
++    ) -> Result<rwh_06::RawDisplayHandle, rwh_06::HandleError> {
++        Ok(rwh_06::RawDisplayHandle::Ohos(
++            rwh_06::OhosDisplayHandle::new(),
++        ))
++    }
++}
++
++#[derive(Clone, Debug)]
++pub struct RedrawRequester {
++    inner: Arc<dyn CoreWindow>,
++}
++
++impl RedrawRequester {
++    pub fn request_redraw(&self) {
++        self.inner.request_redraw();
++    }
++}
++
++pub struct EventLoopProxy<T: 'static> {
++    inner: CoreEventLoopProxy,
++    queue: Arc<Mutex<VecDeque<T>>>,
++}
++
++impl<T: 'static> Clone for EventLoopProxy<T> {
++    fn clone(&self) -> Self {
++        Self {
++            inner: self.inner.clone(),
++            queue: self.queue.clone(),
++        }
++    }
++}
++
++impl<T: 'static> fmt::Debug for EventLoopProxy<T> {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("EventLoopProxy").finish()
++    }
++}
++
++impl<T: 'static> EventLoopProxy<T> {
++    pub fn send_event(&self, event: T) -> Result<(), crate::event_loop::EventLoopClosed<T>> {
++        if let Ok(mut q) = self.queue.lock() {
++            q.push_back(event);
++            self.inner.wake_up();
++            Ok(())
++        } else {
++            Err(crate::event_loop::EventLoopClosed(event))
++        }
++    }
++}
++
++pub struct EventLoop<T: 'static> {
++    inner: winit_ohos::EventLoop,
++    queue: Arc<Mutex<VecDeque<T>>>,
++    active: ActiveEventLoop,
++    _marker: PhantomData<T>,
++}
++
++impl<T: 'static> EventLoop<T> {
++    pub(crate) fn new(
++        _attributes: &PlatformSpecificEventLoopAttributes,
++    ) -> Result<Self, EventLoopError> {
++        let app = require_openharmony_app()?;
++        let inner = winit_ohos::EventLoop::from_openharmony_app(app)
++            .map_err(|e| EventLoopError::Os(os_error!(OsError(e.to_string()))))?;
++        let queue = Arc::new(Mutex::new(VecDeque::new()));
++        let proxy = inner.create_proxy();
++        let active = ActiveEventLoop {
++            core_ptr: None,
++            control_flow: Arc::new(Mutex::new(ControlFlow::Wait)),
++            exiting: Arc::new(Mutex::new(false)),
++            proxy,
++        };
++        Ok(Self {
++            inner,
++            queue,
++            active,
++            _marker: PhantomData,
++        })
++    }
++
++    pub fn window_target(&self) -> &RootActiveEventLoop {
++        // SAFETY: `RootActiveEventLoop` wraps `ActiveEventLoop` as its sole field.
++        unsafe { &*((&self.active as *const ActiveEventLoop) as *const RootActiveEventLoop) }
++    }
++
++    pub fn create_proxy(&self) -> EventLoopProxy<T> {
++        EventLoopProxy {
++            inner: self.inner.create_proxy(),
++            queue: self.queue.clone(),
++        }
++    }
++
++    pub fn run<F>(self, event_handler: F) -> Result<(), EventLoopError>
++    where
++        F: FnMut(Event<T>, &RootActiveEventLoop),
++    {
++        // On OpenHarmony, `register_app` returns immediately and invokes callbacks on the
++        // main UI thread. Callers owning `'static` app state should use `run_owned`.
++        let _ = (self, event_handler);
++        Err(EventLoopError::Os(os_error!(OsError(
++            "Use winit::platform::ohos::run_app_owned on OpenHarmony".into(),
++        ))))
++    }
++
++    pub fn run_owned<F>(self, event_handler: F) -> Result<(), EventLoopError>
++    where
++        F: FnMut(Event<T>, &RootActiveEventLoop) + 'static,
++    {
++        self.run_app_impl(event_handler)
++    }
++
++    fn run_app_impl<F>(self, event_handler: F) -> Result<(), EventLoopError>
++    where
++        F: FnMut(Event<T>, &RootActiveEventLoop) + 'static,
++    {
++        let proxy = self.inner.create_proxy();
++        let bridge = OhosBridge {
++            handler: event_handler,
++            queue: self.queue.clone(),
++            control_flow: self.active.control_flow.clone(),
++            exiting: self.active.exiting.clone(),
++            proxy,
++            started: false,
++            modifiers: Modifiers::default(),
++        };
++        let provider: Box<dyn CoreEventLoopProvider> = Box::new(self.inner);
++        provider
++            .run_app(Box::new(bridge))
++            .map_err(|e| EventLoopError::Os(os_error!(OsError(e.to_string()))))
++    }
++}
++
++struct OhosBridge<T: 'static, F: 'static> {
++    handler: F,
++    queue: Arc<Mutex<VecDeque<T>>>,
++    control_flow: Arc<Mutex<ControlFlow>>,
++    exiting: Arc<Mutex<bool>>,
++    proxy: CoreEventLoopProxy,
++    started: bool,
++    modifiers: Modifiers,
++}
++
++impl<T: 'static, F: 'static> OhosBridge<T, F>
++where
++    F: FnMut(Event<T>, &RootActiveEventLoop),
++{
++    fn with_active(
++        &mut self,
++        event_loop: &dyn CoreActiveEventLoop,
++        f: impl FnOnce(&mut F, &RootActiveEventLoop),
++    ) {
++        let active = ActiveEventLoop {
++            core_ptr: Some(event_loop as *const dyn CoreActiveEventLoop),
++            control_flow: self.control_flow.clone(),
++            exiting: self.exiting.clone(),
++            proxy: self.proxy.clone(),
++        };
++        let root_ref: &RootActiveEventLoop =
++            unsafe { &*((&active as *const ActiveEventLoop) as *const RootActiveEventLoop) };
++        f(&mut self.handler, root_ref);
++        let cf = *self.control_flow.lock().unwrap();
++        let exit = *self.exiting.lock().unwrap();
++        if exit {
++            event_loop.exit();
++        } else {
++            event_loop.set_control_flow(match cf {
++                ControlFlow::Poll => winit_core::event_loop::ControlFlow::Poll,
++                ControlFlow::Wait => winit_core::event_loop::ControlFlow::Wait,
++                ControlFlow::WaitUntil(at) => winit_core::event_loop::ControlFlow::WaitUntil(at),
++            });
++        }
++    }
++}
++
++impl<T: 'static, F: 'static> CoreApplicationHandler for OhosBridge<T, F>
++where
++    F: FnMut(Event<T>, &RootActiveEventLoop),
++{
++    fn can_create_surfaces(&mut self, event_loop: &dyn CoreActiveEventLoop) {
++        if !self.started {
++            self.started = true;
++            self.with_active(event_loop, |h, al| {
++                h(Event::NewEvents(StartCause::Init), al);
++            });
++        }
++        self.with_active(event_loop, |h, al| {
++            h(Event::Resumed, al);
++        });
++    }
++
++    fn proxy_wake_up(&mut self, event_loop: &dyn CoreActiveEventLoop) {
++        let pending: Vec<T> = self
++            .queue
++            .lock()
++            .map(|mut q| q.drain(..).collect())
++            .unwrap_or_default();
++        for ev in pending {
++            self.with_active(event_loop, |h, al| {
++                h(Event::UserEvent(ev), al);
++            });
++        }
++    }
++
++    fn about_to_wait(&mut self, event_loop: &dyn CoreActiveEventLoop) {
++        self.with_active(event_loop, |h, al| {
++            h(Event::AboutToWait, al);
++        });
++    }
++
++    fn destroy_surfaces(&mut self, event_loop: &dyn CoreActiveEventLoop) {
++        self.with_active(event_loop, |h, al| {
++            h(Event::Suspended, al);
++        });
++    }
++
++    fn window_event(
++        &mut self,
++        event_loop: &dyn CoreActiveEventLoop,
++        window_id: CoreWindowId,
++        event: winit_core::event::WindowEvent,
++    ) {
++        let id = RootWindowId(WindowId(core_window_id_to_u64(window_id)));
++        // On touch/pointer press without a preceding hover move, emit CursorMoved first so
++        // winc-app's hit-testing sees the exact press coordinates.
++        if let winit_core::event::WindowEvent::PointerButton { position, .. } = &event {
++            let pos = *position;
++            self.with_active(event_loop, |h, al| {
++                h(
++                    Event::WindowEvent {
++                        window_id: id,
++                        event: WindowEvent::CursorMoved {
++                            device_id: crate::event::DeviceId(DeviceId(0)),
++                            position: pos,
++                        },
++                    },
++                    al,
++                );
++            });
++        }
++        if let Some(converted) = convert_window_event(event, &mut self.modifiers) {
++            self.with_active(event_loop, |h, al| {
++                h(
++                    Event::WindowEvent {
++                        window_id: id,
++                        event: converted,
++                    },
++                    al,
++                );
++            });
++        }
++    }
++}
++
++pub struct ActiveEventLoop {
++    core_ptr: Option<*const dyn CoreActiveEventLoop>,
++    control_flow: Arc<Mutex<ControlFlow>>,
++    exiting: Arc<Mutex<bool>>,
++    proxy: CoreEventLoopProxy,
++}
++
++impl fmt::Debug for ActiveEventLoop {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("ActiveEventLoop").finish()
++    }
++}
++
++impl ActiveEventLoop {
++    fn core(&self) -> Option<&dyn CoreActiveEventLoop> {
++        let ptr = self.core_ptr?;
++        // SAFETY: only set during synchronous callbacks from `OhosBridge`.
++        unsafe { Some(&*ptr) }
++    }
++
++    pub fn create_proxy(&self) -> EventLoopProxy<()> {
++        EventLoopProxy {
++            inner: self.proxy.clone(),
++            queue: Arc::new(Mutex::new(VecDeque::new())),
++        }
++    }
++
++    pub fn create_window(&self, attrs: WindowAttributes) -> Result<Window, RootOsError> {
++        let core = self.core().ok_or_else(|| {
++            os_error!(OsError(
++                "create_window called outside active event loop callback".into(),
++            ))
++        })?;
++        let mut core_attrs = CoreWindowAttributes::default()
++            .with_title(attrs.title.clone())
++            .with_decorations(false)
++            .with_resizable(attrs.resizable)
++            .with_visible(true);
++        if let Some(size) = attrs.inner_size {
++            core_attrs = core_attrs.with_surface_size(size);
++        }
++        if let Some(min_size) = attrs.min_inner_size {
++            core_attrs = core_attrs.with_min_surface_size(min_size);
++        }
++        let win = core
++            .create_window(core_attrs)
++            .map_err(|e| os_error!(OsError(e.to_string())))?;
++        Ok(Window {
++            inner: Arc::from(win),
++        })
++    }
++
++    pub fn available_monitors(&self) -> impl Iterator<Item = MonitorHandle> {
++        let list: Vec<MonitorHandle> = self
++            .core()
++            .map(|c| {
++                c.available_monitors()
++                    .map(|inner| MonitorHandle { inner })
++                    .collect()
++            })
++            .unwrap_or_default();
++        list.into_iter()
++    }
++
++    pub fn primary_monitor(&self) -> Option<MonitorHandle> {
++        self.core()
++            .and_then(|c| c.primary_monitor())
++            .map(|inner| MonitorHandle { inner })
++    }
++
++    pub fn listen_device_events(&self, _allowed: DeviceEvents) {}
++
++    pub fn system_theme(&self) -> Option<Theme> {
++        None
++    }
++
++    pub fn set_control_flow(&self, control_flow: ControlFlow) {
++        *self.control_flow.lock().unwrap() = control_flow;
++    }
++
++    pub fn control_flow(&self) -> ControlFlow {
++        *self.control_flow.lock().unwrap()
++    }
++
++    pub fn exit(&self) {
++        *self.exiting.lock().unwrap() = true;
++    }
++
++    pub fn exiting(&self) -> bool {
++        *self.exiting.lock().unwrap()
++    }
++
++    pub fn owned_display_handle(&self) -> OwnedDisplayHandle {
++        OwnedDisplayHandle
++    }
++
++    pub fn raw_display_handle_rwh_06(
++        &self,
++    ) -> Result<rwh_06::RawDisplayHandle, rwh_06::HandleError> {
++        OwnedDisplayHandle.raw_display_handle_rwh_06()
++    }
++
++    pub fn create_custom_cursor(
++        &self,
++        _source: crate::cursor::CustomCursorSource,
++    ) -> crate::cursor::CustomCursor {
++        crate::cursor::CustomCursor {
++            inner: crate::cursor::NoCustomCursor,
++        }
++    }
++}
++
++#[derive(Clone)]
++pub(crate) struct Window {
++    inner: Arc<dyn CoreWindow>,
++}
++
++impl fmt::Debug for Window {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("Window").finish()
++    }
++}
++
++impl Window {
++    pub(crate) fn new(
++        event_loop: &ActiveEventLoop,
++        attrs: WindowAttributes,
++    ) -> Result<Self, RootOsError> {
++        event_loop.create_window(attrs)
++    }
++
++    #[inline]
++    pub(crate) fn maybe_queue_on_main(&self, f: impl FnOnce(&Self) + Send + 'static) {
++        f(self);
++    }
++
++    #[inline]
++    pub(crate) fn maybe_wait_on_main<R: Send>(&self, f: impl FnOnce(&Self) -> R + Send) -> R {
++        f(self)
++    }
++
++    pub fn id(&self) -> WindowId {
++        WindowId(core_window_id_to_u64(self.inner.id()))
++    }
++
++    pub fn primary_monitor(&self) -> Option<MonitorHandle> {
++        self.inner
++            .primary_monitor()
++            .map(|inner| MonitorHandle { inner })
++    }
++
++    pub fn available_monitors(&self) -> Vec<MonitorHandle> {
++        self.inner
++            .available_monitors()
++            .map(|inner| MonitorHandle { inner })
++            .collect()
++    }
++
++    pub fn current_monitor(&self) -> Option<MonitorHandle> {
++        self.inner
++            .current_monitor()
++            .map(|inner| MonitorHandle { inner })
++    }
++
++    pub fn scale_factor(&self) -> f64 {
++        self.inner.scale_factor()
++    }
++
++    pub fn request_redraw(&self) {
++        self.inner.request_redraw();
++    }
++
++    pub fn pre_present_notify(&self) {
++        self.inner.pre_present_notify();
++    }
++
++    pub fn inner_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
++        Ok(self.inner.surface_position())
++    }
++
++    pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
++        self.inner
++            .outer_position()
++            .map_err(|_| NotSupportedError::new())
++    }
++
++    pub fn set_outer_position(&self, position: Position) {
++        self.inner.set_outer_position(position);
++    }
++
++    pub fn inner_size(&self) -> PhysicalSize<u32> {
++        self.inner.surface_size()
++    }
++
++    pub fn outer_size(&self) -> PhysicalSize<u32> {
++        self.inner.outer_size()
++    }
++
++    pub fn request_inner_size(&self, size: Size) -> Option<PhysicalSize<u32>> {
++        self.inner.request_surface_size(size)
++    }
++
++    pub fn set_min_inner_size(&self, min_size: Option<Size>) {
++        self.inner.set_min_surface_size(min_size);
++    }
++
++    pub fn set_max_inner_size(&self, max_size: Option<Size>) {
++        self.inner.set_max_surface_size(max_size);
++    }
++
++    pub fn resize_increments(&self) -> Option<PhysicalSize<u32>> {
++        None
++    }
++
++    pub fn set_resize_increments(&self, _increments: Option<Size>) {}
++
++    pub fn set_title(&self, title: &str) {
++        self.inner.set_title(title);
++    }
++
++    pub fn title(&self) -> String {
++        self.inner.title()
++    }
++
++    pub fn set_transparent(&self, transparent: bool) {
++        self.inner.set_transparent(transparent);
++    }
++
++    pub fn set_blur(&self, _blur: bool) {}
++
++    pub fn set_visible(&self, visible: bool) {
++        self.inner.set_visible(visible);
++    }
++
++    pub fn is_visible(&self) -> Option<bool> {
++        self.inner.is_visible()
++    }
++
++    pub fn set_resizable(&self, resizable: bool) {
++        self.inner.set_resizable(resizable);
++    }
++
++    pub fn is_resizable(&self) -> bool {
++        self.inner.is_resizable()
++    }
++
++    pub fn set_enabled_buttons(&self, _buttons: WindowButtons) {}
++
++    pub fn enabled_buttons(&self) -> WindowButtons {
++        WindowButtons::all()
++    }
++
++    pub fn set_minimized(&self, minimized: bool) {
++        self.inner.set_minimized(minimized);
++    }
++
++    pub fn is_minimized(&self) -> Option<bool> {
++        self.inner.is_minimized()
++    }
++
++    pub fn set_maximized(&self, maximized: bool) {
++        self.inner.set_maximized(maximized);
++    }
++
++    pub fn is_maximized(&self) -> bool {
++        self.inner.is_maximized()
++    }
++
++    pub fn set_fullscreen(&self, fullscreen: Option<super::Fullscreen>) {
++        let f = fullscreen.map(|fs| match fs {
++            super::Fullscreen::Borderless(m) => {
++                winit_core::monitor::Fullscreen::Borderless(m.map(|m| m.inner))
++            }
++            super::Fullscreen::Exclusive(_) => winit_core::monitor::Fullscreen::Borderless(None),
++        });
++        self.inner.set_fullscreen(f);
++    }
++
++    pub fn fullscreen(&self) -> Option<super::Fullscreen> {
++        self.inner
++            .fullscreen()
++            .map(|_| super::Fullscreen::Borderless(None))
++    }
++
++    pub fn set_decorations(&self, _decorations: bool) {
++        // Always borderless native chrome on OHOS.
++        self.inner.set_decorations(false);
++    }
++
++    pub fn is_decorated(&self) -> bool {
++        false
++    }
++
++    pub fn set_window_level(&self, _level: WindowLevel) {}
++
++    pub fn set_window_icon(&self, _icon: Option<crate::icon::Icon>) {}
++
++    pub fn set_ime_cursor_area(&self, position: Position, size: Size) {
++        #[allow(deprecated)]
++        self.inner.set_ime_cursor_area(position, size);
++    }
++
++    pub fn set_ime_allowed(&self, allowed: bool) {
++        #[allow(deprecated)]
++        self.inner.set_ime_allowed(allowed);
++    }
++
++    pub fn set_ime_purpose(&self, purpose: ImePurpose) {
++        let p = match purpose {
++            ImePurpose::Normal => winit_core::window::ImePurpose::Normal,
++            ImePurpose::Password => winit_core::window::ImePurpose::Password,
++            ImePurpose::Terminal => winit_core::window::ImePurpose::Terminal,
++        };
++        #[allow(deprecated)]
++        self.inner.set_ime_purpose(p);
++    }
++
++    pub fn focus_window(&self) {
++        self.inner.focus_window();
++    }
++
++    pub fn has_focus(&self) -> bool {
++        self.inner.has_focus()
++    }
++
++    pub fn request_user_attention(&self, _request_type: Option<crate::window::UserAttentionType>) {}
++
++    pub fn set_theme(&self, _theme: Option<Theme>) {}
++
++    pub fn theme(&self) -> Option<Theme> {
++        None
++    }
++
++    pub fn set_content_protected(&self, _protected: bool) {}
++
++    pub fn set_cursor(&self, cursor: Cursor) {
++        if let Cursor::Icon(icon) = cursor {
++            self.inner.set_cursor(icon.into());
++        }
++    }
++
++    pub fn set_cursor_position(&self, _position: Position) -> Result<(), ExternalError> {
++        Err(ExternalError::NotSupported(NotSupportedError::new()))
++    }
++
++    pub fn set_cursor_grab(&self, _mode: CursorGrabMode) -> Result<(), ExternalError> {
++        Err(ExternalError::NotSupported(NotSupportedError::new()))
++    }
++
++    pub fn set_cursor_visible(&self, visible: bool) {
++        self.inner.set_cursor_visible(visible);
++    }
++
++    pub fn drag_window(&self) -> Result<(), ExternalError> {
++        self.inner
++            .drag_window()
++            .map_err(|_| ExternalError::NotSupported(NotSupportedError::new()))
++    }
++
++    pub fn drag_resize_window(&self, direction: ResizeDirection) -> Result<(), ExternalError> {
++        let d = match direction {
++            ResizeDirection::East => winit_core::window::ResizeDirection::East,
++            ResizeDirection::North => winit_core::window::ResizeDirection::North,
++            ResizeDirection::NorthEast => winit_core::window::ResizeDirection::NorthEast,
++            ResizeDirection::NorthWest => winit_core::window::ResizeDirection::NorthWest,
++            ResizeDirection::South => winit_core::window::ResizeDirection::South,
++            ResizeDirection::SouthEast => winit_core::window::ResizeDirection::SouthEast,
++            ResizeDirection::SouthWest => winit_core::window::ResizeDirection::SouthWest,
++            ResizeDirection::West => winit_core::window::ResizeDirection::West,
++        };
++        self.inner
++            .drag_resize_window(d)
++            .map_err(|_| ExternalError::NotSupported(NotSupportedError::new()))
++    }
++
++    pub fn show_window_menu(&self, _position: Position) {}
++
++    pub fn set_cursor_hittest(&self, _hittest: bool) -> Result<(), ExternalError> {
++        Err(ExternalError::NotSupported(NotSupportedError::new()))
++    }
++
++    pub fn redraw_requester(&self) -> RedrawRequester {
++        RedrawRequester {
++            inner: self.inner.clone(),
++        }
++    }
++
++    pub fn raw_window_handle_rwh_06(&self) -> Result<rwh_06::RawWindowHandle, rwh_06::HandleError> {
++        self.inner.window_handle().map(|h| h.as_raw())
++    }
++
++    pub fn raw_display_handle_rwh_06(
++        &self,
++    ) -> Result<rwh_06::RawDisplayHandle, rwh_06::HandleError> {
++        self.inner.display_handle().map(|h| h.as_raw())
++    }
++
++    pub fn reset_dead_keys(&self) {}
++}
++
++#[derive(Clone, Debug)]
++pub struct MonitorHandle {
++    inner: CoreMonitorHandle,
++}
++
++impl MonitorHandle {
++    fn key(&self) -> (String, PhysicalSize<u32>, u64) {
++        let name = self
++            .inner
++            .name()
++            .map(|s| s.into_owned())
++            .unwrap_or_default();
++        let size = self.size();
++        let scale = self.scale_factor().to_bits();
++        (name, size, scale)
++    }
++
++    pub fn name(&self) -> Option<String> {
++        self.inner.name().map(|s| s.into_owned())
++    }
++
++    pub fn size(&self) -> PhysicalSize<u32> {
++        self.inner
++            .current_video_mode()
++            .map_or(PhysicalSize::new(1920, 1080), |m| m.size())
++    }
++
++    pub fn position(&self) -> PhysicalPosition<i32> {
++        self.inner.position().unwrap_or(PhysicalPosition::new(0, 0))
++    }
++
++    pub fn scale_factor(&self) -> f64 {
++        self.inner.scale_factor()
++    }
++
++    pub fn refresh_rate_millihertz(&self) -> Option<u32> {
++        self.inner
++            .current_video_mode()
++            .and_then(|m| m.refresh_rate_millihertz())
++            .map(|r| r.get())
++    }
++
++    pub fn video_modes(&self) -> impl Iterator<Item = VideoModeHandle> {
++        let modes: Vec<VideoModeHandle> = self
++            .inner
++            .video_modes()
++            .map(|m| VideoModeHandle {
++                size: m.size(),
++                bit_depth: m.bit_depth().map(|b| b.get()).unwrap_or(32),
++                refresh_rate_millihertz: m
++                    .refresh_rate_millihertz()
++                    .map(|r| r.get())
++                    .unwrap_or(60_000),
++            })
++            .collect();
++        modes.into_iter()
++    }
++}
++
++impl PartialEq for MonitorHandle {
++    fn eq(&self, other: &Self) -> bool {
++        self.key() == other.key()
++    }
++}
++
++impl Eq for MonitorHandle {}
++
++impl PartialOrd for MonitorHandle {
++    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
++        Some(self.cmp(other))
++    }
++}
++
++impl Ord for MonitorHandle {
++    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
++        self.key().cmp(&other.key())
++    }
++}
++
++impl Hash for MonitorHandle {
++    fn hash<H: Hasher>(&self, state: &mut H) {
++        self.key().hash(state);
++    }
++}
++
++#[derive(Clone, Debug, PartialEq, Eq, Hash)]
++pub struct VideoModeHandle {
++    size: PhysicalSize<u32>,
++    bit_depth: u16,
++    refresh_rate_millihertz: u32,
++}
++
++impl VideoModeHandle {
++    pub fn size(&self) -> PhysicalSize<u32> {
++        self.size
++    }
++
++    pub fn bit_depth(&self) -> u16 {
++        self.bit_depth
++    }
++
++    pub fn refresh_rate_millihertz(&self) -> u32 {
++        self.refresh_rate_millihertz
++    }
++
++    pub fn monitor(&self) -> MonitorHandle {
++        panic!("VideoModeHandle::monitor unsupported on OHOS")
++    }
++}
++
++fn convert_window_event(
++    event: winit_core::event::WindowEvent,
++    modifiers: &mut Modifiers,
++) -> Option<WindowEvent> {
++    use winit_core::event::WindowEvent as C;
++    Some(match event {
++        C::SurfaceResized(size) => WindowEvent::Resized(size),
++        C::Moved(pos) => WindowEvent::Moved(pos),
++        C::CloseRequested => WindowEvent::CloseRequested,
++        C::Destroyed => WindowEvent::Destroyed,
++        C::Focused(focused) => WindowEvent::Focused(focused),
++        C::RedrawRequested => WindowEvent::RedrawRequested,
++        C::ModifiersChanged(m) => {
++            *modifiers = Modifiers::from(convert_modifiers_state(m.state()));
++            WindowEvent::ModifiersChanged(*modifiers)
++        }
++        C::PointerEntered { .. } => WindowEvent::CursorEntered {
++            device_id: crate::event::DeviceId(DeviceId(0)),
++        },
++        C::PointerLeft { .. } => WindowEvent::CursorLeft {
++            device_id: crate::event::DeviceId(DeviceId(0)),
++        },
++        C::PointerMoved { position, .. } => WindowEvent::CursorMoved {
++            device_id: crate::event::DeviceId(DeviceId(0)),
++            position,
++        },
++        C::PointerButton { state, button, .. } => WindowEvent::MouseInput {
++            device_id: crate::event::DeviceId(DeviceId(0)),
++            state: convert_element_state(state),
++            button: match button {
++                winit_core::event::ButtonSource::Mouse(b) => match b {
++                    winit_core::event::MouseButton::Left => MouseButton::Left,
++                    winit_core::event::MouseButton::Right => MouseButton::Right,
++                    winit_core::event::MouseButton::Middle => MouseButton::Middle,
++                    winit_core::event::MouseButton::Back => MouseButton::Back,
++                    winit_core::event::MouseButton::Forward => MouseButton::Forward,
++                    _ => MouseButton::Other(0),
++                },
++                winit_core::event::ButtonSource::Touch { .. } => MouseButton::Left,
++                _ => MouseButton::Other(0),
++            },
++        },
++        C::MouseWheel { delta, phase, .. } => WindowEvent::MouseWheel {
++            device_id: crate::event::DeviceId(DeviceId(0)),
++            delta: match delta {
++                winit_core::event::MouseScrollDelta::LineDelta(x, y) => {
++                    MouseScrollDelta::LineDelta(x, y)
++                }
++                winit_core::event::MouseScrollDelta::PixelDelta(p) => {
++                    MouseScrollDelta::PixelDelta(p)
++                }
++                _ => return None,
++            },
++            phase: convert_touch_phase(phase),
++        },
++        C::KeyboardInput {
++            event,
++            is_synthetic,
++            ..
++        } => {
++            let physical_key = convert_physical_key(event.physical_key);
++            let logical_key = convert_logical_key(&event.logical_key);
++            let text = event.text.map(|s| smol_str::SmolStr::new(s.as_str()));
++            let key_without_modifiers = logical_key.clone();
++            WindowEvent::KeyboardInput {
++                device_id: crate::event::DeviceId(DeviceId(0)),
++                event: KeyEvent {
++                    physical_key,
++                    logical_key,
++                    text: text.clone(),
++                    location: match event.location {
++                        winit_core::keyboard::KeyLocation::Standard => KeyLocation::Standard,
++                        winit_core::keyboard::KeyLocation::Left => KeyLocation::Left,
++                        winit_core::keyboard::KeyLocation::Right => KeyLocation::Right,
++                        winit_core::keyboard::KeyLocation::Numpad => KeyLocation::Numpad,
++                    },
++                    state: convert_element_state(event.state),
++                    repeat: event.repeat,
++                    platform_specific: KeyEventExtra {
++                        text_with_all_modifiers: text,
++                        key_without_modifiers,
++                    },
++                },
++                is_synthetic,
++            }
++        }
++        C::Ime(ime) => WindowEvent::Ime(match ime {
++            winit_core::event::Ime::Enabled => Ime::Enabled,
++            winit_core::event::Ime::Preedit(s, c) => Ime::Preedit(s, c),
++            winit_core::event::Ime::Commit(s) => Ime::Commit(s),
++            winit_core::event::Ime::Disabled => Ime::Disabled,
++            _ => return None,
++        }),
++        C::ScaleFactorChanged { scale_factor, .. } => {
++            let inner = PhysicalSize::new(1920, 1080);
++            WindowEvent::ScaleFactorChanged {
++                scale_factor,
++                inner_size_writer: InnerSizeWriter::new(Arc::downgrade(&Arc::new(
++                    std::sync::Mutex::new(inner),
++                ))),
++            }
++        }
++        C::Occluded(o) => WindowEvent::Occluded(o),
++        _ => return None,
++    })
++}
++
++fn convert_element_state(s: winit_core::event::ElementState) -> ElementState {
++    match s {
++        winit_core::event::ElementState::Pressed => ElementState::Pressed,
++        winit_core::event::ElementState::Released => ElementState::Released,
++    }
++}
++
++fn convert_touch_phase(p: winit_core::event::TouchPhase) -> TouchPhase {
++    match p {
++        winit_core::event::TouchPhase::Started => TouchPhase::Started,
++        winit_core::event::TouchPhase::Moved => TouchPhase::Moved,
++        winit_core::event::TouchPhase::Ended => TouchPhase::Ended,
++        winit_core::event::TouchPhase::Cancelled => TouchPhase::Cancelled,
++    }
++}
++
++fn convert_modifiers_state(
++    s: winit_core::keyboard::ModifiersState,
++) -> crate::keyboard::ModifiersState {
++    let mut out = crate::keyboard::ModifiersState::empty();
++    if s.shift_key() {
++        out |= crate::keyboard::ModifiersState::SHIFT;
++    }
++    if s.control_key() {
++        out |= crate::keyboard::ModifiersState::CONTROL;
++    }
++    if s.alt_key() {
++        out |= crate::keyboard::ModifiersState::ALT;
++    }
++    if s.meta_key() {
++        out |= crate::keyboard::ModifiersState::SUPER;
++    }
++    out
++}
++
++fn convert_physical_key(_k: winit_core::keyboard::PhysicalKey) -> PhysicalKey {
++    PhysicalKey::Unidentified(NativeKeyCode::Unidentified)
++}
++
++fn convert_logical_key(k: &winit_core::keyboard::Key) -> Key {
++    match k {
++        winit_core::keyboard::Key::Character(s) => Key::Character(smol_str::SmolStr::new(s.as_str())),
++        winit_core::keyboard::Key::Named(n) => {
++            use winit_core::keyboard::NamedKey as CN;
++            match n {
++                CN::Enter => Key::Named(NamedKey::Enter),
++                CN::Tab => Key::Named(NamedKey::Tab),
++                CN::ArrowDown => Key::Named(NamedKey::ArrowDown),
++                CN::ArrowLeft => Key::Named(NamedKey::ArrowLeft),
++                CN::ArrowRight => Key::Named(NamedKey::ArrowRight),
++                CN::ArrowUp => Key::Named(NamedKey::ArrowUp),
++                CN::End => Key::Named(NamedKey::End),
++                CN::Home => Key::Named(NamedKey::Home),
++                CN::PageDown => Key::Named(NamedKey::PageDown),
++                CN::PageUp => Key::Named(NamedKey::PageUp),
++                CN::Backspace => Key::Named(NamedKey::Backspace),
++                CN::Delete => Key::Named(NamedKey::Delete),
++                CN::Insert => Key::Named(NamedKey::Insert),
++                CN::Escape => Key::Named(NamedKey::Escape),
++                CN::Control => Key::Named(NamedKey::Control),
++                CN::Shift => Key::Named(NamedKey::Shift),
++                CN::Alt => Key::Named(NamedKey::Alt),
++                CN::Meta => Key::Named(NamedKey::Super),
++                CN::CapsLock => Key::Named(NamedKey::CapsLock),
++                CN::F1 => Key::Named(NamedKey::F1),
++                CN::F2 => Key::Named(NamedKey::F2),
++                CN::F3 => Key::Named(NamedKey::F3),
++                CN::F4 => Key::Named(NamedKey::F4),
++                CN::F5 => Key::Named(NamedKey::F5),
++                CN::F6 => Key::Named(NamedKey::F6),
++                CN::F7 => Key::Named(NamedKey::F7),
++                CN::F8 => Key::Named(NamedKey::F8),
++                CN::F9 => Key::Named(NamedKey::F9),
++                CN::F10 => Key::Named(NamedKey::F10),
++                CN::F11 => Key::Named(NamedKey::F11),
++                CN::F12 => Key::Named(NamedKey::F12),
++                CN::Copy => Key::Named(NamedKey::Copy),
++                CN::Cut => Key::Named(NamedKey::Cut),
++                CN::Paste => Key::Named(NamedKey::Paste),
++                _ => Key::Unidentified(NativeKey::Unidentified),
++            }
++        }
++        winit_core::keyboard::Key::Dead(c) => Key::Dead(*c),
++        winit_core::keyboard::Key::Unidentified(_) => Key::Unidentified(NativeKey::Unidentified),
++    }
++}
