@@ -3,12 +3,12 @@ shipped for OHOS runs Node 20, which cannot require() an ES module.
 
 --- a/apps/desktop/electron.vite.config.ts
 +++ b/apps/desktop/electron.vite.config.ts
-@@ -6,7 +6,7 @@
- export default defineConfig({
-   main: {
+@@ -8,7 +8,7 @@
      plugins: [
--      externalizeDepsPlugin(),
-+      externalizeDepsPlugin({ exclude: ["fix-path"] }),
+       // `@multica/core` ships TypeScript source via `exports`; bundle it into
+       // main so runtime imports such as `@multica/core/api/schema` resolve.
+-      externalizeDepsPlugin({ exclude: ["@multica/core"] }),
++      externalizeDepsPlugin({ exclude: ["@multica/core", "fix-path"] }),
        {
          // src/main/index.ts loads main-app.ts only after taking the
          // single-instance lock, so a second instance started for a
