@@ -4,7 +4,10 @@ const { app, BrowserWindow, dialog, ipcMain, session, shell } = require('electro
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
+const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
+const { applySystemProxy } = require('./system-proxy.cjs');
+const { hostSpawnEnv } = require('./spawn-env.cjs');
 const attach = require('./attach.cjs');
 const ready = require('./ready.cjs');
 const tray = require('./tray.cjs');
@@ -49,28 +52,11 @@ const configured = embedded ? fs.existsSync(runtimePath) && fs.existsSync(cliPat
 const canAutoStart = configured && (embedded || (typeof config.orca === 'string' && config.orca.length > 0));
 
 // Orca resolves its search tool as bare `rg` when no packaged resource is
-// found. App resources are mounted noexec on OHOS, so ripgrep is staged in
-// libs and exposed through a shim directory ahead of the host bin; the host
-// bin remains the fallback for installs that predate the bundled copy.
+// found. Bundle executables cannot be launched under the Developer ID profile,
+// so the staged runtime copy in app data is exposed through a shim directory
+// ahead of the host bin; the host bin remains the fallback for installs that
+// predate the bundled copy.
 const shimDir = path.join(userData, 'bin');
-const rgTarget = path.join(libs, 'rg.bin');
-if (embedded && fs.existsSync(rgTarget)) {
-  const link = path.join(shimDir, 'rg');
-  try {
-    fs.mkdirSync(shimDir, { recursive: true });
-    fs.rmSync(link, { force: true });
-    fs.symlinkSync(rgTarget, link);
-  } catch (error) {
-    console.error('ORCA_DESKTOP cannot link bundled rg: ' + String(error));
-    try {
-      fs.rmSync(link, { force: true });
-      fs.copyFileSync(rgTarget, link);
-      fs.chmodSync(link, 0o755);
-    } catch (copyError) {
-      console.error('ORCA_DESKTOP cannot copy bundled rg: ' + String(copyError));
-    }
-  }
-}
 // childEnv points LD_LIBRARY_PATH at the bundle's libs for rg.bin and the
 // native addons; that directory's libpcre2-8.so.0 cannot satisfy the Homebrew
 // git binary and makes every git spawn fail to load. Wrap only git in shimDir
@@ -157,7 +143,10 @@ function hostEnv() {
   // another app's sandbox, so keep them in this shell's own temp directory.
   env.TMPDIR = app.getPath('temp');
   env.XDG_RUNTIME_DIR = app.getPath('temp');
-  return env;
+  const ordinaryEnv = hostSpawnEnv(env, { bundleLibraryDirs: [libs] });
+  ordinaryEnv.TMPDIR = env.TMPDIR;
+  ordinaryEnv.XDG_RUNTIME_DIR = env.XDG_RUNTIME_DIR;
+  return ordinaryEnv;
 }
 
 function childEnv() {
@@ -166,6 +155,7 @@ function childEnv() {
     PATH: [libs, shimDir, hostBin, '/system/bin', '/usr/bin', '/bin'].join(':'),
     HOMEBREW_PREFIX: hostPrefix,
     LD_LIBRARY_PATH: libs,
+    ORCA_BUNDLE_LIB_DIR: path.join(dirs.ORCA_USER_DATA, 'runtime'),
     XDG_RUNTIME_DIR: dirs.TMPDIR,
     // Keep V8 JIT and WebAssembly enabled for the runtime and its child Node
     // processes; only the native-addon preload is inherited. XPM blocks JIT
@@ -176,39 +166,91 @@ function childEnv() {
     NODE_OPTIONS: `--require ${preloadPath}`,
   });
   delete env.ELECTRON_RUN_AS_NODE;
-  if (systemProxyUrl && !env.HTTP_PROXY && !env.http_proxy && !env.HTTPS_PROXY && !env.https_proxy) {
-    for (const key of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy']) env[key] = systemProxyUrl;
-    if (!env.NO_PROXY && !env.no_proxy) env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1';
-  }
-  return env;
+  return applySystemProxy(env, systemProxyUrl);
 }
 
 // XPM refuses executable JIT pages for binaries launched from the HAP bundle
 // libs directory under this profile, but allows the same binary (with its
 // self-signature) from the app data directory. Stage node.bin there and run it
 // from there so orcad and agent CLIs keep full JIT support.
-function stagedRuntimePath(dataRoot) {
-  const dir = path.join(dataRoot, 'runtime');
-  const dst = path.join(dir, 'node.bin');
-  const srcStat = fs.statSync(runtimePath);
-  let needsCopy = true;
+function runtimeDigest(file) {
+  const hash = createHash('sha256');
+  const fd = fs.openSync(file, 'r');
   try {
-    const dstStat = fs.statSync(dst);
-    needsCopy = dstStat.size !== srcStat.size || Math.abs(dstStat.mtimeMs - srcStat.mtimeMs) > 1;
-  } catch {}
-  if (needsCopy) {
-    fs.mkdirSync(dir, { recursive: true });
-    const tmp = `${dst}.${process.pid}.tmp`;
-    try {
-      fs.copyFileSync(runtimePath, tmp);
-      fs.chmodSync(tmp, 0o755);
-      fs.utimesSync(tmp, srcStat.atime, srcStat.mtime);
-      fs.renameSync(tmp, dst);
-    } finally {
-      try { fs.unlinkSync(tmp); } catch {}
-    }
+    const bytes = Buffer.allocUnsafe(256 * 1024);
+    let count;
+    while ((count = fs.readSync(fd, bytes)) !== 0) hash.update(bytes.subarray(0, count));
+    return hash.digest('hex');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const packagedDigests = new Map();
+function cachedRuntimeDigest(file) {
+  let digest = packagedDigests.get(file);
+  if (!digest) {
+    digest = runtimeDigest(file);
+    packagedDigests.set(file, digest);
+  }
+  return digest;
+}
+
+function stageVerifiedFile(source, dir, name, mode) {
+  const dst = path.join(dir, name);
+  const expected = cachedRuntimeDigest(source);
+  try {
+    if (fs.lstatSync(dst).isFile() && runtimeDigest(dst) === expected) return dst;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const tmp = path.join(dir, `${name}-${randomUUID()}.tmp`);
+  try {
+    fs.copyFileSync(source, tmp, fs.constants.COPYFILE_EXCL);
+    if (runtimeDigest(tmp) !== expected) throw new Error(`Orca ${name} copy failed verification`);
+    fs.chmodSync(tmp, mode);
+    fs.renameSync(tmp, dst);
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
   return dst;
+}
+
+function stagedRuntimePath(dataRoot) {
+  const dir = path.join(dataRoot, 'runtime');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const node = stageVerifiedFile(runtimePath, dir, 'node.bin', 0o700);
+  // The runtime executes from app data to keep JIT/WASM; its native addons
+  // must also come from the app data copy because the bundle mount rejects
+  // dlopen from a child process launched there with EACCES.
+  for (const name of ['pty.node', 'watcher.node']) {
+    const source = path.join(libs, name);
+    if (fs.existsSync(source)) stageVerifiedFile(source, dir, name, 0o755);
+  }
+  // Child processes cannot read shared libraries from the bundle libs
+  // directory either; stage ripgrep's PCRE2 dependency beside it.
+  const pcre2Source = path.join(libs, 'libpcre2-8.so.0');
+  if (fs.existsSync(pcre2Source)) stageVerifiedFile(pcre2Source, dir, 'libpcre2-8.so.0', 0o755);
+  const rgSource = path.join(libs, 'rg.bin');
+  if (fs.existsSync(rgSource)) {
+    const rg = stageVerifiedFile(rgSource, dir, 'rg.bin', 0o755);
+    const link = path.join(shimDir, 'rg');
+    try {
+      fs.mkdirSync(shimDir, { recursive: true });
+      fs.rmSync(link, { force: true });
+      fs.symlinkSync(rg, link);
+    } catch (error) {
+      console.error('ORCA_DESKTOP cannot link bundled rg: ' + String(error));
+      try {
+        fs.rmSync(link, { force: true });
+        fs.copyFileSync(rg, link);
+        fs.chmodSync(link, 0o755);
+      } catch (copyError) {
+        console.error('ORCA_DESKTOP cannot copy bundled rg: ' + String(copyError));
+      }
+    }
+  }
+  return node;
 }
 
 // Desktop launchers do not inherit shell proxy variables; pass Chromium's resolved
@@ -248,6 +290,10 @@ function spawnServer() {
     // shell window stay on 127.0.0.1. Extra flags land after orca.sh's own
     // default --bind, and orcad's public-source guard still applies.
     const serverBin = embedded ? stagedRuntimePath(env.ORCA_USER_DATA) : config.orca;
+    if (embedded) {
+      const runtimeDir = path.join(env.ORCA_USER_DATA, 'runtime');
+      env.LD_LIBRARY_PATH = [runtimeDir, env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+    }
     const args = embedded ? [cliPath, '--bind', '0.0.0.0', '--web-client-root', webRoot,
       '--port', '0', '--json'] : ['serve', '--port', String(config.port), '--json', '--bind', '0.0.0.0'];
     child = spawn(serverBin, args, {
